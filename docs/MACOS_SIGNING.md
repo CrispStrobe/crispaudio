@@ -43,11 +43,11 @@ bundled helper processes, AU/VST3 wet backing, generated recording, cancellation
 and cleanup. It does not access the physical microphone or establish Store review
 acceptance. The test plugin is copied inside the app's bundle.
 
-Add `--plugin-location downloads` to exercise a generated external VST3 fixture
-in Downloads using the app's existing static folder entitlement. Successful runs
-remove that fixture. Both bundled and Downloads runs pass wet accompaniment,
-generated recording, stalled-UI loops, cancellation and helper cleanup. Downloads
-access does not establish access to folders selected through PowerBox.
+The app carries no static Downloads entitlement (App Review 2.4.5(i), 0.13.68):
+external plug-in and media folders are reached only through user selection
+(`files.user-selected.read-write`) and persisted app-scope bookmarks. Use
+`scripts/test-macos-folders.py` / `test-macos-resources.py` for that access.
+The release gate rejects any Downloads or network-server entitlement.
 
 Release gate regression tests:
 
