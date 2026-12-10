@@ -137,9 +137,25 @@ class SignatureGate(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'network.server'):
                     APP.check(app, TEAM)
 
+    def test_downloads_entitlement_is_rejected_before_upload(self):
+        # App Review (2.4.5(i)) rejected 0.13.68: user-selected access plus bookmarks suffices.
+        with tempfile.TemporaryDirectory() as folder:
+            app = pathlib.Path(folder) / 'Probe.app'
+            (app / 'Contents').mkdir(parents=True)
+            (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleIdentifier': BUNDLE, 'CFBundleExecutable': 'probe'}))
+            rights = {'com.apple.security.app-sandbox': True, 'com.apple.security.device.audio-input': True,
+                      'com.apple.security.files.downloads.read-write': True}
+            with patch.object(APP, 'run'), patch.object(APP, 'entitlements', return_value=rights):
+                with self.assertRaisesRegex(ValueError, 'Downloads'):
+                    APP.check(app, TEAM)
+
     def test_shipped_entitlements_template_has_no_server_right(self):
         template = plistlib.loads((pathlib.Path(__file__).parents[2] / 'src-tauri/entitlements.plist').read_bytes())
         self.assertNotIn('com.apple.security.network.server', template)
+        self.assertNotIn('com.apple.security.files.downloads.read-write', template)
+        self.assertNotIn('com.apple.security.files.downloads.read-only', template)
+        self.assertTrue(template['com.apple.security.files.user-selected.read-write'])
+        self.assertTrue(template['com.apple.security.files.bookmarks.app-scope'])
         self.assertTrue(template['com.apple.security.app-sandbox'])
 
     def test_store_gate_requires_a_privacy_manifest(self):

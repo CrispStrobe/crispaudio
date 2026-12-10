@@ -73,6 +73,9 @@ def check(app, expected_team, allow_ad_hoc=False, expected_bundle=None):
     if rights.get('com.apple.security.network.server'):
         # App Review rejects it: the shipped app never listens for connections.
         raise ValueError('Main app must not carry the network.server entitlement.')
+    if rights.get('com.apple.security.files.downloads.read-write') or rights.get('com.apple.security.files.downloads.read-only'):
+        # App Review rejected 0.13.68: files are reached via user selection + bookmarks.
+        raise ValueError('Main app must not carry a static Downloads folder entitlement.')
     if not allow_ad_hoc and not (contents / 'embedded.provisionprofile').is_file():
         raise ValueError('Store bundle requires its matching provisioning profile.')
     main_team = signing(app)
