@@ -55,13 +55,19 @@ editable constant speed on export. Both schemas pass the stereo mix checks.
 stream ZIP and WAV data in blocks up to 1 MiB. Desktop saves use private
 staging and a no-replace rename. Imports decode into the final AudioBuffers.
 IX-08f.5 reads ZIP64 size and offset fields within the 64 MiB limit.
-Exports remain ZIP32. Qualify ZIP64 output and choose how to store WAVs
-beyond RIFF32 before larger deliveries. IX-08f.6 now measures isolated
-Chromium processes with [three archive sizes](scripts/measure-otioz-memory.py).
-The streaming producer reuses its PCM allocation after each acknowledged
-write. The [production recovery check](scripts/verify-otioz-recovery.py)
-follows one near-limit session through the first IndexedDB autosave.
-Whole-editor memory with long recordings and physical desktop saves remain open.
+IX-08f.6 measures isolated Chromium processes at
+[three archive sizes](scripts/measure-otioz-memory.py).
+[IX-08f.7–13](docs/TIMELINE_INTERCHANGE.md#ix-08f713--file-backed-recordings-and-large-output)
+adds [file-backed audition and excerpt import](docs/DELIVERY.md#use-part-of-a-long-wav-or-rf64-recording),
+incremental peaks and verified IndexedDB caching. [Recovery](scripts/verify-otioz-recovery.py)
+shares immutable media, restores Float32 samples in blocks and verifies
+a second export after reload. The ZIP64 writer and Rust index checks
+pass independent fixtures. The explicit RF64 encoder passes four hours
+of stereo PCM. The [built editor](scripts/verify-pcm-regions.py) can
+preview and insert the end of a four-hour file. Inserted clips are
+resident and limited to 32 MiB each. Keep ZIP32 production output and
+the 64 MiB archive cap. Full-length file-backed timeline playback,
+large native publication and device-specific admission remain open.
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.
 [IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain

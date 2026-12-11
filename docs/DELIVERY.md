@@ -656,6 +656,32 @@ files added to the folder are outside the manifest. Only packages created
 by **Collect originals** support this workflow. Trimmed AAF folders and
 OTIOZ archives have different layouts.
 
+### Use part of a long WAV or RF64 recording
+
+1. In **Import Audio**, choose the destination and **Browse WAV or RF64**.
+   Pick a local mono or stereo recording at 8–192 kHz in signed PCM16,
+   PCM24, PCM32 or Float32. In the browser, selecting or dropping a single
+   WAV over 256 MiB also opens this view. The normal desktop path picker
+   and multi-file imports still load complete files.
+2. Drag the selection to another part of the recording or enter the start
+   and end in seconds or `hh:mm:ss.ssssss`. The end is exclusive. Times
+   round to the nearest source frame. **Preview selection** plays directly
+   from the file. Cancel to stop. Preview can exceed the insertion limit.
+3. For a visual overview choose **Scan waveform and cache peaks**. This
+   optional scan reads the whole file and shows the first channel as it
+   progresses. The local cache stores peaks and block hashes. Reopening
+   checks the bytes again to avoid showing stale peaks.
+4. **Insert selection** places an independent copy at the playhead. Each
+   excerpt can occupy up to 32 MiB of decoded Float32 audio, about 87
+   seconds at 48 kHz stereo. Choose a shorter interval if necessary.
+   One Undo removes the insertion and any track created with it.
+
+Keep the original recording if you might want more material. An excerpt
+has no handles beyond its endpoints. Project saves, recovery and OTIOZ
+carry only the imported samples for this source. Other project recordings
+may still include their unused audio. The selection name includes the
+filename and time range. Check names before sharing a project.
+
 ### Single-file OTIOZ audio
 
 For a short audio-only edit, choose **Review cut exchange** and select

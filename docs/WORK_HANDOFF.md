@@ -1,5 +1,26 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · Long recordings, waveform cache and recovery v4
+
+- Start with the [duration checks](TIMELINE_INTERCHANGE.md#ix-08f713--file-backed-recordings-and-large-output).
+  The 32 MiB insert limit applies to one excerpt. A four-hour RF64 source
+  remains on disk during preview. Timeline clips still use resident audio.
+  Next integrate the region reader with timeline scheduling, seeks,
+  effects, mixdown, relinking and reopen. Keep missing media visible.
+- On macOS test **Import Audio → Browse WAV or RF64**, cancel playback,
+  scan a file on a removable drive, eject it and verify failure before
+  insertion. Repeat on Linux, Windows and mobile. Measure sustained
+  playback and recovery with real recordings and multiple tracks before
+  setting device-specific limits.
+- Repeat the [autosave and reload check](../scripts/verify-otioz-recovery.py)
+  after changes to the editor or worker. Recovery v4 uses shared media
+  keys for aliases. Preserve the v1–3 migration and ensure a late error
+  keeps the previous snapshot usable.
+- Exercise large ZIP64 files with the native queue on a machine with
+  sufficient free storage before considering larger production saves.
+  Existing evidence covers the large seekable writer and a small native
+  ZIP64 replay. The editor still exports ZIP32 within 64 MiB.
+
 ### 11 December 2026 · OTIOZ desktop staging and PCM blocks
 
 - Reproduce [IX-08f](TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery)
