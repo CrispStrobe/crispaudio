@@ -21,6 +21,8 @@ import { projectCuts } from '../../lib/interchange/projectCuts';
 import { frameRateLabel } from '../../lib/interchange/projectClock';
 import { openXmeml } from '../../lib/interchange/readXmeml';
 import { writeXmeml } from '../../lib/interchange/writeXmeml';
+import {FcpxmlContainers} from './FcpxmlContainers';
+import {containerReport} from '../../lib/interchange/containerReport';
 import { openFcpxml } from '../../lib/interchange/readFcpxml';
 import { writeFcpxml } from '../../lib/interchange/writeFcpxml';
 
@@ -578,6 +580,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       ] : output.warnings,
       tracks: output.tracks, clips: output.clips, markers: output.markers,
     } : {
+      fcpxml: containerReport(cuts!.containers, tracks, media),
       audioLevels: hasLevels ? {enabled: keepLevels, ...levels, tracks: tracks.filter(track =>
         track.mix || track.clips.some(c => c.audio)).map(track => ({
           name: track.name, mix: track.mix, clips: track.clips.filter(c => c.audio).map(c =>
@@ -731,6 +734,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           <ul className="max-h-44 space-y-1 overflow-y-auto">{tracks.map((track, index) =>
             <li key={index} className="break-words">{t('otio.' + track.kind)} · {track.name} · {track.clips.length} {!track.enabled && t('otio.disabled')}</li>)}</ul>
         </details>
+        {!!cuts.containers?.length && <FcpxmlContainers key={cuts.name} items={cuts.containers}/>}
         {premiere && <PremierePositions key={audioOnly ? 'sound' : 'all'} tracks={tracks}/>}
         {importWarnings.map((warning, index) => <p key={index} className="break-words text-amber-200">{warning}</p>)}
       </div>

@@ -259,8 +259,38 @@ cuts. This flattens the hierarchy. Editing one instance will no longer
 change the others. Review the trims, layer order, roles, markers and
 compositing. Use explicit durations and one primary element per wrapper.
 Cycles, excessive nesting, speed changes, unsupported split trims,
-multicam, auditions, transitions and partial channel routing can block
+ambiguous angles, auditions, transitions and partial channel routing can block
 the selected project. Simplify these in the source editor first.
+
+### Synchronized clips and camera angles
+
+Import a project with **Import FCPXML** or open the bundle. Expand
+**Final Cut source clips and angles** in the import review. Each visible
+compound, synchronized clip and multicam placement has a separate number.
+Use the parent number to follow nesting. Times in seconds describe the
+visible interval on this timeline and the in-point on the source clock.
+
+- A synchronized clip needs a primary storyline covering its trim.
+  A recorder anchored inside it follows the source trim. Independently
+  connected items on the outside retain their own timeline positions.
+- A multicam cut needs explicit angle choices. One angle can supply both
+  components, or separate angles can supply picture and sound. A switch
+  to a different camera can keep the same microphone. Only active angles
+  supply cuts. Unused cameras do not need relinking.
+- Save the review report before applying. Its `fcpxml.containers` records
+  the original choices. `fcpxml.clips` associates selected cuts with their
+  source containers and `fcpxml.media` identifies recordings by key and
+  name. **Import audio and markers only** limits the cut and media lists
+  to sound while retaining the original camera choices for reference.
+
+Choose **Add as new tracks** for an undoable edit. This creates ordinary
+cuts. The export contains the edited result without angle switching,
+unused recordings or shared compound definitions. Check sync at every
+camera switch. If the project uses multiple active microphones per switch,
+angle effects, routing overrides, outer split edits or mixed storyline
+rates, simplify those structures in Final Cut before importing.
+
+### Flat Final Cut export
 
 For export, choose **Review cut exchange → Final Cut Pro · FCPXML 1.10**.
 A visible bottom picture layer forms the primary storyline. Audio-only sessions and hidden backgrounds use a

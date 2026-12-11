@@ -1002,3 +1002,58 @@ it.each([true, false])('reviews exact editable levels, applies the selected mix 
   act(() => useProjectStore.temporal.getState().undo());
   expect(useProjectStore.getState().project).toBe(before.project);
 });
+
+it('reviews each repeated camera choice, reports only selected cuts and undoes the flattened sound', async () => {
+  saveText.mockResolvedValue(undefined);
+  render(<CutExchangeControls desktop={false}/>);
+  const placements = Array.from({length:4}, (_,i) =>
+    `<ref-clip name="Take ${i+1}" ref="take" offset="${i}s" start="0s" duration="1s"/>`).join('');
+  const xml = `<fcpxml version="1.10"><resources><format id="f" frameDuration="1/25s"/>
+    <asset id="m" name="Mic" hasAudio="1" audioRate="48000" audioChannels="1" duration="10s">
+     <media-rep src="file:///Mic.wav"/></asset>
+    <asset id="v" name="Cam" hasVideo="1" format="f" duration="2s"><media-rep src="file:///Cam.mov"/></asset>
+    <media id="angles"><multicam format="f" duration="2s">
+     <mc-angle angleID="C1"><asset-clip ref="v" duration="2s"/></mc-angle>
+     <mc-angle angleID="M1"><asset-clip ref="m" start="1/48000s" duration="2s"/></mc-angle>
+    </multicam></media>
+    <media id="take"><sequence format="f" duration="1s"><spine>
+      <mc-clip name="Choice" ref="angles" start="1s" duration="1s">
+        <mc-source angleID="C1" srcEnable="video"/><mc-source angleID="M1" srcEnable="audio"/>
+      </mc-clip>
+    </spine></sequence></media></resources>
+    <project name="Four takes"><sequence format="f" duration="4s"><spine>${placements}</spine></sequence></project></fcpxml>`;
+  fireEvent.change(document.querySelector('input[accept=".fcpxml"]')!,
+    {target:{files:[{size:xml.length,text:async () => xml}]}});
+  await screen.findByText('Four takes');
+  fireEvent.click(screen.getByText('otio.sourceContainers'));
+  expect(screen.getByText('1–6 / 8')).toBeInTheDocument();
+  expect(button('otio.prevContainers')).toBeDisabled();
+  fireEvent.click(button('otio.nextContainers'));
+  expect(screen.getByText(/ref-clip.*Take 4/)).toBeInTheDocument();
+  expect(button('otio.nextContainers')).toBeDisabled();
+  fireEvent.click(button('otio.prevContainers'));
+  fireEvent.click(screen.getByRole('checkbox', {name:'otio.audioOnly'}));
+  fireEvent.click(button('otio.report'));
+  const report = JSON.parse(saveText.mock.calls[0][0]);
+  expect(report).toMatchObject({format:'fcpxml',audioOnly:true,missing:0,clips:4});
+  const {containers, clips} = report.fcpxml;
+  expect(containers).toHaveLength(8);
+  expect(clips).toHaveLength(4);
+  for (let i=0; i<4; i++) {
+    const parent = containers[2*i], mc = containers[2*i+1];
+    expect(parent).toMatchObject({kind:'ref-clip',name:'Take '+(i+1),startTime:i,duration:1});
+    expect(mc).toMatchObject({kind:'mc-clip',parent:parent.id,videoAngle:'C1',audioAngle:'M1',sourceStart:1});
+    expect(clips[i]).toMatchObject({containerId:mc.id,kind:'Audio',startTime:i,duration:1});
+    expect(clips[i].sourceOffset).toBeCloseTo(1+1/48000,10);
+  }
+  fireEvent.click(button('otio.apply'));
+  const tracks = useProjectStore.getState().project.tracks;
+  expect(tracks.flatMap(t => t.segments)).toHaveLength(4);
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.change(screen.getByRole('combobox'), {target:{value:'fcpxml'}});
+  fireEvent.click(button('otio.saveFcpx'));
+  expect(saveText.mock.calls[1][0]).toContain('start="48001/48000s"');
+  expect(saveText.mock.calls[1][0]).not.toMatch(/<mc-clip|<ref-clip|Cam.mov/);
+  act(() => useProjectStore.temporal.getState().undo());
+  expect(useProjectStore.getState().project.tracks).toHaveLength(0);
+});

@@ -32,7 +32,22 @@ export interface CutMix {
   volume: number;
   automation: GainPoint[];
 }
+/** Source hierarchy for review and report only. Each repeated placement gets
+ * its own ID. Clocks describe the part visible through all enclosing edits. */
+export interface CutContainer {
+  id: number;
+  parent?: number;
+  kind: 'ref-clip' | 'sync-clip' | 'mc-clip';
+  name: string;
+  ref?: string;
+  startTime: number;
+  duration: number;
+  sourceStart: number;
+  videoAngle?: string;
+  audioAngle?: string;
+}
 export interface CutItem {
+  containerId?: number;
   audio?: CutAudio;
   name: string;
   mediaKey: string;
@@ -51,6 +66,7 @@ export interface CutTrack {
   clips: CutItem[];
 }
 export interface CutTimeline {
+  containers?: CutContainer[];
   name: string;
   /** Background picture track first. */
   tracks: CutTrack[];

@@ -54,6 +54,9 @@ and compressed .prproj files. [IX-07b](docs/DELIVERY.md#review-premiere-cuts)
 imports selected normal-speed A/V cuts, explicit links and sequence markers.
 IX-07c optionally expands compatible child sequences, preserving parent trims
 and mute. Stills and unsupported nests need rendered replacements.
+[IX-04c](docs/DELIVERY.md#synchronized-clips-and-camera-angles) imports
+selected same-rate synchronized clips and multicam switches. Review the
+source hierarchy and selected angles before flattening them to editable cuts.
 [IX-09a](docs/DELIVERY.md#editable-audio-levels) adds static clip gain to
 both XML formats, independent linear edge fades to modern FCPXML and
 editable clip levels, fades, track volume and gain automation to OTIO
@@ -69,8 +72,8 @@ channels, split panning, one-sample slips and actual handles. Test the
 extraction picker, moved packages and long recordings on each desktop OS.
 Check Mac-to-Windows and Windows-to-Mac moves. Compare real XML gain,
 mute and fade returns with the [stereo references](docs/TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
-Next qualify editable AAF gain and synchronized or selected multicam
-clips in modern FCPXML. OTIOZ, collected derivatives
+Qualify editable AAF gain and compare actual Final Cut angle switches
+against a continuous external recording. OTIOZ, collected derivatives
 and OMF 2 remain separate work. For IX-07b/c compare more native
 Premiere projects with matching editor-exported XML and OTIO files,
 especially mixed camera audio and nested timelines. Verify ALE in Media Composer. Desktop

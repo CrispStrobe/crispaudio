@@ -164,6 +164,48 @@ def run(browser, url, folder, lang):
     loss = download('Prüfbericht speichern' if de else 'Save review report', 'loss.json')
     notices = json.loads(loss.read_text(encoding='utf-8'))['warnings']
     assert any(('separate Clip-Blenden × 2' if de else 'independent clip fades × 2') in w for w in notices), notices
+    # The camera can stay offline for an audio-only import. Keep the original
+    # selections in the report and limit its leaf cuts to the requested edit.
+    choices = folder / 'Choices.fcpxml'
+    choices.write_text('''<fcpxml version="1.10"><resources>
+    <format id="f" frameDuration="1/25s"/>
+    <asset id="vid" name="Camera" format="f" hasVideo="1" duration="2s"/>
+    <asset id="snd" name="Recorder" hasAudio="1" audioRate="48000" audioChannels="2" duration="5s"/>
+    <media id="mc"><multicam format="f" duration="2s">
+      <mc-angle angleID="wide"><asset-clip ref="vid" duration="2s"/></mc-angle>
+      <mc-angle angleID="boom"><asset-clip ref="snd" duration="2s" start="1/48000s"/></mc-angle>
+    </multicam></media></resources>
+    <project name="Source selection"><sequence format="f" duration="2s"><spine>
+      <sync-clip name="Slate" offset="0s" duration="1s">
+        <asset-clip ref="vid" duration="1s"><asset-clip ref="snd" lane="-1" duration="1s"/></asset-clip>
+      </sync-clip>
+      <mc-clip name="Shot" ref="mc" offset="1s" start="1s" duration="1s">
+        <mc-source angleID="wide" srcEnable="video"/><mc-source angleID="boom" srcEnable="audio"/>
+      </mc-clip>
+    </spine></sequence></project></fcpxml>''', encoding='utf-8')
+    pick('FCPXML importieren' if de else 'Import FCPXML', choices.name)
+    panel.locator('strong').filter(has_text='Source selection').wait_for()
+    page.set_viewport_size({'width': 375, 'height': 780})
+    summary = panel.locator('summary').filter(has_text='Final-Cut-Quellclips' if de else 'Final Cut source clips')
+    summary.click()
+    panel.get_by_text('Bildwinkel wide' if de else 'Picture angle wide').wait_for()
+    panel.get_by_text('Tonwinkel boom' if de else 'Audio angle boom').wait_for()
+    panel.get_by_role('checkbox', name='Nur Audio und Marker' if de else 'Import audio and markers').check()
+    panel.get_by_role('combobox').select_option(index=1)
+    report = download('Prüfbericht speichern' if de else 'Save review report', 'choices.json')
+    details = json.loads(report.read_text(encoding='utf-8'))
+    assert details['missing'] == 0 and details['audioOnly'] and details['clips'] == 2, details
+    sync, shot = details['fcpxml']['containers']
+    assert sync['kind'] == 'sync-clip' and shot['kind'] == 'mc-clip'
+    assert shot['videoAngle'] == 'wide' and shot['audioAngle'] == 'boom'
+    sound, = details['fcpxml']['media']
+    assert sound['name'] == 'Recorder' and sound['kind'] == 'Audio'
+    cuts = sorted(details['fcpxml']['clips'], key=lambda x: x['startTime'])
+    assert [c['containerId'] for c in cuts] == [sync['id'], shot['id']]
+    assert abs(cuts[1]['sourceOffset'] - 1 - 1 / 48000) < 1e-9
+    panel.get_by_role('button', name='Als neue Spuren hinzufügen' if de else 'Add as new tracks').click()
+    panel.get_by_text('Spuren hinzugefügt.' if de else 'Tracks added.').wait_for()
+    page.set_viewport_size({'width': 1170, 'height': 790})
     # EDL files have no universal frame-rate field. The browser shows
     # the reel and allows source clock correction without opening video.
     edl = folder / 'Review.edl'

@@ -1,5 +1,17 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · Final Cut source selections
+
+- See [Delivery](DELIVERY.md#synchronized-clips-and-camera-angles) and
+  [the selection matrix](TIMELINE_INTERCHANGE.md#ix-04--modern-final-cut-pro).
+  Exercise the shared angle and split picture/sound choices before changing
+  traversal. Keep the combined depth and visit budgets. Verify repeated
+  use of a compound with independently trimmed sound, nested marker
+  identity, incomplete selections, audio-only Apply and Undo.
+- The exported edit is flat. The source relationship report belongs to the
+  import review. Test real synchronized and multicam returns before expanding
+  to role overrides, simultaneous microphones, effects or a hierarchy writer.
+
 ### 11 December 2026 · Editable audio levels
 
 - Start with [the Delivery matrix](DELIVERY.md#editable-audio-levels)
@@ -12,7 +24,7 @@
   appear in the review. Count gaps and repeated missing references on export.
 - Next compare actual FCPXML, xmeml and OTIO returns. Qualify AAF gain
   separately with independent OperationGroup readers and existing sample
-  checks. Synchronized clips and selected multicam angles remain open.
+  checks.
 
 ### 11 December 2026 · Portable edits and streaming AAF
 

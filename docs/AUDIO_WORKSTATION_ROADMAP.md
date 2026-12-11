@@ -142,7 +142,10 @@ slate and stereo reference.
 
 [CMX 3600](DELIVERY.md#cmx-3600-picture-edls) adds explicit EDL frame
 rates, reel mapping and a single picture lane. Selected nested FCPXML
-containers flatten to cuts. [Linked PCM AAF](DELIVERY.md#linked-pcm-aaf)
+containers flatten to cuts. [Synchronized clips and camera switches](DELIVERY.md#synchronized-clips-and-camera-angles)
+retain the selected recordings and report the visible source hierarchy
+before Apply. Verify continuous recorder audio across switches in the
+source editor. [Linked PCM AAF](DELIVERY.md#linked-pcm-aaf)
 supports whole-file links and [native handle consolidation](DELIVERY.md#trimmed-aaf-packages)
 with preview, cancellation and verified publication. [Embedded PCM](DELIVERY.md#embedded-pcm-and-split-mono)
 adds portable AAFs, extraction to numbered WAVs, stereo selection and

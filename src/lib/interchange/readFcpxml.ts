@@ -1,6 +1,6 @@
 import { parseFcpxTime } from './fcpxmlTime';
 import { readFcpxVolume, trimFcpxVolume } from './fcpxmlLevels';
-import type { CutItem, CutKind, CutMedia, CutTimeline, CutTrack } from './model';
+import type { CutContainer, CutItem, CutKind, CutMedia, CutTimeline, CutTrack } from './model';
 import { supportsDropFrame } from './xmemlTime';
 import { children, preflight } from './xmlPreflight';
 
@@ -31,10 +31,12 @@ interface Scope {
   audio: boolean;
   video: boolean;
   gain: number;
+  parent?: number;
+  angleMarkers?: Map<Element, Set<string>>;
 }
 
 /** Only the selected project's primary storyline is interpreted. Sequences
- * inside media resources are compound definitions, never additional projects. */
+ * and angles inside media resources are definitions, never additional projects. */
 export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
   const tr = (en: string, de: string) => language === 'de' ? de : en;
   let context = '';
@@ -206,6 +208,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
 
     const lanes = new Map<string, {lane: Lane; track: CutTrack}>();
     let items = 0, cuts = 0;
+    const emittedByKind = {Video: 0, Audio: 0};
     function add(kind: CutKind, path: Lane, role: string, enabled: boolean, media: CutMedia, item: CutItem) {
       if (++cuts > 10000) limit();
       const end = item.startTime + item.duration;
@@ -227,9 +230,9 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
         lanes.set(key, bucket);
       }
       bucket.track.clips.push(item);
+      emittedByKind[kind]++;
     }
     function marker(el: Element, record: number, start: number, length: number, scope: Scope) {
-      if (result.markers.length >= 2000) limit();
       const offset = time(el, 'start') - start, duration = time(el, 'duration', 0);
       const at = record + offset;
       if (duration < 0 || (!scope.trim && at + duration > maxSeconds)) invalid();
@@ -243,6 +246,17 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       }
       const span = scope.trim ? Math.min(duration, scope.trim.to - at) : duration;
       if (span < duration - epsilon) warn('Region ends at the container trim.', 'Bereich endet am Ausschnitt des Containers.');
+      // Split angles may both reference the same compound. Keep two authored
+      // markers with identical text and time, but avoid duplicating a single
+      // source marker reached by both components at the same record position.
+      if (scope.angleMarkers) {
+        const seen = scope.angleMarkers.get(el) ?? new Set<string>();
+        const key = Math.round(at / epsilon) + '/' + Math.round(span / epsilon);
+        if (seen.has(key)) return;
+        seen.add(key);
+        scope.angleMarkers.set(el, seen);
+      }
+      if (result.markers.length >= 2000) limit();
       result.markers.push({name: attr(el, 'value'), start: Math.max(0, at), duration: span});
     }
     function unsupported(el: Element): never {
@@ -282,6 +296,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
         if (length !== undefined && cursor > zero + origin + length + epsilon) invalid();
         context = here;
       }
+      return cursor;
     }
     function compound(el: Element, zero: number, start: number, length: number, lane: Lane, scope: Scope, depth: number) {
       const media = resource(attr(el, 'ref'), 'media');
@@ -308,6 +323,92 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       }, depth + 1, origin, extent);
       active.delete(media);
     }
+    // An angle is a serial storyline on the multicam's clock. Visit a shared
+    // A/V angle only once so markers and native link groups survive intact.
+    // https://developer.apple.com/documentation/professional-video-applications/multicam-media
+    function multicam(el: Element, zero: number, start: number, length: number, lane: Lane,
+                      scope: Scope, depth: number, container?: CutContainer) {
+      const media = resource(attr(el, 'ref'), 'media');
+      if (active.has(media)) fail('Cyclic multicam reference.', 'Zyklischer Multicam-Verweis.');
+      charge(media);
+      const mc = one(media, 'multicam');
+      if (!mc || media.childElementCount !== 1 || media.hasAttribute('projectRef') || !mc.hasAttribute('format') ||
+          el.hasAttribute('audioAngleID') || el.hasAttribute('videoAngleID') || mc.hasAttribute('start')) unsupported(el);
+      charge(mc);
+      sameRate(mc);
+      dropFrame(mc, frameRate);
+      const origin = time(mc, 'tcStart', 0);
+      const extent = mc.hasAttribute('duration') ? time(mc, 'duration') : undefined;
+      function outside(): never {
+        return fail('Multicam trim exceeds its source.', 'Ausschnitt überschreitet die Multicam-Quelle.');
+      }
+      if (origin < 0 || start < origin - epsilon || start + length > maxSeconds + epsilon ||
+          (extent !== undefined && start + length > origin + extent + epsilon)) outside();
+      const angles = new Map<string, Element>();
+      for (const angle of children(mc)) {
+        if (angle.tagName === 'metadata') continue;
+        if (angle.tagName !== 'mc-angle') unsupported(angle);
+        const id = attr(angle, 'angleID');
+        if (!id.trim() || angles.has(id)) invalid();
+        angles.set(id, angle);
+      }
+      function ambiguous(): never {
+        return fail('Choose one explicit multicam angle per active component.',
+          'Für jede aktive Komponente genau einen Multicam-Winkel angeben.');
+      }
+      const select = el.getAttribute('srcEnable') ?? 'all';
+      if (!['all', 'audio', 'video'].includes(select)) invalid();
+      let picture: string | undefined, sound: string | undefined;
+      const configured = new Set<string>();
+      for (const source of children(el, 'mc-source')) {
+        charge(source);
+        if (source.firstElementChild || source.attributes.length > 2 ||
+            source.getAttributeNames().some(k => !['angleID', 'srcEnable'].includes(k))) {
+          unsupported(source);
+        }
+        const id = attr(source, 'angleID');
+        if (!angles.has(id) || configured.has(id)) ambiguous();
+        configured.add(id);
+        const mode = source.getAttribute('srcEnable') ?? 'all';
+        if (!['all', 'audio', 'video', 'none'].includes(mode)) invalid();
+        if (mode === 'all' || mode === 'video') {
+          if (picture) ambiguous();
+          picture = id;
+        }
+        if (mode === 'all' || mode === 'audio') {
+          if (sound) ambiguous();
+          sound = id;
+        }
+      }
+      if (select === 'video') sound = undefined;
+      if (select === 'audio') picture = undefined;
+      if (!picture && !sound) ambiguous();
+      if (!scope.video) picture = undefined;
+      if (!scope.audio) sound = undefined;
+      if (!picture && !sound) return false;
+      if (container) {
+        if (picture) container.videoAngle = picture;
+        if (sound) container.audioAngle = sound;
+      }
+      active.add(media);
+      const angleMarkers = scope.angleMarkers ?? new Map<Element, Set<string>>();
+      for (const id of new Set([picture, sound])) {
+        if (!id) continue;
+        const before = {...emittedByKind};
+        const end = serial(angles.get(id)!, zero, [...lane, 0],
+          {...scope, angleMarkers, audio: sound === id, video: picture === id}, depth + 1, origin, extent);
+        if (end < zero + start + length - epsilon) outside();
+        // Every explicitly selected component must contribute to a visible
+        // placement, even if another angle did yield cuts.
+        if (container && ((sound === id && before.Audio === emittedByKind.Audio) ||
+            (picture === id && before.Video === emittedByKind.Video))) {
+          fail('The selected range lacks the requested multicam component.',
+            'Die gewählte Multicam-Komponente fehlt im Ausschnitt.');
+        }
+      }
+      active.delete(media);
+      return true;
+    }
     // https://developer.apple.com/documentation/professional-video-applications/timing-attributes
     function story(el: Element, record: number, lane: Lane, scope: Scope, depth: number, wrapperName?: string): number {
       if (++items > 10000 || depth > 16) limit();
@@ -315,14 +416,29 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       const name = attr(el, 'name') || wrapperName;
       const here = prefix + (name || tr('item ', 'Element ') + items) + ' · ';
       context = here;
-      const wrapper = el.tagName === 'clip', ref = el.tagName === 'ref-clip';
+      const sync = el.tagName === 'sync-clip', mc = el.tagName === 'mc-clip';
+      const wrapper = el.tagName === 'clip' || sync, ref = el.tagName === 'ref-clip';
       const asset = mediaTags.includes(el.tagName) ? resource(attr(el, 'ref'), 'asset') : undefined;
-      if (!asset && !wrapper && !ref && el.tagName !== 'gap') unsupported(el);
-      if (wrapper || ref) {
+      if (!asset && !wrapper && !ref && !mc && el.tagName !== 'gap') unsupported(el);
+      if (wrapper || ref || mc) {
         if (!el.hasAttribute('duration') || el.hasAttribute('audioStart') || el.hasAttribute('audioDuration')) unsupported(el);
         sameRate(el);
         dropFrame(el, frameRate);
-        warn('Container flattened to individual cuts. Check roles, links and compositing.',
+        if (sync) {
+          if (el.hasAttribute('srcEnable') || el.hasAttribute('ref')) unsupported(el);
+          if (el.hasAttribute('tcStart')) time(el, 'tcStart');
+          const configured = new Set<string>();
+          for (const source of children(el, 'sync-source')) {
+            const id = attr(source, 'sourceID');
+            if (!['storyline', 'connected'].includes(id) || configured.has(id) ||
+                source.firstElementChild || source.attributes.length !== 1) unsupported(source);
+            configured.add(id);
+          }
+          warn('Synchronized clip flattened to cuts. Check sync and links.',
+            'Synchronisierter Clip in Schnitte aufgelöst. Synchronität und Verknüpfungen prüfen.');
+        } else if (mc) warn('Selected multicam angles flattened to cuts. Alternate angles are omitted.',
+          'Gewählte Multicam-Winkel in Schnitte aufgelöst. Andere Winkel entfallen.');
+        else warn('Container flattened to individual cuts. Check roles, links and compositing.',
           'Container in einzelne Schnitte aufgelöst. Rollen, Verknüpfungen und Bildkomposition prüfen.');
       }
       const start = time(el, 'start', 0);
@@ -335,18 +451,38 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
         result.duration = Math.max(result.duration, end);
       }
       const enabled = flag(el, 'enabled', true) && scope.enabled;
-      const inside: Scope = {...scope, enabled, trim: {
+      const trim = {
         from: Math.max(scope.trim?.from ?? 0, record), to: Math.min(scope.trim?.to ?? maxSeconds, end),
-      }};
+      };
+      const inside: Scope = {...scope, enabled, trim};
+      let container: CutContainer | undefined;
+      const kind = el.tagName;
+      if (trim.to > trim.from + epsilon && (kind === 'mc-clip' || kind === 'ref-clip' || kind === 'sync-clip')) {
+        const id = attr(el, 'ref');
+        container = {
+          id: items, parent: scope.parent, kind, name: name || attr(resources.get(id), 'name') || id,
+          ref: id || undefined, startTime: trim.from, duration: trim.to - trim.from,
+          sourceStart: start + (trim.from - record),
+        };
+        (result.containers ??= []).push(container);
+        inside.parent = items;
+      }
       const level = one(el, 'adjust-volume');
-      if (level && (wrapper || ref)) {
+      if (level && (wrapper || ref || mc)) {
         const volume = readFcpxVolume(level, length, charge, warn, fail);
         inside.gain *= volume?.gain ?? 1;
         if (volume?.fadeInDuration || volume?.fadeOutDuration) warn(
           'Container fades are omitted when flattening the edit.',
           'Container-Blenden entfallen beim Auflösen des Schnitts.');
       }
+      let includeMarkers = true;
       if (ref) compound(el, record - start, start, length, lane, inside, depth);
+      if (mc) {
+        includeMarkers = multicam(el, record - start, start, length, lane, inside, depth, container);
+        // An enclosing component mask may remove the entire angle selection.
+        // External anchors below still inherit the enclosing scope.
+        if (!includeMarkers && container) result.containers!.pop();
+      }
       if (asset) {
         if (el.hasAttribute('format')) resource(attr(el, 'format'), 'format');
         if ((positive(el, 'srcID') ?? 1) !== 1) invalid();
@@ -375,6 +511,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
           let role = attr(el, isAudio ? 'audioRole' : 'videoRole') || attr(el, 'role');
           let active = enabled;
           const cut: CutItem = {
+            ...(scope.parent !== undefined && {containerId: scope.parent}),
             name: name || media.name, mediaKey: media.key,
             startTime: at + left, sourceOffset: local - media.sourceStart! + left, duration: duration - left - right,
           };
@@ -410,12 +547,13 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
           add(kind, lane, role, active, media, cut);
           emitted.push(cut);
         }
+        includeMarkers = emitted.length > 0;
         if (emitted.length === 2) for (const cut of emitted) cut.linkGroup = 'av-' + items;
       }
       let primary = false;
       for (const child of children(el)) {
         const tag = child.tagName;
-        if (mediaTags.includes(tag) || ['clip', 'ref-clip', 'spine', 'gap'].includes(tag)) {
+        if (mediaTags.includes(tag) || ['clip', 'ref-clip', 'sync-clip', 'mc-clip', 'spine', 'gap'].includes(tag)) {
           const position = laneOf(child);
           const at = record + (time(child, 'offset', 0) - start);
           // A generic clip contains one primary story element. Connected
@@ -426,14 +564,24 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
           } else if (tag === 'gap' || lane.at(-1) !== 0) unsupported(child);
           const path = position ? [...lane.slice(0, -1), position] : [...lane, 0];
           const inherited = position ? scope : inside;
+          let childEnd: number;
           if (tag === 'spine') {
-            warn('Secondary storyline flattened.', 'Sekundäre Handlung in einzelne Schnitte aufgelöst.');
-            serial(child, at, position ? [...path, 0] : path, inherited, depth + 1);
-          } else story(child, at, path, inherited, depth + 1, position ? undefined : name);
+            if (position) warn('Secondary storyline flattened.', 'Sekundäre Handlung in einzelne Schnitte aufgelöst.');
+            childEnd = serial(child, at, position ? [...path, 0] : path, inherited, depth + 1);
+          } else childEnd = story(child, at, path, inherited, depth + 1, position ? undefined : name);
           context = here;
-        } else if (tag === 'marker' || tag === 'chapter-marker') marker(child, record, start, length, scope);
-        else if (tag === 'audio-channel-source' && asset) continue;
-        else if (tag === 'adjust-volume' && (asset || wrapper || ref)) continue;
+          if (sync && !position) {
+            const first = tag === 'spine' ? at + time(child.firstElementChild!, 'offset', 0) : at;
+            if (first > record + epsilon || childEnd < end - epsilon) {
+              fail('Synchronized trim exceeds its primary storyline.',
+                'Ausschnitt des synchronisierten Clips überschreitet die primäre Handlung.');
+            }
+          }
+        } else if (tag === 'marker' || tag === 'chapter-marker') {
+          if (includeMarkers) marker(child, record, start, length, mc || sync ? inside : scope);
+        } else if (tag === 'audio-channel-source' && asset) continue;
+        else if ((tag === 'mc-source' && mc) || (tag === 'sync-source' && sync)) continue;
+        else if (tag === 'adjust-volume' && (asset || wrapper || ref || mc)) continue;
         else if (tag.startsWith('adjust-') || tag.startsWith('filter-') || tag === 'param' ||
             (tag === 'conform-rate' && !flag(child, 'scaleEnabled', true))) {
           warn('Filters and adjustments are omitted.', 'Filter und Anpassungen entfallen.');
