@@ -155,12 +155,19 @@ it('aborts publication if another transaction reclaimed a required key during en
   expect([...(await loadRecovery(context())).sources.keys()]).toEqual(['other']);
 });
 
-it.each([1, 2, 3])('migrates v%i, reads only bounded slices and preserves the last stereo sample', async version => {
+it.each([1, 2, 3, 4])('migrates v%i, reads only bounded slices and preserves the last stereo sample', async version => {
   const original = recording(262145);
   const {project} = session(['old', original]);
   await write((audio, snapshot) => {
-    audio.put(encode(original), 'old');
-    snapshot.put({project, sources: [{id: 'old', name: 'Original', sampleRate: 44100, channels: 2}]}, 'latest');
+    const entry = {id: 'old', name: 'Original', sampleRate: 44100, channels: 2};
+    if (version === 4) {
+      const shared = {...entry, mediaId: 'one-wav', frames: original.length};
+      audio.put(encode(original), shared.mediaId);
+      snapshot.put({project, sources: [shared, {...shared, id: 'alias'}]}, 'latest');
+    } else {
+      audio.put(encode(original), 'old');
+      snapshot.put({project, sources: [entry]}, 'latest');
+    }
   }, version);
   const calls = vi.spyOn(Blob.prototype, 'arrayBuffer');
   const loaded = await loadRecovery(context());
@@ -168,8 +175,9 @@ it.each([1, 2, 3])('migrates v%i, reads only bounded slices and preserves the la
   expect(Math.max(...sizes)).toBe(1024 * 1024);
   expect(sizes.slice(-3)).toEqual([1024 * 1024, 1024 * 1024, 8]);
   expect(loaded.sources.get('old')!.buffer.getChannelData(1).at(-1)).toBe(-1.875);
-  expect((await persisted()).version).toBe(4);
-  await expect(wait(indexedDB.open(dbName, 3))).rejects.toMatchObject({name: 'VersionError'});
+  if (version === 4) expect(loaded.sources.get('alias')!.buffer).toBe(loaded.sources.get('old')!.buffer);
+  expect((await persisted()).version).toBe(5);
+  await expect(wait(indexedDB.open(dbName, 4))).rejects.toMatchObject({name: 'VersionError'});
 });
 
 it.each(['missing', 'corrupt', 'rate', 'alias', 'length', 'format', 'low rate', 'linked'])('rejects %s cached media without retrying a full decode', async reason => {

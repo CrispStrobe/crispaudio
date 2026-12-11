@@ -1,3 +1,4 @@
+import type {PcmDetail} from './pcmDetail';
 import type { AudioSource, TimelineTrack } from '../types/audio';
 
 const gains = new WeakMap<Float32Array, number>();
@@ -15,13 +16,18 @@ export function sourceDisplayGain(source: AudioSource): number {
 
 /** Preserve all transients in a pixel; use decoded samples when zoom exceeds
  * the cached peak resolution. At coarser zoom, inspect every covered peak bin. */
-export function waveformBounds(source: AudioSource, start: number, end: number, allChannels = false): [number, number] {
+export function waveformBounds(source: AudioSource, start: number, end: number, allChannels = false, detail?: PcmDetail): [number, number] {
   if (end <= 0 || start >= source.duration || end <= start) return [0, 0];
   const lo = Math.max(0, start), hi = Math.min(source.duration, end);
   const count = source.peaks.max.length;
   if (!count) return [0, 0];
   let min = 0, max = 0;
-  if (hi - lo < source.duration / count && typeof source.buffer.getChannelData === 'function') {
+  const a = lo * source.sampleRate, b = hi * source.sampleRate;
+  if (detail && a >= detail.first && b <= detail.end) {
+    const from = Math.floor((a - detail.first) / detail.stride);
+    const to = Math.ceil((b - detail.first) / detail.stride);
+    for (let i = from; i < to; i++) { min = Math.min(min, detail.min[i]); max = Math.max(max, detail.max[i]); }
+  } else if (hi - lo < source.duration / count && typeof source.buffer?.getChannelData === 'function') {
     const from = Math.floor(lo * source.sampleRate);
     // Processed stereo previews include both channels (including right-only FX).
     for (let ch = 0; ch < (allChannels ? source.channels : 1); ch++) {

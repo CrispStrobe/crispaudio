@@ -9,6 +9,7 @@ export const SOURCE_PLUGIN_RECALL_BYTES=256*1024*1024;
 export const SOURCE_REPLAY_BASIC=new Set<string>(['normalize','silence','dc','fade']);
 export const SOURCE_REPLAY_UTILITIES=new Set<string>(['invert','swap','mono','leftToRight','rightToLeft']);
 export interface RecallState {project:TimelineProject;sources:Map<string,AudioSource>;isPlaying:boolean}
+function resident(source:AudioSource|undefined):source is AudioSource & {buffer:AudioBuffer}{return !!source?.buffer;}
 function fail(key:string):never{throw new Error(`sourceRecall.${key}`);}
 export function sourceRecallEffect(recipe:PluginRecipe):NativeEffect{
  if(!recipe||typeof recipe.id!=='string'||!recipe.parameters||typeof recipe.parameters!=='object'||Array.isArray(recipe.parameters))fail('format');
@@ -31,7 +32,7 @@ export function sourcePluginRecallPlan(snapshot:RecallState,clipId:string,operat
  if(mixed&&!edit.journal)fail('mixed');
  if(clip.retime||edit.retime)fail('retimed');
  const source=snapshot.sources.get(clip.sourceId),original=snapshot.sources.get(edit.sourceId);
- if(!source||!original||source.id===original.id)fail('missing');
+ if(!resident(source)||!resident(original)||source.id===original.id)fail('missing');
  try{validateSourceJournalClipAudio(clip,snapshot.sources);}catch{fail('format');}
  const choices=edit.operations.flatMap((op,index)=>op.type==='plugin'&&op.plugin?[{index,name:op.plugin.name}]:[]);
  const index=operationIndex??choices.at(-1)?.index;
@@ -77,7 +78,7 @@ export interface PreparedSourcePluginRecall {pcm:Float32Array[];recipe:PluginRec
 /** Pure one-publication replacement; other clips keep referencing the old source. */
 export function sourcePluginRecallCommit(plan:SourcePluginRecallPlan,prepared:PreparedSourcePluginRecall,source:AudioSource,current:RecallState){
  assertSourcePluginRecallCurrent(plan,current);
- if(current.sources.has(source.id)||source.buffer.length!==plan.outputFrames||source.sampleRate!==plan.rate||source.buffer.numberOfChannels!==plan.input.channels.length)fail('format');
+ if(!source.buffer||current.sources.has(source.id)||source.buffer.length!==plan.outputFrames||source.sampleRate!==plan.rate||source.buffer.numberOfChannels!==plan.input.channels.length)fail('format');
  const sources=new Map(current.sources);sources.set(source.id,source);
  const project={...current.project,tracks:current.project.tracks.map(track=>track.id!==plan.track.id?track:{...track,segments:track.segments.map(clip=>clip.id!==plan.clip.id?clip:{...clip,sourceId:source.id,sourceEdit:{...clip.sourceEdit!,operations:plan.operations.map((op,index)=>index!==plan.operationIndex?op:{...op,...sourcePluginRecallSelection(plan,prepared.selection),plugin:prepared.recipe})}})})};
  return {project,sources,isPlaying:false};

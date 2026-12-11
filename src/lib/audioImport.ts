@@ -1,8 +1,8 @@
-import type { AudioSource } from '../types/audio';
+import type { ResidentAudioSource } from '../types/audio';
 export interface AudioImportInput { name:string; filePath?:string; read:()=>Promise<ArrayBuffer> }
 export type ImportPhase='reading'|'decoding'|'waveform';
 /** Decode once without retaining a second full encoded-file copy. */
-export async function prepareAudioImport(ctx:BaseAudioContext,input:AudioImportInput,signal:AbortSignal,progress:(phase:ImportPhase)=>void):Promise<AudioSource>{
+export async function prepareAudioImport(ctx:BaseAudioContext,input:AudioImportInput,signal:AbortSignal,progress:(phase:ImportPhase)=>void):Promise<ResidentAudioSource>{
   progress('reading');let bytes=await input.read();signal.throwIfAborted();
   progress('decoding');let buffer:AudioBuffer;
   try{buffer=await ctx.decodeAudioData(bytes);}catch{
@@ -16,7 +16,7 @@ export async function prepareAudioImport(ctx:BaseAudioContext,input:AudioImportI
 /** Build the same cancellable waveform for decoded files and in-memory archive members. */
 export async function prepareDecodedAudio(
   buffer: AudioBuffer, input: Pick<AudioImportInput, 'name' | 'filePath'>, signal: AbortSignal,
-): Promise<AudioSource> {
+): Promise<ResidentAudioSource> {
   signal.throwIfAborted();
   const samples=buffer.getChannelData(0),bins=Math.max(1,Math.min(8000,Math.ceil(buffer.duration*200))),min=new Float32Array(bins),max=new Float32Array(bins),size=samples.length/bins;
   let last=performance.now();

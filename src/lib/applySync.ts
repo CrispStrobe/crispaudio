@@ -27,6 +27,7 @@ export async function applySync(project:TimelineProject,sources:Map<string,Audio
       const sourceIds=[...new Set(affected.map(c=>c.sourceId))];
       for(const sourceId of sourceIds){
         const source=sources.get(sourceId);if(!source)throw new Error('Missing sync audio');
+        if(!source.buffer)throw new Error('pcmRegion.editExcerpt');
         const length=Math.floor(source.buffer.length/rate);
         if(length*source.channels>128_000_000)throw new Error('Drift correction exceeds memory budget; use CLI align');
         const buffer=new AudioBuffer({length,numberOfChannels:source.channels,sampleRate:source.sampleRate});let slice=performance.now();
@@ -35,7 +36,7 @@ export async function applySync(project:TimelineProject,sources:Map<string,Audio
           for(let i=0;i<length;i++){const pos=i*rate,index=Math.floor(pos),fraction=pos-index;output[i]=input[index]*(1-fraction)+(input[Math.min(index+1,input.length-1)])*fraction;
             if(i%16384===0&&performance.now()-slice>8){signal?.throwIfAborted();await new Promise<void>(resolve=>setTimeout(resolve,0));slice=performance.now();}}
         }
-        const replacement={...source,id:crypto.randomUUID(),buffer,duration:buffer.duration,filePath:undefined,peaks:computeWaveformPeaks(buffer.getChannelData(0),Math.min(8000,Math.ceil(buffer.duration*200)))};
+        const replacement={...source,regions:undefined,id:crypto.randomUUID(),buffer,duration:buffer.duration,filePath:undefined,peaks:computeWaveformPeaks(buffer.getChannelData(0),Math.min(8000,Math.ceil(buffer.duration*200)))};
         nextSources.set(replacement.id,replacement);
         // Track-scoped source mapping: other tracks retain original buffers.
         for(const c of affected.filter(c=>c.sourceId===sourceId))Object.assign(retimed.get(c.id)!,{sourceId:replacement.id});

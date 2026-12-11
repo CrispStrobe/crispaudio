@@ -690,9 +690,8 @@ packed schemas with unpacked OTIO and independent reference samples.
 
 The [WAV and RF64 browser](DELIVERY.md#use-part-of-a-long-wav-or-rf64-recording)
 lets a user audition and extract sound from a recording larger than the
-editor's working memory. An inserted clip is an independent, resident
-source. A four-hour timeline of resident tracks, scrubbing across multiple
-file-backed tracks, native file grants and device admission remain open.
+editor's working memory. An inserted excerpt is an independent, resident
+source. Full recording links are covered separately below.
 
 **7 · Regions and audition.** The [shared parser](../src/lib/pcmWav.ts)
 reads headers before allocating samples. It accepts mono and stereo PCM16,
@@ -824,6 +823,94 @@ pressure on each supported desktop and mobile runtime. Account for
 storage quota, staging space and other live audio before lifting any
 limit. The measurements above describe short excerpts and isolated scans.
 They cannot establish a safe session size on a 16 GB Mac.
+
+### IX-08f.14–20 · Linked timeline audio
+
+Use [Link entire recording to timeline](DELIVERY.md#link-an-entire-recording)
+to play long recordings through the main transport. The excerpt limit
+and the archive limit still apply to their original operations.
+
+| Package | Implementation | Boundary |
+| --- | --- | --- |
+| .14 | [Frame reads](../src/lib/timelineSource.ts) for resident or file PCM | Mono or stereo WAV and RF64 for links |
+| .15 | [Rolling queue](../src/audio/engine/TimelineStream.ts) with seek cancellation | No gapless loop guarantee |
+| .16 | [Continuous mixer graph](../src/audio/engine/TimelineEngine.ts) | Web Audio playback, excluding native inserts |
+| .17 | [Block mixdown](../src/lib/streamingMixdown.ts) for project or range | Direct tracks with no enabled effects, sends, buses, ducking or limiter |
+| .18 | [Verified links](../src/lib/pcmLinks.ts) for save, reopen and recovery | User supplies missing files before the arrangement is installed |
+| .19 | Automatic RIFF or RF64 for linked stereo mixdown | Browser direct writes only. Native ZIP64 publication remains open |
+| .20 | Reproducible engine, editor and export checks | Physical devices, long listening sessions and storage pressure remain open |
+
+**Scheduling.** Each recording uses its existing eight-page cache. The
+queue primes up to three seconds across all overlapping linked clips
+before assigning one future Web Audio origin. Reads run serially. One
+second of PCM is the largest scheduled block. The queue limits pending
+plus active output to 32 MiB and 1,024 blocks in addition to the caches,
+read scratch, existing resident audio and graph overhead. A completed
+voice disconnects and leaves the queue. One-frame silent wakeups drive
+refills from the audio clock and skip long gaps. A missed deadline or a
+read error stops the graph. A new generation invalidates outstanding
+reads, including reads that finish after a stop.
+
+The source offset and absolute output frame determine every read. Linear
+interpolation supports unequal rates and fractional offsets without a
+phase reset at block boundaries. It does not provide a high-quality
+band-limited conversion for mastering. Clip inputs feed one persistent
+gain, insert and fade chain per clip. Muted tracks continue reading so
+live mute and solo changes preserve the processing state. Linked
+waveforms use source peaks. At rest, a settled viewport can refine a
+clip from at most 32 MiB of decoded input, with 128 MiB of total work
+and 4 MiB of retained peak pairs across requests.
+
+**Mixdown.** The direct writer uses 32,768-frame pulls. It evaluates
+clip overlaps, clip and track fades, level, pan, linear and step lanes,
+mute, solo and master level at the original timeline positions. Keep
+mono and stereo on separate tracks. It waits for each file write before
+borrowing the next block. The sink closes only after the expected byte
+count. On failure or cancellation the writer requests an abort. The
+profile has no offline effect history. The resident render path rejects
+linked material before allocating a full-size offline context.
+
+**Identity and recovery.** Only projects containing links use version 6.
+Each link stores its label, PCM format, channel count, clock, frame count
+and SHA-256 chain. Split raw interleaved audio into 131,072-frame blocks,
+hash each block and hash groups of up to 1,024 digests. Prefix each group
+after the first with the previous group digest. The peak scan shares
+these reads and only a completed scan supplies an identity. The link
+contains no path, permission or audio payload. Identical links can share
+one reader after verification. Recovery v5 reads earlier snapshots and
+keeps embedded and linked audio separate. A different file with the same
+name, size and timestamps cannot stand in for changed audio.
+
+**Checks.** With Node dependencies, Python Playwright and Chromium installed,
+run the following from the repository root.
+
+```sh
+npm run build
+npm test -- TimelineStream useTimelineTransport PcmRegionImport pcmDetail pcmLinks recovery streamingMixdown
+node scripts/verify-linked-playback.mjs
+python3 scripts/verify-linked-timeline.py
+python3 scripts/verify-streaming-mixdown.py
+# Longer checks with a sparse RF64 recording and generated audio
+python3 scripts/verify-linked-timeline.py --minutes 240
+python3 scripts/verify-streaming-mixdown.py --four-hours
+```
+
+The [accelerated scheduler test](../scripts/verify-linked-playback.mjs)
+runs four synthetic stereo sources at 48 kHz for 14,400 seconds on a
+simulated audio clock. It checks every scheduled interval and samples
+six positions per channel per block. The expected 57,600 blocks contain
+2,764,800,000 source frames. With three seconds of lookahead the four
+queues together use at most 4,608,000 bytes of scheduled output. This
+excludes source caches and browser overhead.
+
+The Chromium playback test captures 228,000 stereo frames from a real-time
+AudioWorklet and compares them with a resident graph, including a delay
+across refills. It also drives the built editor through linking, save,
+Undo, Redo and a seek near EOF. The export comparison reopens actual
+browser-private files at 44.1, 48 and 96 kHz. The optional four-hour
+mix test checks a generated stereo stream against a counting and sample
+verification sink. It does not publish a physical multi-gigabyte file.
+Keep these checks separate from on-device acceptance.
 
 ### IX-09 — Advanced mappings
 

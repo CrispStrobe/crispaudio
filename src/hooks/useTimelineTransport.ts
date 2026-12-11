@@ -1,3 +1,4 @@
+import {usesFileAudio} from '../lib/timelineSource';
 import {nativeSourceOwner} from '../audio/engine/NativeSourceOwner';
 import {useNativeTimelineTransport} from './useNativeTimelineTransport';
 import {useSettingsStore} from '../stores/settingsStore';
@@ -22,7 +23,9 @@ export function useTimelineTransport(engineRef: RefObject<TimelineEngine | null>
   const project = useProjectStore((s) => s.project);
   const native=hasNativeEffects(project);
   const mode=useSettingsStore(s=>s.nativePlaybackMode);
-  const live=native&&isNativeMac()&&mode==='live';
+  const sources = useProjectStore((s) => s.sources);
+  const streaming = useMemo(() => usesFileAudio(project, sources), [project, sources]);
+  const live=native&&!streaming&&isNativeMac()&&mode==='live';
   useNativeTimelineTransport(engineRef,live);
   const playbackKey = useMemo(() => native?renderedPreviewKey(project):playbackGraphKey(project), [project,native]);
   const cache=useMemo(()=>new RenderedPreviewCache(),[]);
@@ -42,7 +45,6 @@ export function useTimelineTransport(engineRef: RefObject<TimelineEngine | null>
   }), [engineRef,cache,live]);
   const rangePlayback = useProjectStore(s=>s.rangePlayback);
   const rangeKey=useProjectStore(s=>s.rangePlayback?JSON.stringify(s.project.editRange):'');
-  const sources = useProjectStore((s) => s.sources);
   useEffect(() => {
     const project = useProjectStore.getState().project;
     const engine = engineRef.current;
@@ -60,6 +62,7 @@ export function useTimelineTransport(engineRef: RefObject<TimelineEngine | null>
     const selected = rangePlayback ? project.editRange : undefined;
     const start = selected?.start ?? 0, end = Math.min(selected?.end ?? project.duration,project.duration);
     if(selected && end<=start){useProjectStore.getState().setIsPlaying(false);return;}
+    let priming = false, request = 0;
     const reschedule = (time: number) => {
       time = Math.max(start,Math.min(end,time));
       const state=useProjectStore.getState();
@@ -73,6 +76,31 @@ export function useTimelineTransport(engineRef: RefObject<TimelineEngine | null>
       clockStart = ctx.currentTime;
       timelineStart = time;
       engine.setSources(sources);
+      if (streaming) {
+        if (time >= end) {
+          if (!state.loopEnabled) { state.setIsPlaying(false); return; }
+          time = timelineStart = start;
+        }
+        priming = true;
+        const token = ++request;
+        const fault = (error: unknown) => {
+          if (cancelled || token !== request) return;
+          const key = error instanceof Error && ['pcmRegion.timelineBudget', 'pcmRegion.missed'].includes(error.message)
+            ? error.message : 'pcmRegion.timelineRead';
+          useProjectStore.getState().setIsPlaying(false);
+          window.dispatchEvent(new CustomEvent('crispaudio-edit-error', {detail: i18n.t(key)}));
+        };
+        void engine.playStreaming(state.project, time, end, fault).then(started => {
+          if (cancelled || token !== request || !started) return;
+          const current = useProjectStore.getState();
+          if (!current.isPlaying) { engine.stop(); return; }
+          clockStart = engine.playbackAnchor()!.frame / ctx.sampleRate;
+          // A live fader, mute or automation edit may have landed during I/O.
+          if (current.project !== state.project) engine.updateMix(current.project);
+          priming = false;
+        }).catch(fault);
+        return;
+      }
       if(selected)engine.play(useProjectStore.getState().project, time, end);else engine.play(useProjectStore.getState().project,time);
     };
     const unsubscribe = useProjectStore.subscribe((next, previous) => {
@@ -82,8 +110,9 @@ export function useTimelineTransport(engineRef: RefObject<TimelineEngine | null>
     });
     const tick = () => {
       if (cancelled || !ready || document.visibilityState === 'hidden') return;
+      if (priming) { frame = requestAnimationFrame(tick); return; }
       const state = useProjectStore.getState();
-      let position = native?engine.automationClock()?.time??timelineStart+ctx.currentTime-clockStart:timelineStart + ctx.currentTime - clockStart;
+      let position = native?engine.automationClock()?.time??timelineStart+ctx.currentTime-clockStart:timelineStart + Math.max(0, ctx.currentTime - clockStart);
       if (end > start && position >= end) {
         if (state.loopEnabled) {
           position = start + (position-start) % (end-start);
@@ -109,6 +138,7 @@ export function useTimelineTransport(engineRef: RefObject<TimelineEngine | null>
     void (async()=>{
       await nativeSourceOwner.stop();if(cancelled)return;
       await audio.resume();
+      if (native && streaming) throw new Error(i18n.t('pcmRegion.residentOnly'));
       if(native){
         if(!isNativeMac())throw new Error(i18n.t('nativePreview.macOnly'));
         rendered=await cache.prepare(project,sources,previewAbort.signal,(p,s,signal)=>engine.renderMixRange(p,0,p.duration,signal,s));
@@ -131,5 +161,5 @@ export function useTimelineTransport(engineRef: RefObject<TimelineEngine | null>
       engine.stop();
       if(native){const state=useProjectStore.getState();useUIStore.setState({nativePreviewStatus:cache.get(state.project,state.sources)?'ready':'idle'});}
     };
-  }, [audio, engineRef, playing, playbackKey, sources, rangePlayback, rangeKey, recording, native, cache, live]);
+  }, [audio, engineRef, playing, playbackKey, sources, rangePlayback, rangeKey, recording, native, cache, live, streaming]);
 }

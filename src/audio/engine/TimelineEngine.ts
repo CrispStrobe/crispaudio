@@ -1,3 +1,5 @@
+import {TimelineStream} from './TimelineStream';
+import {requireResident} from '../../lib/timelineSource';
 import type {NativeParameterTarget} from '../../lib/nativeParameterAutomation';
 import {NativePlaybackController} from '../plugins/NativePlaybackController';
 import {hasNativeEffects,projectNativeRacks} from '../../lib/nativeEffects';
@@ -45,6 +47,7 @@ export class TimelineEngine {
   getNativePosition(){return this.owned.clock();}
   getSignalLevels(id:string){return this.owned.active?(this.owned.status?.phase==='playing'?this.owned.status.meters?.[id]:{peak:0,rms:0}):undefined;}
   async playNativeOwned(project:TimelineProject,sources:Map<string,AudioSource>,position:number,start:number,end:number,cycle:boolean,onFault:(error:unknown)=>void,muted=this.masterGain.gain.value===0){
+    requireResident(project,sources);
     if(!this.owned.active)this.stop();this.ownedFault=onFault;
     this.playbackStart=position;this.playbackGeneration++;
     await this.owned.play(project,sources,position,start,end,cycle,muted);
@@ -78,6 +81,7 @@ export class TimelineEngine {
   private routingGains=new Map<string,GainNode>();
   private clockListeners=new Set<()=>void>();
   onPlaybackClock(listener:()=>void):()=>void{this.clockListeners.add(listener);return()=>{this.clockListeners.delete(listener);};}
+  private stream?: TimelineStream;
   private playbackGeneration=0;
   private playbackEnd=0;
   private playbackClock=0;
@@ -225,6 +229,7 @@ export class TimelineEngine {
 
   /** Internal native playback entry point. Track UI/export activation remains separate. */
   async playNative(project:TimelineProject,startTime:number,endTime:number,racks:NativeTimelineRacks,onFault:(reason:string)=>void):Promise<void>{
+    requireResident(project,this.sources);
     routingOrder(project.tracks);
     if(!Number.isFinite(startTime)||startTime<0||!Number.isFinite(endTime)||endTime<=startTime||endTime>project.duration)throw new Error('Invalid native playback range');
     project=structuredClone(project);const sources=new Map(this.sources),transport=projectPluginTransport(project,startTime,this.ctx.sampleRate);
@@ -264,6 +269,7 @@ export class TimelineEngine {
    * Gain is before the rack, fades after it; output is cropped to clip boundaries.
    */
   static async renderClipWaveform(source: AudioSource, clip: AudioSegment): Promise<AudioBuffer> {
+    if (source.regions) throw new Error('pcmRegion.residentOnly');
     const frames = Math.ceil(clip.duration * source.sampleRate);
     if (!Number.isFinite(frames) || frames < 1 || clip.duration > 60 || frames * 8 > 32 * 1024 * 1024)
       throw new Error('Clip waveform preview budget exceeded');
@@ -293,11 +299,44 @@ export class TimelineEngine {
    * scheduledAt is an optional future AudioContext time in seconds, for recording.
    */
   play(project: TimelineProject, startTime: number, endTime = project.duration, scheduledAt?: number): void {
+    requireResident(project,this.sources);
     if(hasNativeEffects(project))throw new Error('Native plug-in playback is awaiting validation');
     if(scheduledAt!==undefined&&(!Number.isFinite(scheduledAt)||scheduledAt<this.ctx.currentTime))throw new Error('recording.startMissed');
     routingOrder(project.tracks);
     this.stop();
     try{this.buildPlayback(project,startTime,endTime,undefined,this.sources,true,scheduledAt);if(scheduledAt!==undefined&&this.ctx.currentTime>scheduledAt)throw new Error('recording.startMissed');}catch(error){this.stop();throw error;}
+  }
+
+  /** Prime linked recordings before committing the shared audio-clock origin.
+   * A seek, stop or new graph cancels pending reads as well as scheduled nodes.
+   * Resolve false on supersession, with no late start or stale error. */
+  async playStreaming(project: TimelineProject, start: number, end: number,
+    onFault: (error: unknown) => void): Promise<boolean> {
+    this.stop();
+    if (hasNativeEffects(project)) throw new Error('pcmRegion.residentOnly');
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start ||
+        end > project.duration) throw new RangeError('Invalid streaming range');
+    routingOrder(project.tracks);
+    const {ctx} = this, sources = new Map(this.sources);
+    const stream = new TimelineStream(ctx, this.masterGain, project, sources, start, end, error => {
+      if (this.stream !== stream) return;
+      this.stop();
+      onFault(error);
+    });
+    this.stream = stream;
+    try {
+      await stream.prime();
+      if (this.stream !== stream) return false;
+      const origin = Math.ceil((ctx.currentTime + 0.1) * ctx.sampleRate / 128) * 128;
+      this.buildPlayback(project, start, end, undefined, sources, true, origin / ctx.sampleRate, stream);
+      stream.start(origin);
+      if (ctx.currentTime > origin / ctx.sampleRate) throw new Error('pcmRegion.missed');
+      return true;
+    } catch (error) {
+      if (this.stream !== stream) return false;
+      this.stop();
+      throw error;
+    }
   }
 
   /** Audition an already rendered stereo mix through the normal monitor/device path.
@@ -320,7 +359,7 @@ export class TimelineEngine {
     }catch(error){this.stop();throw error;}
   }
 
-  private buildPlayback(project:TimelineProject,startTime:number,endTime:number,native?:NativeTimelineGraph,sources=this.sources,autoStop=true,scheduledAt?:number):void{
+  private buildPlayback(project:TimelineProject,startTime:number,endTime:number,native?:NativeTimelineGraph,sources=this.sources,autoStop=true,scheduledAt?:number,stream?:TimelineStream):void{
     // Capture all nodes created by this graph, including effect oscillators and
     // feedback loops, so repeated play/stop cannot leave a live processing graph.
     const nodes = this.playbackNodes;
@@ -414,13 +453,8 @@ export class TimelineEngine {
         // When (in AudioContext time) should this segment start?
         const contextStartTime = now + Math.max(0, segment.startTime - startTime);
 
-        const bufSrc = ctx.createBufferSource();
-        bufSrc.buffer = source.buffer;
-
         const segGain = ctx.createGain();
         segGain.gain.value = segment.gain;
-
-        bufSrc.connect(segGain);
 
         // Apply effects chain
         let currentNode: AudioNode = segGain;
@@ -433,14 +467,24 @@ export class TimelineEngine {
 
         connect(fadeGain,trackFade,latency?.clips.get(segment.id)??0);
 
-        bufSrc.start(contextStartTime, bufferOffset, playDuration);
-        this.activeSources.push(bufSrc);
+        if (source.regions) {
+          if (!stream) throw new Error('pcmRegion.residentOnly');
+          stream.connect(segment, segGain);
+        } else {
+          const bufSrc = ctx.createBufferSource();
+          bufSrc.buffer = source.buffer;
+          bufSrc.connect(segGain);
+          bufSrc.start(contextStartTime, bufferOffset, playDuration);
+          this.activeSources.push(bufSrc);
+        }
       }
     }
   }
 
   /** Stop all active playback immediately. */
   stop(): void {
+    this.stream?.stop();
+    this.stream = undefined;
     void this.owned.stop();
     this.playbackGeneration++;this.renderedPlayback=false;this.renderedLoop=undefined;
     this.nativePreparation?.abort();this.nativePreparation=undefined;
@@ -479,6 +523,7 @@ export class TimelineEngine {
   /** Internal native export: reuse the playback graph, pausing offline rendering for native replies. */
   async renderNativeToBuffer(project:TimelineProject,startTime:number,endTime:number,racks:NativeTimelineRacks,signal?:AbortSignal,sourceSnapshot?:Map<string,AudioSource>):Promise<AudioBuffer>{
     signal?.throwIfAborted();routingOrder(project.tracks);
+    requireResident(project,sourceSnapshot??this.sources);
     if(this.owned.active){window.dispatchEvent(new Event('crispaudio-transport-stop'));await this.owned.stop();signal?.throwIfAborted();}
     if(!Number.isFinite(startTime)||startTime<0||!Number.isFinite(endTime)||endTime<=startTime||(endTime>project.duration&&Math.round(endTime*project.sampleRate)>Math.round(project.duration*project.sampleRate)))throw new Error('Invalid native export range');
     project=structuredClone(project);const sources=new Map(sourceSnapshot??this.sources),rate=project.sampleRate,controller=new AbortController();
@@ -536,6 +581,7 @@ export class TimelineEngine {
     routingOrder(project.tracks);
     // Keep the source registry stable while graph construction yields to the UI.
     const sources = new Map(sourceSnapshot??this.sources);
+    requireResident(project,sources);
     let sliceStarted = performance.now();
     const renderEnd = endTime ?? project.duration;
     if(hasNativeEffects(project))return this.renderNativeToBuffer(project,startTime,renderEnd,projectNativeRacks(project),signal,sourceSnapshot);
@@ -599,6 +645,7 @@ export class TimelineEngine {
 
         const scheduleAt = Math.max(0, segment.startTime - startTime);
 
+        if (!source.buffer) throw new Error('pcmRegion.residentOnly');
         const bufSrc = offCtx.createBufferSource();
         bufSrc.buffer = source.buffer;
 

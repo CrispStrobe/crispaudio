@@ -1,4 +1,4 @@
-import type {AudioSegment, AudioSource, Retime, TimelineProject} from '../../types/audio';
+import type {AudioSegment, AudioSource, ResidentAudioSource, Retime, TimelineProject} from '../../types/audio';
 import type {CutItem, CutTimeline} from './model';
 
 export const maxSpeedClips = 64;
@@ -69,7 +69,7 @@ function interpolator(input: Float32Array, outputFrames: number) {
 }
 
 type Window = ReturnType<typeof speedWindow>;
-type Job = Window & {source: AudioSource; clip: CutItem};
+type Job = Window & {source: ResidentAudioSource; clip: CutItem};
 export type PreparedSpeed = {sourceId: string; retime: Retime};
 
 // A loaded project can have replaced media. A native OTIO export requires
@@ -78,7 +78,7 @@ const verified = new WeakMap<AudioBuffer, Window & {
   original: AudioBuffer; sourceId: string; speed: number;
 }>();
 
-function checkSource(source: AudioSource | undefined, hz: number, span: Window): asserts source is AudioSource {
+function checkSource(source: AudioSource | undefined, hz: number, span: Window): asserts source is ResidentAudioSource {
   requireSpeed(source?.buffer && source.sampleRate === hz && source.buffer.sampleRate === hz &&
     (source.channels === 1 || source.channels === 2) && source.buffer.numberOfChannels === source.channels &&
     span.offset + span.input <= source.buffer.length, 'otio.speedMedia');
@@ -172,7 +172,7 @@ function originalJob(clip: AudioSegment, sources: Map<string, AudioSource>) {
   const source = sources.get(r?.original.sourceId ?? '');
   const derived = sources.get(clip.sourceId);
   requireSpeed(r && !r.reverse && !r.preservePitch && r.semitones === 0 && !clip.sourceEdit && !clip.midi &&
-    !clip.linkGroup && source && derived && source !== derived && clip.sourceOffset === 0 &&
+    !clip.linkGroup && source?.buffer && derived?.buffer && source !== derived && clip.sourceOffset === 0 &&
     r.renderDuration === clip.duration && derived.duration === clip.duration &&
     source.channels === derived.channels && derived.buffer.numberOfChannels === source.channels &&
     derived.buffer.sampleRate === source.sampleRate && (!clip.sourceClock ||

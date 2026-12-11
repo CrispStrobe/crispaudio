@@ -880,7 +880,7 @@ export const useProjectStore = create<ProjectState>()(
       }),
 
       setZoomLevel: (level) =>
-        set({ zoomLevel: Math.max(0.1, Math.min(2000, level)) }),
+        set({ zoomLevel: Math.max(0.005, Math.min(2000, level)) }),
 
       setScrollOffset: (offset) =>
         set({ scrollOffset: Math.max(0, offset) }),

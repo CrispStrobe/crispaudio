@@ -16,7 +16,7 @@ export async function commitStemTracks(input:Input,current:()=>State,publish:(ne
  const {snapshot,clipId,stems}=input;
  const track=snapshot.project.tracks.find(t=>t.segments.some(c=>c.id===clipId));
  const clip=track?.segments.find(c=>c.id===clipId),source=clip&&snapshot.sources.get(clip.sourceId);
- if(!track||!clip||!source||track.locked||track.freeze)throw new Error('sourceEditor.changed');
+ if(!track||!clip||!source?.buffer||track.locked||track.freeze)throw new Error('sourceEditor.changed');
  const check=()=>{signal.throwIfAborted();const next=current();if(next.project!==snapshot.project||next.sources!==snapshot.sources||next.isPlaying)throw new Error('sourceEditor.changed');};
  const frames=Math.min(source.buffer.length-Math.round(clip.sourceOffset*source.sampleRate),Math.round(clip.duration*source.sampleRate));
  if(!stems.length||stems.length>MAX_FILES||frames<=0)throw new Error('crisp.invalidResult');

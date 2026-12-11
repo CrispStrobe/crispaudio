@@ -29,14 +29,14 @@ export function validateSourceJournalClipAudio(clip:AudioSegment,sources:Map<str
  if(!validSourceEditJournal(edit))throw new Error('Invalid source edit journal');
  const j=edit.journal;if(!j)return;
  const original=sources.get(edit.sourceId),derived=sources.get(clip.retime?.original.sourceId??clip.sourceId),first=edit.operations[0].window!,last=edit.operations.at(-1)!.window!;
- const matches=(source:AudioSource|undefined)=>!!source&&source.sampleRate===j.sampleRate&&source.buffer.sampleRate===j.sampleRate&&source.channels===j.channels&&source.buffer.numberOfChannels===j.channels;
- if(!matches(original)||!matches(derived)||original!.id===derived!.id||first.start+first.frames>original!.buffer.length||derived!.buffer.length!==last.frames)throw new Error('Invalid source edit journal audio');
+ const matches=(source:AudioSource|undefined):source is AudioSource & {buffer:AudioBuffer}=>!!source?.buffer&&source.sampleRate===j.sampleRate&&source.buffer.sampleRate===j.sampleRate&&source.channels===j.channels&&source.buffer.numberOfChannels===j.channels;
+ if(!matches(original)||!matches(derived)||original.id===derived.id||first.start+first.frames>original.buffer.length||derived.buffer.length!==last.frames)throw new Error('Invalid source edit journal audio');
 }
 /** Record only histories whose complete window provenance was observed. Never
  * infer missing legacy windows, or promote a truncated/retimed journal. */
 export function appendSourceEdit(clip:AudioSegment,source:AudioSource,sources:Map<string,AudioSource>,operation:SourceEditOperation,frames:number):SourceEdit{
  const rate=source.sampleRate,crop=Math.round(clip.sourceOffset*rate),previous=clip.sourceEdit;
- if(source.id!==clip.sourceId||!integer(frames,1)||!integer(crop)||crop+frames>source.buffer.length)throw new Error('sourceEditor.changed');
+ if(!source.buffer||source.id!==clip.sourceId||!integer(frames,1)||!integer(crop)||crop+frames>source.buffer.length)throw new Error('sourceEditor.changed');
  if(previous?.journal){
   // Unrelated tracks need not block this editor operation.
   validateSourceJournalClipAudio(clip,sources);

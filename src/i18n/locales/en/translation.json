@@ -1,7 +1,7 @@
 {
   "pcmRegion": {
     "title": "Browse WAV or RF64",
-    "help": "Preview a long recording and insert just the part you need. Supports mono or stereo PCM and 32-bit float.",
+    "help": "Preview a long recording, insert an excerpt or link the entire file. Supports mono or stereo PCM and 32-bit float.",
     "whole": "Load entire file into memory",
     "back": "Back to import options",
     "move": "Move selection",
@@ -16,7 +16,34 @@
     "unreadable": "Cannot read this recording. Check that the file is still available and contains mono or stereo PCM16, PCM24, PCM32 or Float32 audio at 8–192 kHz.",
     "underrun": "Playback stopped because the next section was not ready. Try again from a local drive.",
     "destination": "Select an unlocked audio track that is not frozen, or create a new track.",
-    "from": "Start"
+    "from": "Start",
+    "link": "Link entire recording to timeline",
+    "linkHelp": "Add the full recording at the playhead. CrispAudio scans the file once and reads audio as you play. Keep the original file and select it again when reopening the project.",
+    "linked": "Linked",
+    "noIdentity": "This browser cannot verify the original audio. Use a secure connection or insert an excerpt.",
+    "relink": "Select the original WAV or RF64 recording for “{{name}}”. The entire audio will be checked before this project opens.",
+    "verifying": "Checking audio for “{{name}}”…",
+    "missing": "Could not open the project without “{{name}}”. Choose the original recording and try again.",
+    "mismatch": "The selected file does not match “{{name}}”. Select the original recording.",
+    "linkedOnly": "This project links to a recording on disk. Save it as a linked project or insert an excerpt.",
+    "timelineRead": "Cannot read linked audio. Check the file and try again.",
+    "residentOnly": "This action needs an excerpt or audio loaded into memory. For linked recordings, use the streaming WAV mixdown.",
+    "editExcerpt": "This tool needs audio loaded into memory. Use Browse WAV or RF64 to insert an excerpt.",
+    "timelineBudget": "Too many linked clips overlap for buffered playback. Reduce simultaneous clips or split the project.",
+    "missed": "Playback stopped because linked audio did not arrive in time. Check the drive and try again."
+  },
+  "streamingMix": {
+    "title": "Export a linked mix",
+    "details": " stereo · 32-bit float · {{rate}} Hz · {{size}} MiB",
+    "hint": "The current mix will stream directly to disk, including Mute and Solo. Choose a new file to keep the original recordings intact.",
+    "unsupported": "For streamed mixdown, bypass effects and the limiter, remove ducking, and route tracks directly to master without sends or buses.",
+    "invalid": "Check the export range and linked recordings. All clips must have readable mono or stereo audio.",
+    "browser": "Direct writing requires a browser with a file save picker, such as desktop Chrome or Edge.",
+    "failed": "Could not save the mix. Check the recordings, file access and free disk space.",
+    "saved": "Mix saved.",
+    "saving": "Finishing the file…",
+    "conflict": "Choose a different name from the original recordings.",
+    "channels": "Put mono and stereo clips on separate tracks before exporting."
   },
   "premiereInspector": {
     "title": "Inspect a Premiere project (.prproj)",

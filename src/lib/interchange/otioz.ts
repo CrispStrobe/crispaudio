@@ -83,7 +83,7 @@ export function reviewOtioz(
   let pcm = 0;
   for (const media of cuts.media) {
     const src = media.url && references.get(media.url);
-    requireSource(src && media.sampleRate === src.sampleRate && media.channels === src.channels);
+    requireSource(src && src.buffer && media.sampleRate === src.sampleRate && media.channels === src.channels);
     let file = audio.get(src.buffer);
     if (!file) {
       const name = 'media/' + String(audio.size + 1).padStart(4, '0') + '.wav';

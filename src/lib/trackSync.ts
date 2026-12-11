@@ -6,6 +6,7 @@ export function analysisTrack(track: TimelineTrack, sources: Map<string,AudioSou
   const result=new Float32Array(Math.ceil(end*1000));
   for(const clip of track.segments){
     const source=sources.get(clip.sourceId);if(!source)throw new Error('Missing track audio');
+    if(!source.buffer)throw new Error('pcmRegion.editExcerpt');
     const data=source.buffer.getChannelData(0), rate=source.sampleRate;
     for(let i=Math.max(0,Math.ceil(clip.startTime*1000));i<Math.min(result.length,Math.ceil((clip.startTime+clip.duration)*1000));i++){
       const a=Math.max(0,Math.floor((clip.sourceOffset+i/1000-clip.startTime)*rate));
