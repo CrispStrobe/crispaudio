@@ -1,0 +1,228 @@
+import type {CutKind, CutMedia, CutTimeline, CutTrack} from './model';
+
+export const OTIO_MAX_BYTES = 8 * 1024 * 1024;
+const maxSeconds = 7 * 24 * 3600;
+const epsilon = 1e-9;
+type Node = Record<string, unknown>;
+
+function isObject(value: unknown): value is Node {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Limit even unused metadata before JSON.parse can allocate a deeply nested tree.
+function tooDeep(text: string): boolean {
+  let depth = 0, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted && ch === '\\') i++;
+    else if (ch === '"') quoted = !quoted;
+    else if (!quoted && (ch === '[' || ch === '{')) {
+      if (++depth > 64) return true;
+    } else if (!quoted && (ch === ']' || ch === '}')) depth--;
+  }
+  return false;
+}
+
+/** Parse only flat cut lists. URLs remain inert identifiers until the user assigns local media. */
+export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimeline {
+  const tr = (en: string, de: string) => language === 'de' ? de : en;
+  let context = '';
+  function fail(en: string, de: string): never {
+    throw new Error(context + tr(en, de));
+  }
+  function invalid(): never {
+    return fail('Invalid OTIO timeline or field.', 'Ungültige OTIO-Timeline oder ungültiges Feld.');
+  }
+  function limit(): never {
+    return fail('This timeline exceeds the import limits.', 'Diese Timeline überschreitet die Importgrenzen.');
+  }
+  function node(value: unknown, schema?: string): Node {
+    if (!isObject(value) || (schema && value.OTIO_SCHEMA !== schema)) invalid();
+    return value;
+  }
+  function array(value: unknown): unknown[] {
+    if (!Array.isArray(value)) invalid();
+    return value;
+  }
+  function string(value: unknown, fallback = '', max = 512): string {
+    if (value == null) return fallback;
+    if (typeof value !== 'string' || value.includes('\0')) invalid();
+    if (value.length > max) limit();
+    return value || fallback;
+  }
+  const warnings = new Set<string>();
+  function warn(en: string, de: string) {
+    if (warnings.size < 63) warnings.add(context + tr(en, de));
+    else warnings.add(tr('Additional warnings omitted.', 'Weitere Hinweise ausgeblendet.'));
+  }
+  function checkItem(item: Node, isTrack = false, isStack = false) {
+    if (item.enabled !== undefined && typeof item.enabled !== 'boolean') invalid();
+    // Disabled gaps still occupy their declared interval and are already silent.
+    if (item.enabled === false && !isTrack && item.OTIO_SCHEMA !== 'Gap.1') {
+      fail('Disabled items cannot be imported.', 'Deaktivierte Elemente können nicht importiert werden.');
+    }
+    if ((isStack || isTrack) && item.source_range != null) {
+      fail('Trimmed stacks or tracks are unsupported.', 'Getrimmte Stapel oder Spuren werden nicht unterstützt.');
+    }
+    const effects = array(item.effects ?? []);
+    for (const effect of effects) {
+      const fx = node(effect);
+      if (fx.OTIO_SCHEMA !== 'Effect.1' || /speed|retime|time.?warp|freeze/i.test(string(fx.effect_name))) {
+        fail('Unsupported effect or speed change.', 'Nicht unterstützter Effekt oder Geschwindigkeitswechsel.');
+      }
+    }
+    if (effects.length) warn('Effects will be omitted.', 'Effekte werden ausgelassen.');
+    if (!isStack && array(item.markers ?? []).length) {
+      warn('Only timeline markers are imported.', 'Nur Timeline-Marker werden importiert.');
+    }
+  }
+  function time(value: unknown) {
+    const {rate, value: units} = node(value, 'RationalTime.1');
+    if (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 1 || rate > 1e9
+      || typeof units !== 'number' || !Number.isFinite(units) || Math.abs(units / rate) > maxSeconds) {
+      fail('Invalid time or rate.', 'Ungültige Zeit oder Rate.');
+    }
+    return {rate, units, seconds: units / rate};
+  }
+  function range(value: unknown, pointAllowed = false) {
+    const raw = node(value, 'TimeRange.1');
+    const start = time(raw.start_time);
+    const duration = time(raw.duration);
+    if (duration.seconds < 0 || (duration.seconds < epsilon && (!pointAllowed || duration.seconds !== 0))) {
+      fail('Invalid duration.', 'Ungültige Dauer.');
+    }
+    return {start, duration: duration.seconds, rate: duration.rate};
+  }
+
+  if (text.length > OTIO_MAX_BYTES || new TextEncoder().encode(text).length > OTIO_MAX_BYTES || tooDeep(text)) limit();
+  let parsed: unknown;
+  try { parsed = JSON.parse(text.replace(/^\uFEFF/, '')); }
+  catch { fail('Invalid OTIO JSON.', 'Ungültiges OTIO-JSON.'); }
+  const timeline = node(parsed, 'Timeline.1');
+  const stack = node(timeline.tracks, 'Stack.1');
+  checkItem(stack, false, true);
+  const global = timeline.global_start_time == null ? undefined : time(timeline.global_start_time);
+  if (global && global.seconds < 0) invalid();
+  const result: CutTimeline = {
+    name: string(timeline.name), globalStart: global?.seconds ?? 0, duration: 0,
+    tracks: [], media: [], markers: [], warnings: [],
+  };
+  if (global && global.rate <= 120) result.frameRate = global.rate;
+  const markers = array(stack.markers ?? []);
+  if (markers.length > 2000) limit();
+  for (const value of markers) {
+    const marker = node(value);
+    if (marker.OTIO_SCHEMA !== 'Marker.2' && marker.OTIO_SCHEMA !== 'Marker.3') {
+      fail('Unsupported timeline marker.', 'Nicht unterstützter Timeline-Marker.');
+    }
+    const {start, duration} = range(marker.marked_range, true);
+    if (start.seconds < 0 || start.seconds + duration > maxSeconds) invalid();
+    result.markers.push({name: string(marker.name), start: start.seconds, duration});
+  }
+
+  const mediaByURL = new Map<string, CutMedia>();
+  function mediaKey(ref: Node, kind: CutKind, clipName: string) {
+    const url = ref.OTIO_SCHEMA === 'ExternalReference.1' ? string(ref.target_url, '', 8192) : '';
+    const identity = kind + ':' + url;
+    const found = url && mediaByURL.get(identity);
+    if (found) return found.key;
+    if (result.media.length >= 512) limit();
+    const entry: CutMedia = {kind, name: string(ref.name, clipName), key: 'media-' + result.media.length};
+    if (url) {
+      entry.url = url;
+      mediaByURL.set(identity, entry);
+    } else {
+      // Missing references are distinct even if two offline clips share a name.
+      warn('Assign media to the missing reference.', 'Fehlender Referenz ein Medium zuweisen.');
+    }
+    result.media.push(entry);
+    return entry.key;
+  }
+  function reference(clip: Node) {
+    let raw = clip.media_reference;
+    if (clip.OTIO_SCHEMA === 'Clip.2') {
+      const refs = node(clip.media_references);
+      const key = clip.active_media_reference_key === undefined ? 'DEFAULT_MEDIA' : string(clip.active_media_reference_key);
+      if (!key) invalid();
+      if (!Object.hasOwn(refs, key)) fail('Missing active media reference.', 'Aktive Medienreferenz fehlt.');
+      if (Object.keys(refs).length > 1) warn('Only the active media reference is used.', 'Nur die aktive Medienreferenz wird verwendet.');
+      raw = refs[key];
+    }
+    const ref = node(raw);
+    if (ref.OTIO_SCHEMA !== 'ExternalReference.1' && ref.OTIO_SCHEMA !== 'MissingReference.1') {
+      fail('Unsupported media reference.', 'Nicht unterstützte Medienreferenz.');
+    }
+    return ref;
+  }
+  const tracks = array(stack.children);
+  if (tracks.length > 128) limit();
+  let itemCount = 0;
+  for (const [index, value] of tracks.entries()) {
+    const prefix = tr('Track ', 'Spur ') + (index + 1);
+    context = prefix + ' · ';
+    const item = node(value);
+    if (item.OTIO_SCHEMA !== 'Track.1' || (item.kind !== 'Audio' && item.kind !== 'Video')) {
+      fail('Expected a flat audio or video track.', 'Eine einfache Audio- oder Videospur wird erwartet.');
+    }
+    checkItem(item, true);
+    const track: CutTrack = {
+      kind: item.kind, name: string(item.name, prefix), enabled: item.enabled !== false, clips: [],
+    };
+    const children = array(item.children);
+    itemCount += children.length;
+    if (itemCount > 10000) limit();
+    // Compensate for floating-point rounding when summing mixed-rate durations.
+    let cursor = 0, residual = 0;
+    for (const [position, childValue] of children.entries()) {
+      context = prefix + tr(', item ', ', Element ') + (position + 1) + ' · ';
+      const child = node(childValue);
+      checkItem(child);
+      let duration: number;
+      if (child.OTIO_SCHEMA === 'Gap.1') {
+        duration = range(child.source_range).duration;
+      } else if (child.OTIO_SCHEMA === 'Clip.1' || child.OTIO_SCHEMA === 'Clip.2') {
+        const ref = reference(child);
+        const available = ref.available_range == null ? undefined : range(ref.available_range);
+        const source = child.source_range == null ? available : range(child.source_range);
+        if (!source) fail('Missing source range.', 'Quellbereich fehlt.');
+        duration = source.duration;
+        const origin = available?.start;
+        // A camera timecode is a source clock, independent of the edit's global start.
+        const offset = origin?.rate === source.start.rate
+          ? (source.start.units - origin.units) / source.start.rate
+          : source.start.seconds - (origin?.seconds ?? 0);
+        if (offset < -epsilon || offset + duration > (available?.duration ?? maxSeconds) + epsilon) {
+          fail('Cut lies outside the source media.', 'Schnitt liegt außerhalb des Quellmediums.');
+        }
+        if (track.kind === 'Video' && result.frameRate === undefined && source.rate <= 120) result.frameRate = source.rate;
+        const name = string(child.name, string(ref.name, 'Clip ' + (position + 1)));
+        const clip = {name, mediaKey: mediaKey(ref, track.kind, name), startTime: cursor,
+          sourceOffset: Math.max(0, offset), duration};
+        const metadata = node(child.metadata ?? {});
+        const link = string(node(metadata.crispaudio ?? {}).link_group);
+        track.clips.push(link ? {...clip, linkGroup: link} : clip);
+      } else {
+        fail('Transitions, nested sequences and unknown items are unsupported.',
+          'Übergänge, verschachtelte Sequenzen und unbekannte Elemente werden nicht unterstützt.');
+      }
+      const adjusted = duration - residual;
+      const end = cursor + adjusted;
+      residual = (end - cursor) - adjusted;
+      cursor = end;
+      if (cursor > maxSeconds) limit();
+    }
+    result.duration = Math.max(result.duration, cursor);
+    result.tracks.push(track);
+  }
+  context = '';
+  if (!result.media.length) fail('No audio or video clips found.', 'Keine Audio- oder Videoclips gefunden.');
+  // Pure sound edits sometimes include an empty picture lane. A gap-only lane
+  // contributes to the sequence extent without requiring a source video file.
+  if (!result.media.some(m => m.kind === 'Video') && result.tracks.some(t => t.kind === 'Video')) {
+    result.tracks = result.tracks.filter(t => t.kind !== 'Video');
+    warn('Empty picture tracks omitted. Their timing is preserved.',
+      'Leere Bildspuren entfallen. Ihre Dauer bleibt erhalten.');
+  }
+  result.warnings = [...warnings];
+  return result;
+}

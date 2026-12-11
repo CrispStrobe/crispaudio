@@ -32,6 +32,8 @@ export interface TimelineProject {
   transcriptLayout?: (string|number)[][]; // ASR arrangement guard; moving/slipping audio requires realignment
   syncHistory?: SyncDecision[];
   frameRate?: number;
+  /** Editorial clock origin for exchange. Clip positions remain sequence-relative. */
+  sequenceStartSeconds?: number;
   snapGrid?: number; // seconds, 0 disables the time grid
   video?: {
     multicamGroups?:MulticamGroup[];

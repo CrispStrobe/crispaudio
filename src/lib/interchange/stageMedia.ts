@@ -1,0 +1,90 @@
+import type { AudioSource, TimelineProject } from '../../types/audio';
+import { prepareAudioImport, type AudioImportInput } from '../audioImport';
+import type { MediaInfo } from '../media';
+import { open } from '../nativeDialog';
+import { invoke } from '@tauri-apps/api/core';
+import { readFile } from '@tauri-apps/plugin-fs';
+import type { CutKind, CutTimeline } from './model';
+import { applyCuts } from './applyCuts';
+
+export type StagedMedia =
+  | { kind: 'Audio'; source: AudioSource }
+  | { kind: 'Video'; info: MediaInfo };
+
+export interface CutReview {
+  project: TimelineProject;
+  sources: Map<string, AudioSource>;
+  cuts: CutTimeline;
+  bindings: Map<string, string>;
+  staged: Map<string, StagedMedia>;
+}
+
+// Only user-selected paths enter the media APIs. A timeline URL is display/match data.
+export async function chooseCutMedia(
+  kind: CutKind, rate: number, signal: AbortSignal, file?: File,
+): Promise<StagedMedia | undefined> {
+  let audio: AudioImportInput;
+  if (file) {
+    audio = { name: file.name, read: () => file.arrayBuffer() };
+  } else {
+    const extensions = kind === 'Video'
+      ? ['mov', 'mp4', 'm4v', 'mkv', 'webm', 'avi', 'mpg', 'mpeg', 'ogv']
+      : ['wav', 'aif', 'aiff', 'm4a', 'aac', 'flac', 'mp3', 'ogg', 'opus', 'caf'];
+    const path = await open({multiple: false, directory: false, filters: [{name: kind, extensions}]});
+    signal.throwIfAborted();
+    if (typeof path !== 'string') return;
+    if (kind === 'Video') {
+      const info = await invoke<MediaInfo>('probe_media', {path});
+      signal.throwIfAborted();
+      if (!info.has_video || !Number.isFinite(info.duration) || info.duration <= 0) {
+        throw new Error('otio.invalidVideo');
+      }
+      return {kind, info: {...info, path}};
+    }
+    audio = {
+      name: path.split(/[\\/]/).pop() || path, filePath: path,
+      read: async () => {
+        const bytes = await readFile(path);
+        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      },
+    };
+  }
+  const source = await prepareAudioImport(new OfflineAudioContext(2, 1, rate), audio, signal, () => {});
+  return {kind: 'Audio', source};
+}
+
+/** Resolve staged choices on a copy. Discard unused choices and never create an uncut media clip. */
+export function assembleCutImport(review: CutReview, audioOnly: boolean) {
+  const { project, cuts } = review;
+  const selected = audioOnly ? {
+    ...cuts,
+    tracks: cuts.tracks.filter(t => t.kind === 'Audio'),
+    media: cuts.media.filter(m => m.kind === 'Audio'),
+  } : cuts;
+  const bindings = new Map(review.bindings);
+  let video = project.video;
+  const sources = new Map(review.sources);
+  for (const media of selected.media) {
+    const item = review.staged.get(media.key);
+    if (!item) continue;
+    if (item.kind !== media.kind) throw new Error('otio.unresolved');
+    if (item.kind === 'Audio') {
+      sources.set(item.source.id, item.source);
+      bindings.set(media.key, item.source.id);
+    } else {
+      const {info} = item;
+      const {path, duration} = info;
+      if (!video) {
+        video = {path, duration, clips: [], session: {format: 'crispaudio-sync', version: 1, video: info, tracks: []}};
+        bindings.set(media.key, 'legacy-video');
+      } else {
+        const id = crypto.randomUUID();
+        const name = path.split(/[\\/]/).pop() || 'Video';
+        video = {...video, sources: [...(video.sources ?? []), {id, path, name, duration}]};
+        bindings.set(media.key, id);
+      }
+    }
+  }
+  const next = applyCuts(selected, video === project.video ? project : {...project, video}, sources, bindings);
+  return {project: next, sources: sources.size === review.sources.size ? review.sources : sources};
+}

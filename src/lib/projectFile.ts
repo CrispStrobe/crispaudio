@@ -124,6 +124,10 @@ export function linkedRenderDocument(project: TimelineProject, sources: Map<stri
 }
 
 function validateProjectMetadata(project:TimelineProject,serializedSources:SerializedSource[],version:number){
+  const start = project.sequenceStartSeconds;
+  if (start !== undefined && (!Number.isFinite(start) || start < 0 || start > 7 * 86400)) {
+    throw new Error('Invalid sequence start time');
+  }
   if(!validProjectSourceJournals(project))throw new Error('Invalid source edit journal');
   if(!validProjectSourceChains(project))throw new Error('Invalid source effect chain');
   if(!validNativeRecordingImports(project))throw new Error('Invalid native recording import receipts');

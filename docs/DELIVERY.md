@@ -63,21 +63,65 @@ recovery remains available. This is a folder package, not a ZIP archive or an
 exchange of installed external ASR executables/models. Very large media still
 requires adequate disk space; wider paging/import rewrites remain deferred.
 
-## Cut-only OTIO exchange
+## OTIO cut exchange
 
-**Review cut exchange** creates an OTIO JSON snapshot before **Save OTIO cuts**.
-Cuts retain source offsets, gaps, audio/video lane timing and stored mute/visibility.
-Overlapping intervals are placed on additional exchange tracks without shifting
-their start times. Referenced derived media is exchanged as an ordinary clip.
-In-memory sources without a linked path become explicit missing references.
+Open **File → Delivery → OTIO timeline exchange**. Keep a native CrispAudio
+project for the complete mix, graphics and source history. A plain `.otio`
+file contains edit decisions and references. It can reveal local paths. It
+does not include the referenced recordings.
 
-The review and file metadata report omitted FX/gain/pan/automation/routing, fades,
-transitions, composition, titles/captions, comp metadata, markers and source speech.
-Solo audition state is omitted. Compositing and layer ordering in another editor
-must be reviewed. This is an export subset; OTIO import and a complete editable
-project round trip are not implemented. Use the collected CrispAudio project to
-retain the full editor state. Generated files use the documented legacy `Clip.1`
-schema and are checked with the official OpenTimelineIO reader.
+### Bring in an edit
+
+1. Choose **Import OTIO cuts** and select a plain `.otio` timeline. Use an
+   empty session for a standalone edit. Importing into an existing project
+   adds tracks starting at zero. The original tracks remain audible and the
+   new picture layers go above the existing picture.
+2. Review the track list, timing, markers and warnings. For a sound pass on a
+   mixed sequence, select **Import audio and markers only**. The existing
+   frame rate and sequence origin take precedence when already set. The
+   origin is exchange metadata and never shifts the clips or playhead.
+3. Confirm each media choice. Unique, exact local paths may match already
+   loaded media of the same kind. For other references select a loaded source
+   or **Choose file**. A document cannot initiate file or network reads.
+   Audio is decoded in memory. Desktop video selection attaches picture only.
+   Link the corresponding audio explicitly, using a separate audio file if
+   necessary. On the web, use audio-only import for edits with offline video.
+4. Choose **Add as new tracks**. Undo/Redo covers the arrangement in one step.
+   Audio sources remain available for Redo. Cancel or close to discard the
+   review. Playback, recording or a changed session invalidates it. A source
+   shorter than the referenced cut blocks Apply.
+
+The reader supports a flat Timeline.1 containing Audio/Video tracks, clips,
+gaps, enabled track states, Stack timeline markers and regions, active Clip.2
+references and legacy Clip.1. Source ranges account for a nonzero media start.
+A/V links use CrispAudio metadata. Other editors may omit it. Nested or trimmed
+containers, disabled clips, generators, retimes, unsupported effects and
+transitions can prevent import. Unsupported ordinary effects and non-timeline
+markers are reported. Use a cuts-only copy when an edit is outside this profile.
+
+Input limits are 8 MiB of JSON, 64 nesting levels, 128 tracks, 10,000 items,
+512 media references, 2,000 timeline markers and seven days per clock. Up to
+32 picture layers can be present in the resulting project. A review shows
+up to 64 warnings. Bundles and native editor projects are outside this profile.
+
+### Return an edit
+
+**Review cut exchange** prepares a snapshot. Choose **Clip.1** for legacy
+consumers or **Clip.2** for the media-reference map schema, review omissions
+and use **Save OTIO cuts**. The exporter uses audio sample clocks, preserves
+picture order, start time, gaps, source offsets, stored mute/visibility,
+point markers and named regions. Overlapping clips on one lane become separate
+tracks. Unlinked audio becomes a missing reference. Retimed derivatives are
+ordinary clips. FX, gain, pan, automation, routing, fades, transitions, solo,
+composition, titles, captions, take comps and transcripts are omitted.
+
+### Verification
+
+After `npm ci`, install `opentimelineio==0.18.1` in a Python test environment
+and run `python scripts/verify-otio.py`. This optional check loads both
+schemas with the official reader, rewrites them and exercises the importer
+with an independent camera-timecode fixture. Native editor qualification
+is tracked in [IX-12](TIMELINE_INTERCHANGE.md#ix-12--external-acceptance).
 
 Schema reference: [OpenTimelineIO serialized data](https://github.com/AcademySoftwareFoundation/OpenTimelineIO/blob/main/docs/tutorials/otio-serialized-schema.md).
 Apple codec preset: [ProRes 422/LPCM](https://developer.apple.com/documentation/avfoundation/avassetexportpresetappleprores422lpcm).

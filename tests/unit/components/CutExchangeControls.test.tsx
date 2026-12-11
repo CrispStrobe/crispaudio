@@ -1,0 +1,165 @@
+import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {CutExchangeControls} from '../../../src/components/timeline/CutExchangeControls';
+import {useProjectStore} from '../../../src/stores/projectStore';
+import {useUIStore} from '../../../src/stores/uiStore';
+import {deserializeProject, serializeProject} from '../../../src/lib/projectFile';
+import {OTIO_MAX_BYTES} from '../../../src/lib/interchange/readOtio';
+import type {AudioSource} from '../../../src/types/audio';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({t: (key: string) => key, i18n: {language: 'en'}}),
+  initReactI18next: {type: '3rdParty', init: () => {}},
+}));
+const {open, invoke, saveText} = vi.hoisted(() => ({open: vi.fn(), invoke: vi.fn(), saveText: vi.fn()}));
+vi.mock('../../../src/lib/nativeDialog', () => ({open}));
+vi.mock('@tauri-apps/api/core', () => ({invoke}));
+vi.mock('../../../src/lib/transcript', () => ({saveText}));
+
+const rt = (value: number, rate = 48000) => ({OTIO_SCHEMA: 'RationalTime.1', value, rate});
+function track(kind: 'Audio' | 'Video', url: string) {
+  return {OTIO_SCHEMA: 'Track.1', name: kind + ' 1', kind, children: [{
+    OTIO_SCHEMA: 'Clip.1', name: 'Edit',
+    source_range: {OTIO_SCHEMA: 'TimeRange.1', start_time: rt(480), duration: rt(48000)},
+    media_reference: {OTIO_SCHEMA: 'ExternalReference.1', target_url: url},
+  }]};
+}
+function timeline(...tracks: ReturnType<typeof track>[]) {
+  return JSON.stringify({OTIO_SCHEMA: 'Timeline.1', name: 'News', global_start_time: rt(90000,25),
+    tracks: {OTIO_SCHEMA: 'Stack.1', children: tracks}});
+}
+const dialogue = track('Audio', 'file:///Mic.wav');
+const video = track('Video', 'file:///Camera.mov');
+const button = (name: string) => screen.getByRole('button', {name});
+const choose = (file: object) =>
+  fireEvent.change(document.querySelector('input[accept=".otio"]')!, {target: {files: [file]}});
+async function review(...tracks: ReturnType<typeof track>[]) {
+  choose({size: 1024, text: async () => timeline(...tracks)});
+  await screen.findByText('News');
+}
+beforeEach(() => {
+  vi.clearAllMocks();
+  const project = {...useProjectStore.getInitialState().project, sampleRate: 48000};
+  const source = {id:'s', name:'Mic', filePath:'/Mic.wav', duration:10, sampleRate:48000} as AudioSource;
+  useProjectStore.getState().loadProjectState(project, new Map([['s', source]]));
+  useProjectStore.temporal.getState().clear();
+  useUIStore.setState({timelineRecording: false});
+});
+afterEach(cleanup);
+
+it('reviews loaded media before one additive undoable edit, then exports the selected schema', async () => {
+  const before = useProjectStore.getState();
+  render(<CutExchangeControls desktop={false}/>);
+  await review(dialogue);
+  expect(useProjectStore.getState()).toBe(before);
+  fireEvent.click(button('otio.apply'));
+  expect(screen.getByText('otio.done')).toBeInTheDocument();
+  const after = useProjectStore.getState();
+  expect(after.project.sequenceStartSeconds).toBe(3600);
+  expect(after.project.tracks[0].segments[0]).toMatchObject({sourceId:'s', sourceOffset:0.01});
+  expect(after.sources).toBe(before.sources);
+  expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
+  act(() => useProjectStore.temporal.getState().undo());
+  expect(useProjectStore.getState().project).toBe(before.project);
+  act(() => useProjectStore.temporal.getState().redo());
+  expect(useProjectStore.getState().project).toBe(after.project);
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: 'Clip.2'}});
+  saveText.mockResolvedValue(undefined);
+  fireEvent.click(button('delivery.saveCuts'));
+  const saved = JSON.parse(saveText.mock.calls[0][0]);
+  expect(saved.tracks.children[0].children[0].OTIO_SCHEMA).toBe('Clip.2');
+  expect(saved.global_start_time.value).toBe(90000);
+});
+
+it('loads no referenced files on its own and handles manual assignment and audio-only selection', async () => {
+  render(<CutExchangeControls desktop={false}/>);
+  await review(track('Audio', 'https://example.invalid/Mic.wav'), video);
+  expect(button('otio.apply')).toBeDisabled();
+  expect(invoke).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole('combobox'), {target: {value:'s'}});
+  expect(button('otio.apply')).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button('otio.apply'));
+  expect(useProjectStore.getState().project.tracks).toHaveLength(1);
+  expect(useProjectStore.getState().project.video).toBeUndefined();
+});
+
+it('stages the chosen desktop camera with no uncut clip or automatic camera audio', async () => {
+  const initial = useProjectStore.getState();
+  open.mockResolvedValue('/picked.mov');
+  invoke.mockResolvedValue({duration:5, channels:2, has_video:true, sample_rate:48000});
+  render(<CutExchangeControls desktop/>);
+  await review(video);
+  fireEvent.click(screen.getByRole('button', {name:/otio.locate/}));
+  await screen.findByText('/picked.mov');
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('probe_media', {path:'/picked.mov'});
+  expect(useProjectStore.getState()).toBe(initial);
+  fireEvent.click(button('otio.apply'));
+  const {project} = useProjectStore.getState();
+  expect(project.tracks).toHaveLength(0);
+  expect(project.video?.path).toBe('/picked.mov');
+  expect(project.video?.clips).toHaveLength(1);
+  expect(project.video?.clips?.[0].duration).toBe(1);
+  const json = serializeProject(project, new Map());
+  const ctx = {} as AudioContext;
+  const reopened = await deserializeProject(json, ctx);
+  expect(reopened.project.sequenceStartSeconds).toBe(3600);
+  await expect(deserializeProject(json.replace('"sequenceStartSeconds":3600','"sequenceStartSeconds":-1'),ctx))
+    .rejects.toThrow('Invalid sequence start time');
+});
+
+it('keeps a short-source failure in review, then cancels without any project change', async () => {
+  const initial = useProjectStore.getState();
+  open.mockResolvedValue('/short.mov');
+  invoke.mockResolvedValue({duration:0.8, channels:0, has_video:true, sample_rate:48000});
+  render(<CutExchangeControls desktop/>);
+  await review(video);
+  fireEvent.click(screen.getByRole('button',{name:/otio.locate/}));
+  await screen.findByText('/short.mov');
+  fireEvent.click(button('otio.apply'));
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.bounds');
+  fireEvent.click(button('common.cancel'));
+  expect(useProjectStore.getState()).toBe(initial);
+  expect(screen.queryByText('News')).toBeNull();
+});
+
+it.each(['project','sources','recording','playback'])('invalidates on transient %s changes', async kind => {
+  render(<CutExchangeControls desktop={false}/>);
+  await review(dialogue);
+  const {project, sources} = useProjectStore.getState();
+  act(() => {
+    if (kind === 'recording') {
+      useUIStore.setState({timelineRecording:true});
+      useUIStore.setState({timelineRecording:false});
+    } else if (kind === 'playback') {
+      useProjectStore.setState({isPlaying:true});
+      useProjectStore.setState({isPlaying:false});
+    } else if (kind === 'sources') {
+      useProjectStore.setState({sources:new Map(sources)});
+      useProjectStore.setState({sources});
+    } else {
+      useProjectStore.setState({project:{...project}});
+      useProjectStore.temporal.getState().undo();
+    }
+  });
+  expect(screen.queryByText('otio.apply')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.stale');
+  expect(useProjectStore.getState().project).toBe(project);
+});
+
+it('bounds file reads before allocation and isolates cancelled reads', async () => {
+  const text = vi.fn();
+  render(<CutExchangeControls desktop={false}/>);
+  choose({size: OTIO_MAX_BYTES + 1, text});
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.large');
+  expect(text).not.toHaveBeenCalled();
+  let finish!: (data: string) => void;
+  choose({size: 1, text: () => new Promise<string>(resolve => {finish = resolve;})});
+  fireEvent.click(button('common.cancel'));
+  await act(async () => finish(timeline(dialogue)));
+  expect(screen.queryByText('News')).toBeNull();
+  choose({size: 4, text: async () => 'xxxx'});
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/JSON/));
+});
