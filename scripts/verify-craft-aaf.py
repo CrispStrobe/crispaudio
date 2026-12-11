@@ -19,7 +19,7 @@ import wave
 
 import aaf2
 
-from aaf_exchange import Clock, Cut, Edit, Source, Track, convert, read_aaf, write_otio
+from aaf_exchange import HANDLES, Clock, Cut, Edit, Source, Track, convert, read_aaf, write_otio
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAME_RATE = Fraction(30000, 1001)
@@ -31,11 +31,12 @@ def gap(n):
     return Cut('', None, 0, n)
 
 
-@lru_cache(maxsize=4)
-def ramp(hz, channels):
+@lru_cache(maxsize=6)
+def ramp(hz, channels, *, right=False):
     # A unique value in every frame, opposite polarity in the second channel.
+    signs = (-1,) if right else (1, -1)[:channels]
     return b''.join((i * sign).to_bytes(3, 'little', signed=True)
-                    for i in range(1, 3 * hz + 1) for sign in (1, -1)[:channels])
+                    for i in range(1, 3 * hz + 1) for sign in signs)
 
 
 def fixture(folder, hz, channels):
@@ -170,25 +171,94 @@ class IndependentAaf(unittest.TestCase):
                 self.assertEqual(read_aaf(aaf, set()), expected)
                 if self.native:
                     actual = json.loads(run(self.native, 'read', aaf))
-                    self.assertEqual(actual['name'], 'Rust')
-                    tc = actual['clock']
-                    self.assertEqual((tc['num'], tc['den'], tc['frame'], tc['drop']),
-                                     (30000, 1001, 107892, True))
-                    source, = actual['sources']
-                    self.assertEqual((source['url'], source['channels'], source['rate'], source['frames']),
-                                     (src.url, channels, hz, hz * 3))
-                    track, = actual['tracks']
-                    self.assertEqual((track['name'], track['rate'], track['length']),
-                                     ('Rückweg', hz, hz + 20))
-                    self.assertEqual(track['clips'], [
-                        dict(source=0, name='First', start=17, offset=1, length=hz + 1),
-                        dict(source=0, name='Last', start=hz + 19, offset=3 * hz - 1, length=1),
-                    ])
+                    self.check_craft_edit(actual, src.url, hz, channels)
+
+    def check_craft_edit(self, actual, url, hz, channels):
+        self.assertEqual(actual['name'], 'Rust')
+        tc = actual['clock']
+        self.assertEqual((tc['num'], tc['den'], tc['frame'], tc['drop']),
+                         (30000, 1001, 107892, True))
+        source, = actual['sources']
+        self.assertEqual((source['url'], source['channels'], source['rate'], source['frames']),
+                         (url, channels, hz, hz * 3))
+        track, = actual['tracks']
+        self.assertEqual((track['name'], track['rate'], track['length']),
+                         ('Rückweg', hz, hz + 20))
+        self.assertEqual(track['clips'], [
+            dict(source=0, name='First', start=17, offset=1, length=hz + 1),
+            dict(source=0, name='Last', start=hz + 19, offset=3 * hz - 1, length=1),
+        ])
+
+    def test_craft_embedded_to_native(self):
+        if not self.native:
+            self.skipTest('Supply --native PATH to compare native extraction')
+        for hz, channels in CASES:
+            with self.subTest(hz=hz, channels=channels), TemporaryDirectory() as tmp:
+                folder = Path(tmp).absolute()
+                aaf = folder / 'craft.aaf'
+                run(self.probe, 'embed', aaf, str(hz), str(channels))
+                wav = folder / 'extracted' / '0001.wav'
+                edit = json.loads(run(self.native, 'extract', aaf, wav.parent))
+                self.check_craft_edit(edit, wav.as_uri(), hz, channels)
+                with wave.open(str(wav), 'rb') as audio:
+                    self.assertEqual(audio.getparams()[:4], (channels, 3, hz, 3 * hz))
+                    self.assertEqual(audio.readframes(3 * hz), ramp(hz, channels))
+
+    def check_embedded(self, aaf, hz, channels, handles, mode):
+        pcm = aaf.parent / 'craft'
+        result = json.loads(run(self.probe, 'preview', aaf, pcm))
+        self.assertEqual((result['name'], result['startTC'], result['drop'], result['rate']),
+                         ('Interview', 107892, True, hz))
+        at = 7200 * hz + 1
+        # These expectations use the input ramp, never the Rust plan or extracted WAVs.
+        original = [('Studio', at + hz + 3, [(at, 1, hz + 1), (at + hz + 2, 3 * hz - 1, 1)]),
+                    ('Boom', 105, [(0, hz, 5)])]
+        lanes = {'keep': [''], 'split': [' L', ' R'], 'left': [' L'], 'right': [' R']}[mode]
+        expected = [(name + lane, length, cuts, lane) for name, length, cuts in original for lane in lanes]
+        seen = set()
+        for i, (track, (name, length, cuts, lane)) in enumerate(zip(result['tracks'], expected, strict=True)):
+            self.assertEqual((track['name'], track['length']), (name, length))
+            count = 1 if lane else channels
+            stride = count * 3
+            data = ramp(hz, count, right=lane == ' R')
+            for j, (cut, (start, offset, duration)) in enumerate(zip(track['cuts'], cuts, strict=True)):
+                source = cut['source']
+                self.assertNotIn(source, seen)
+                seen.add(source)
+                first = max(0, offset - handles * hz)
+                stop = min(3 * hz, offset + duration + handles * hz)
+                self.assertEqual((cut['start'], cut['length'], cut['offset']), (start, duration, offset - first))
+                self.assertEqual(result['sources'][source], dict(rate=hz, channels=count, bits=24, stride=stride,
+                                                                frames=stop - first, path=None))
+                self.assertEqual((pcm / f'{source}.pcm').read_bytes(), data[first * stride:stop * stride])
+                self.assertEqual((pcm / f'{i}-{j}.cut').read_bytes(), data[offset * stride:(offset + duration) * stride])
+        self.assertEqual(len(result['sources']), len(seen))
+
+    def test_native_embedded_to_craft(self):
+        if not self.native:
+            self.skipTest('Supply --native PATH to compare embedded PCM')
+        for hz, channels in CASES:
+            modes = ('keep', 'split', 'left', 'right') if channels == 2 else ('keep',)
+            with TemporaryDirectory() as tmp:
+                folder = Path(tmp).absolute()
+                otio, wav = fixture(folder, hz, channels)
+                linked = folder / 'original.aaf'
+                convert(argparse.Namespace(action='export', input=otio, output=linked, media=[wav], handles=None))
+                edit = run(self.native, 'read', linked)
+                linked.unlink()
+                samples = wav.read_bytes()
+                for mode, handles in product(modes, HANDLES):
+                    with self.subTest(hz=hz, channels=channels, mode=mode, handles=handles):
+                        package = folder / f'{mode}-{handles}'
+                        wav.write_bytes(samples)
+                        run(self.native, 'embed', package, str(handles), mode, wav, data=edit)
+                        wav.unlink()
+                        self.check_embedded(package / 'edit.aaf', hz, channels, handles, mode)
 
     def test_native_packages_to_craft(self):
         if not self.native:
             self.skipTest('Supply --native PATH to compare native consolidation')
-        for (hz, channels), handles in product(CASES, (0, 1, 2, 5, 10)):
+        for (hz, channels), handles in product(CASES, HANDLES):
             with self.subTest(hz=hz, channels=channels, handles=handles), TemporaryDirectory() as tmp:
                 folder = Path(tmp).absolute()
                 otio, wav = fixture(folder, hz, channels)
