@@ -641,6 +641,33 @@ For the largest stream after reuse the browser processes already used
 239.1 MiB. This probe omits the full editor, other tracks, waveform UI
 and desktop runtime. Keep the existing admission limits.
 
+**Production editor and recovery**
+
+Check the near-limit recording through the built editor and the first
+30-second autosave. Use a new output directory and the browser dependencies
+above. Run the Rust example build first.
+
+```sh
+npm run build
+python3 scripts/verify-otioz.py --output otioz-run --native aaf/target/debug/examples/otioz
+python3 scripts/verify-otioz-recovery.py 'otioz-run/Relocated Ä #100%/Native-Near-limit.otioz'
+```
+
+The [recovery check](../scripts/verify-otioz-recovery.py) imports the file,
+adds the track, confirms the recording and downloads a fresh Clip.2 edit.
+It compares the source and available ranges and checks the WAV digest against
+both the downloaded member and the published IndexedDB snapshot. The final
+test-only hash reads the stored WAV after autosave completes.
+
+Previously the recovery cache sent all 67,076,072 PCM bytes in one worker
+message. It now sends 64 messages of at most 1,048,520 bytes for this source.
+Each returned block becomes immutable before its buffer can be reused.
+The existing database still stores one complete WAV Blob per source.
+The path applies to large mono and stereo buffers at integer rates from
+8 to 192 kHz. Other formats keep their existing encoder. Opening recovery
+still materializes audio for decoding. A successful autosave does not
+qualify recovery for multi-hour recordings.
+
 Run `python3 scripts/verify-otioz.py --output Archives` with the OTIO and
 Playwright test environment. Move six edits, delete their source files and
 check three more from the official adapter with 24-bit stereo and a

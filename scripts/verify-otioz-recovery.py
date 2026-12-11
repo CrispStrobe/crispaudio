@@ -1,0 +1,117 @@
+"""Check the built PWA's near-limit OTIOZ round trip through real autosave.
+
+Pass Native-Near-limit.otioz from verify-otioz.py --native ... --output ...
+or its matching Near-limit.otioz. The 30-second autosave timer runs normally.
+"""
+import argparse
+from functools import partial
+import hashlib
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+from threading import Thread
+import zipfile
+
+import opentimelineio as otio
+from playwright.sync_api import sync_playwright
+
+DIST = Path(__file__).resolve().parents[1] / 'dist'
+FRAMES = (1 << 23) - 4099
+
+# Observe only byte counts. Keep transfers, scheduling and IndexedDB unchanged.
+OBSERVE = """localStorage.setItem('i18nextLng', 'en');
+window.wavTransfers = [];
+const send = Worker.prototype.postMessage;
+Worker.prototype.postMessage = function(job, ...args) {
+  if (job?.type === 'wav') {
+    wavTransfers.push(job.channelData.reduce((n, c) => n + c.byteLength, 0));
+  } else if (job?.type === 'float-block') {
+    wavTransfers.push(job.pcm.byteLength);
+  }
+  return send.call(this, job, ...args);
+};"""
+
+# Read the durable snapshot after publication. Only this independent hash
+# check materializes the entire stored WAV in the page.
+RECOVERY_HASH = """async () => {
+  const wait = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const db = await wait(indexedDB.open('crispaudio-recovery'));
+  try {
+    const get = (store, key) => wait(db.transaction(store).objectStore(store).get(key));
+    const snap = await get('snapshot', 'latest');
+    if (snap.sources.length !== 1) throw Error('Unexpected number of recovered sources');
+    const wav = await get('audio', snap.sources[0].id);
+    const hash = await crypto.subtle.digest('SHA-256', await wav.arrayBuffer());
+    return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+  } finally {
+    db.close();
+  }
+}"""
+
+
+def inspect(path):
+    edit = otio.adapters.read_from_file(str(path), adapter_name='otioz')
+    clip, = edit.find_clips()
+    with zipfile.ZipFile(path) as archive, archive.open('media/0001.wav') as wav:
+        digest = hashlib.file_digest(wav, 'sha256').hexdigest()
+    return digest, clip.source_range, clip.media_reference.available_range
+
+
+def verify(browser, url, path):
+    expected = inspect(path)
+    page = browser.new_page(locale='en-US', viewport={'width': 1320, 'height': 920})
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.add_init_script(OBSERVE)
+    page.goto(url)
+    page.get_by_role('button', name='File', exact=True).first.click()
+    page.get_by_text('Delivery…', exact=True).first.click()
+    panel = page.get_by_role('region', name='Timeline exchange', exact=True)
+
+    def button(name):
+        return panel.get_by_role('button', name=name, exact=True)
+
+    with page.expect_file_chooser() as picker:
+        button('Import OTIOZ audio').click()
+    picker.value.set_files(path)
+    panel.get_by_text('media/0001.wav', exact=True).wait_for()
+    button('Add as new tracks').click()
+    panel.get_by_text('Tracks added.').wait_for()
+    button('Review cut exchange').click()
+    panel.get_by_role('combobox').select_option('otioz2')
+    approve = panel.get_by_role('checkbox', name='Include the complete')
+    approve.wait_for()
+    assert not approve.is_checked() and button('Save OTIOZ archive').is_disabled()
+    approve.check()
+    with page.expect_download() as saved:
+        button('Save OTIOZ archive').click()
+    assert inspect(saved.value.path()) == expected
+    page.wait_for_function("localStorage.getItem('crispaudio-recovery-ready') === '1'", timeout=70000)
+    sizes = page.evaluate('window.wavTransfers')
+    assert sum(sizes) == 2 * FRAMES * 8, sizes  # One download and one recovery WAV.
+    assert min(sizes) > 0 and max(sizes) <= 1024 * 1024, max(sizes)
+    assert page.evaluate(RECOVERY_HASH) == expected[0]
+    assert not errors, errors
+    print('PASS production OTIOZ import, Apply, download and IndexedDB recovery',
+          browser.version, len(sizes), 'blocks, largest', max(sizes), 'bytes, SHA-256', expected[0])
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('archive', type=Path)
+    args = parser.parse_args()
+    if not (DIST / 'index.html').is_file():
+        parser.error('Build the PWA first')
+    handler = partial(SimpleHTTPRequestHandler, directory=str(DIST))
+    with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
+        Thread(target=server.serve_forever, daemon=True).start()
+        browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'),
+                                     args=['--disable-gpu', '--disable-dev-shm-usage'])
+        try:
+            verify(browser, f'http://127.0.0.1:{server.server_port}/', args.archive.resolve())
+        finally:
+            browser.close()
+            server.shutdown()

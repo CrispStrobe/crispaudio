@@ -3,6 +3,7 @@ import { encodeAudioBufferToWav } from '../../../src/audio/utils/audioBufferUtil
 import { runCodec } from '../../../src/lib/codecClient';
 import type { CodecRequest, CodecResponse } from '../../../src/lib/codecProtocol';
 import { sourceWavBlocks } from '../../../src/lib/wavExport';
+import { recoveryWav } from '../../../src/lib/recovery';
 
 // Exercise the real worker and transfer its inputs, without a browser Worker.
 vi.mock('../../../src/lib/codecClient', () => ({ runCodec: vi.fn() }));
@@ -154,4 +155,31 @@ it('refuses a truncated continuation instead of writing a partial file', async (
   await stream.next();
   vi.mocked(runCodec).mockResolvedValueOnce({type: 'encoded', bytes: new ArrayBuffer(4)});
   await expect(stream.next()).rejects.toThrow('Unexpected WAV block response');
+});
+
+it.each([1, 2])('snapshots %i-channel recovery WAVs before reusing worker storage', async channels => {
+  const source = recording(3 * (1024 * 1024 - 56) / (4 * channels) + 17, channels);
+  const expected = Buffer.from(encodeAudioBufferToWav(source, 32, true));
+  const blob = await recoveryWav(source);
+  source.getChannelData(0).fill(0);
+  expect(blob.type).toBe('audio/wav');
+  expect(blob.size).toBe(expected.length);
+  expect(Buffer.from(await blob.arrayBuffer()).equals(expected)).toBe(true);
+  expect(vi.mocked(runCodec).mock.calls.map(([job]) => job.type))
+    .toEqual(['wav', 'float-block', 'float-block', 'float-block']);
+});
+
+it.each([[2, 48000], [3, 44100], [1, 4000]])(
+  'preserves existing recovery behavior for %i channels at %i Hz', async (channels, rate) => {
+    const source = {...recording(80, channels), sampleRate: rate};
+    const blob = await recoveryWav(source);
+    expect(Buffer.from(await blob.arrayBuffer()).equals(Buffer.from(encodeAudioBufferToWav(source, 32, true)))).toBe(true);
+    expect(vi.mocked(runCodec).mock.calls[0][2]).toBeUndefined();
+  });
+
+it('discards an incomplete recovery WAV on a late non-finite sample', async () => {
+  const source = recording(350000);
+  source.getChannelData(1)[source.length - 1] = NaN;
+  await expect(recoveryWav(source)).rejects.toThrow('Non-finite source PCM');
+  expect(runCodec).toHaveBeenCalledTimes(3);
 });

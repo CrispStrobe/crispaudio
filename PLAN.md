@@ -59,8 +59,9 @@ Exports remain ZIP32. Qualify ZIP64 output and choose how to store WAVs
 beyond RIFF32 before larger deliveries. IX-08f.6 now measures isolated
 Chromium processes with [three archive sizes](scripts/measure-otioz-memory.py).
 The streaming producer reuses its PCM allocation after each acknowledged
-write. Whole-editor memory with long recordings and physical desktop saves
-remain open.
+write. The [production recovery check](scripts/verify-otioz-recovery.py)
+follows one near-limit session through the first IndexedDB autosave.
+Whole-editor memory with long recordings and physical desktop saves remain open.
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.
 [IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain
