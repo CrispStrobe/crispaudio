@@ -101,7 +101,7 @@ it('accepts immutable WAV Blobs with bounded reads and identical ZIP bytes', asy
   const prefix = files.slice(0, 2), name = 'media/0001.wav';
   const expected = await otiozZip([...prefix, {name, bytes}], signal);
   const actual = await otiozZip([...prefix, {name, bytes: wav}], signal);
-  expect(new Uint8Array(await actual.arrayBuffer())).toEqual(new Uint8Array(await expected.arrayBuffer()));
+  expect(Buffer.from(await actual.arrayBuffer()).equals(Buffer.from(await expected.arrayBuffer()))).toBe(true);
   expect(whole).not.toHaveBeenCalled();
   expect(slice.mock.calls.every(([start, end]) => end! - start! <= 1024 * 1024)).toBe(true);
 });

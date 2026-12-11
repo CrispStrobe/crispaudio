@@ -158,7 +158,7 @@ it('reads large stored media through bounded ranges without a whole archive read
   const slice = vi.spyOn(blob, 'slice');
   const result = await readOtiozZip(blob, signal);
   expect(result.text).toBe(text);
-  expect(result.wavs.get(wav.name)).toEqual(bytes);
+  expect(Buffer.from(result.wavs.get(wav.name)!).equals(bytes)).toBe(true);
   expect(whole).not.toHaveBeenCalled();
   expect(slice.mock.calls.every(([start, end]) => end! - start! <= 1024 * 1024)).toBe(true);
 });
