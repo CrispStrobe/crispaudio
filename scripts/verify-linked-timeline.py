@@ -27,21 +27,42 @@ COMPARE = r"""async () => {
   const {pcmRegions} = await import('/src/lib/pcmRegions.ts');
   const {encodeAudioBufferToWav} = await import('/src/audio/utils/audioBufferUtils.ts');
   const rate = 48000, start = 0.25, end = 5, count = (end - start) * rate;
-  const ctx = new AudioContext({sampleRate: rate});
+  // A silent sink gives headless Linux a real-time clock independent of the
+  // virtual speaker device. Suspend before setup to include the first quantum.
+  const ctx = new AudioContext({sampleRate: rate, sinkId: {type: 'none'}});
+  await ctx.suspend();
   const module = URL.createObjectURL(new Blob([`
     registerProcessor('capture', class extends AudioWorkletProcessor {
-      process([input]) {
-        if (input.length) this.port.postMessage({frame: currentFrame, input});
-        return true;
+      constructor(options) {
+        super();
+        this.origin = options.processorOptions.origin;
+        this.count = options.processorOptions.count;
+        this.pcm = [new Float32Array(this.count), new Float32Array(this.count)];
+        this.copied = 0;
+      }
+      process([input], [[output]]) {
+        // Include silent quanta. Omitting an empty input here would shift
+        // all later samples and turn silence into a false clock failure.
+        const width = output.length, at = currentFrame - this.origin;
+        if (at + width <= 0) return true;
+        if (Math.max(0, at) !== this.copied) {
+          this.port.postMessage({error: 'Clock discontinuity at ' + at + ', expected ' + this.copied});
+          return false;
+        }
+        const first = Math.max(0, -at), n = Math.min(width - first, this.count - this.copied);
+        for (let ch = 0; ch < 2; ch++) {
+          if (input[ch]) this.pcm[ch].set(input[ch].subarray(first, first + n), this.copied);
+        }
+        this.copied += n;
+        if (this.copied < this.count) return true;
+        this.port.postMessage({pcm: this.pcm}, this.pcm.map(plane => plane.buffer));
+        return false;
       }
     });
   `], {type:'text/javascript'}));
   try {
     await ctx.audioWorklet.addModule(module);
-    const capture = new AudioWorkletNode(ctx, 'capture', {channelCount:2, channelCountMode:'explicit'});
-    capture.connect(ctx.destination);
     const output = ctx.createGain();
-    output.connect(capture);
     const resident = new Map(), streaming = new Map(), tracks = [];
     for (let k = 0; k < 4; k++) {
       const id = String(k), buffer = ctx.createBuffer(2, 6 * rate, rate);
@@ -68,29 +89,26 @@ COMPARE = r"""async () => {
     const project = {id:'p', name:'linked', tracks, sampleRate:rate, duration:5, masterVolume:.8, masterEffects:[]};
     const engine = new TimelineEngine(ctx, output);
     engine.setSources(streaming);
-    await ctx.resume();
-    let origin;
-    const actual = [new Float32Array(count), new Float32Array(count)];
-    let copied = 0, fault;
+    let fault;
+    const failure = new Promise((_, reject) => { fault = reject; });
+    await engine.playStreaming(project, start, end, fault);
+    const origin = engine.playbackAnchor().frame;
+    const capture = new AudioWorkletNode(ctx, 'capture', {channelCount:2, channelCountMode:'explicit',
+      processorOptions:{origin, count}});
+    capture.connect(ctx.destination);
+    output.connect(capture);
     const received = new Promise((resolve, reject) => {
-      fault = reject;
-      const timeout = setTimeout(() => reject(Error('Incomplete audio ' + copied)), 15000);
-      capture.port.onmessage = ({data:{frame,input}}) => {
-        if (origin === undefined || frame < origin) return;
-        if (frame - origin !== copied) { reject(Error('Dropped render quantum')); return; }
-        const n = Math.min(input[0].length, count - copied);
-        for (const ch of [0,1]) actual[ch].set(input[ch].subarray(0, n), copied);
-        copied += n;
-        if (copied === count) {
-          capture.port.onmessage = null;
-          clearTimeout(timeout);
-          resolve();
-        }
+      const timeout = setTimeout(() => reject(Error('Incomplete audio at ' + ctx.currentTime)), 15000);
+      capture.onprocessorerror = () => reject(Error('Capture processor failed'));
+      capture.port.onmessage = ({data}) => {
+        clearTimeout(timeout);
+        if (data.error) reject(Error(data.error));
+        else resolve(data.pcm);
       };
     });
-    await engine.playStreaming(project, start, end, fault);
-    origin = engine.playbackAnchor().frame;
-    await received;
+    await ctx.resume();
+    const actual = await Promise.race([received, failure]);
+    const copied = actual[0].length;
     engine.stop();
     const offline = new OfflineAudioContext(2, origin + count, rate);
     const reference = new TimelineEngine(offline);
@@ -193,6 +211,7 @@ def run():
         browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'),
                                      args=['--autoplay-policy=no-user-gesture-required'])
         try:
+            editor(browser, f'http://127.0.0.1:{server.server_port}/', Path(temp) / 'Interview.wav', args.minutes)
             with vite() as url:
                 page = browser.new_page()
                 page.route(url, lambda route: route.fulfill(content_type='text/html', body='<!doctype html>'))
@@ -201,7 +220,6 @@ def run():
                 print('Real-time Web Audio vs resident', result, flush=True)
                 assert result['copied'] == 228000 and result['amplitude'] > .05 and result['peak'] < 1e-5, result
                 page.close()
-            editor(browser, f'http://127.0.0.1:{server.server_port}/', Path(temp) / 'Interview.wav', args.minutes)
         finally:
             browser.close()
             server.shutdown()

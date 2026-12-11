@@ -15,7 +15,11 @@ vi.mock('react-i18next', async importOriginal => ({
 
 beforeEach(() => {
   vi.stubGlobal('AudioBuffer', RecallBuffer);
-  useProjectStore.setState(useProjectStore.getInitialState());
+  // A preceding locked-track fixture rejects ordinary same-project edits.
+  // Replace the arrangement through the load action before resetting view state.
+  const initial = useProjectStore.getInitialState();
+  useProjectStore.getState().loadProjectState(initial.project, new Map());
+  useProjectStore.setState(initial);
   useProjectStore.temporal.getState().clear();
 });
 afterEach(() => {

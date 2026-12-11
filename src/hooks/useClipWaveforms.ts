@@ -24,19 +24,34 @@ export function useClipWaveforms(tracks: TimelineTrack[], sources: Map<string, A
   // Equivalent viewport/selection changes must not cancel ongoing DSP.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stable = useMemo(() => requests, [signature]);
-  const playing = useProjectStore(s => s.isPlaying);
-  const recording = useUIStore(s => s.timelineRecording);
   const [details, setDetails] = useState(new Map<string, PcmDetail>());
   useEffect(() => {
-    if (playing || recording || !zoom || !stable.some(r => r.source.regions)) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void pcmDetail(stable, start, end, zoom, controller.signal).then(next => {
-        if (!controller.signal.aborted) setDetails(next);
-      }).catch(() => { /* Cancelled or unavailable. Keep the verified overview. */ });
-    }, 120);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [stable, start, end, zoom, playing, recording]);
+    if (!zoom || !stable.some(r => r.source.regions)) return;
+    // Transport transitions own the background read, not a React canvas
+    // subscription. In particular, playhead ticks must never redraw clips.
+    let work: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => { clearTimeout(timer); work?.abort(); };
+    const update = () => {
+      stop();
+      if (useProjectStore.getState().isPlaying || useUIStore.getState().timelineRecording) return;
+      const controller = new AbortController();
+      work = controller;
+      timer = setTimeout(() => {
+        void pcmDetail(stable, start, end, zoom, controller.signal).then(next => {
+          if (!controller.signal.aborted) setDetails(next);
+        }).catch(() => { /* Cancelled or unavailable. Keep the verified overview. */ });
+      }, 120);
+    };
+    const playback = useProjectStore.subscribe((next, prev) => {
+      if (next.isPlaying !== prev.isPlaying) update();
+    });
+    const capture = useUIStore.subscribe((next, prev) => {
+      if (next.timelineRecording !== prev.timelineRecording) update();
+    });
+    update();
+    return () => { playback(); capture(); stop(); };
+  }, [stable, start, end, zoom]);
   const [completed, setCompleted] = useState<Map<string, WaveformCompletion>>(new Map());
   const scheduler = useRef<ClipWaveformScheduler | null>(null);
   useEffect(() => {
