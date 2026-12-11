@@ -711,32 +711,60 @@ after a mismatch or cancel to keep the current project.
 
 #### Export a linked mix
 
-Choose the regular mix or range export command in a browser with a
-direct file save picker. Check the proposed size and select a new
-filename. The export writes stereo 32-bit float WAV at the project
-sample rate and switches to RF64 when the RIFF length would overflow.
-The dialog shows this format even if another format is selected in
-settings. Check free space and RF64 support in the receiving application.
+Choose the regular mix or range export command on desktop or in a
+browser with a direct save picker. Review the duration, file size and
+format. Linked mixes use stereo 32-bit float WAV at the project sample
+rate. The dialog selects RF64 automatically if the audio exceeds RIFF
+capacity, even when another format is selected in settings. Check that
+the receiving application can open RF64.
 
-The mix includes clip and track gain, fades, mute, solo, pan, gain and
-pan automation, and master level. Use separate tracks for mono and
-stereo clips. Route tracks directly to the master. Enabled effects,
-buses, sends, ducking and limiting prevent this export. Bypassing an
-effect changes the sound. Keep an original project copy before changing
-the mix for export. OTIOZ packaging still requires resident audio.
+Choose a new name. The desktop app checks available space and accepts
+up to 64 GiB per output. It finishes writing a temporary file before
+making the result visible. Existing files stay intact. If a recording
+becomes unreadable, reconnect the drive, check the link and retry.
+A browser may leave an empty file after a cancelled save.
+
+The mix includes clip and track fades, gain, pan, automation, mute,
+solo, built-in effects, buses, sends, ducking, master level and the
+sample-peak limiter. Keep clips with different output channel counts on
+separate tracks. A compressor or reverb can turn a mono clip into stereo.
+Disable native plug-ins before export. Listen to the result, especially
+modulated effects and echoes, which can differ from live playback.
+
+**Full projects** keep the project duration by default. To keep echoes
+or reverb beyond the end, enable **Add … s for effect tails**. The time
+shown includes only the extra space needed after existing end silence.
+A fade to zero after a clip effect also fades its tail. Put the effect
+on a track or bus to let it ring after a clip fade.
+
+**Ranges** always keep the selected length. If the mix has processing
+history, CrispAudio starts rendering at project time zero and discards
+the audio before the selection. Exporting a short selection near the
+end of a long recording can therefore take time.
 
 ### Single-file OTIOZ audio
 
-For a short audio-only edit, choose **Review cut exchange** and select
+For an audio-only edit, choose **Review cut exchange** and select
 **OTIOZ · Clip.1 · Audio** or **OTIOZ · Clip.2 · Audio**. The review
-lists the included recordings, WAV filenames, durations, byte counts
-and the complete archive size. You can save a JSON copy of this list.
+lists the recordings, WAV filenames, durations, byte counts, RIFF or RF64
+format and complete ZIP32 or ZIP64 archive size. You can save a
+JSON copy of this list.
 To proceed, enable **Include the complete recordings listed above** and
 choose **Save OTIOZ archive**. On desktop choose a new `.otioz` file name.
 CrispAudio writes a temporary file and checks the archive before making it
 visible at that name. You can cancel during preparation. Once the final
 save starts, Cancel is disabled. If another file appears at your chosen
 destination, it stays intact. Choose a different name and save again.
+
+**Desktop export** can package full linked recordings and loaded clips
+together. It supports up to 512 WAVs and 64 GiB including the timeline.
+A progress bar tracks writes. Keep the original files connected until
+the save completes. A changed recording cancels the save.
+
+**CrispAudio can reopen archives up to 64 MiB.** Above this size, check
+the receiving editor's ZIP64 and RF64 support before delivery. Keep the
+CrispAudio project and originals. Browser downloads use loaded audio
+only and have the same 64 MiB limit as imports.
 
 **Every included recording is audible outside the edit.** A short cut can
 include a whole interview. Muting a clip, disabling a track or lowering
@@ -745,8 +773,9 @@ labels may remain visible. For shorter source windows consider
 [trimmed AAF](#trimmed-aaf-packages).
 
 The archive contains the flat edit and numbered 32-bit float WAVs made
-from the loaded audio. Repeated uses of one buffer share a file. Speed
-changes use the rendered recording at normal speed by default. The retained
+from each source. Repeated uses of the same source share a WAV. To share
+a finished mix with all its processing, use [Export a linked mix](#export-a-linked-mix).
+Speed changes use the rendered recording at normal speed by default. The retained
 original is then included only when another clip uses it directly. To keep
 speed editable, select **Verify and export original audio with OTIO speed
 effects**. Review the new list before approving it. This can replace a
@@ -772,7 +801,7 @@ which other editors may ignore.
    A new OTIOZ export can carry them to a second machine.
 
 Use OTIOZ 1.0.0 with a flat audio edit and up to 512 mono or stereo WAVs
-at 8–192 kHz. The ZIP and expanded contents each have a 64 MiB limit.
+at 8–192 kHz. On import the ZIP and expanded contents each have a 64 MiB limit.
 The timeline limit is 8 MiB. The reader accepts signed 16-, 24- and 32-bit
 PCM and 32-bit float. Web Audio stores samples as Float32, so low bits of
 32-bit integer PCM may round. The recording rate stays independent of the
@@ -783,9 +812,9 @@ and cut bounds must agree with the recordings.
 Use the regular OTIO dialog and separately supplied media for external
 references, picture edits or other file formats. Small archives can use
 ZIP64 headers even for short recordings. CrispAudio accepts single-volume
-ZIP64 size and offset fields within the same 64 MiB budget and writes
-ZIP32. Compressed WAVs, nested directories, data descriptors and other
-ZIP extensions remain outside this profile. See [archive limits](TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery).
+ZIP64 size and offset fields within the same 64 MiB import budget.
+Compressed WAVs, nested directories, data descriptors and other ZIP
+extensions remain outside this profile. See [archive limits](TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery).
 
 ### Trimmed AAF packages
 

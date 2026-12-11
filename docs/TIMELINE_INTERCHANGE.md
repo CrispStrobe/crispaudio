@@ -524,8 +524,8 @@ handling and sha2 0.10.9 for hashing.
 uses a [checked review](../src/lib/interchange/otioz.ts) of the decoded
 audio. The [ZIP writer](../src/lib/interchange/otiozZip.ts) accepts only
 the ordered version file, `content.otio` and numbered media entries.
-Version 1.0.0 uses stored members with CRC-32. The 64 MiB budget includes
-the central directory. Browser downloads keep the output as a Blob of
+Version 1.0.0 uses stored members with CRC-32. The desktop 64 GiB and
+browser 64 MiB export budgets include the central directory. Browser downloads keep the output as a Blob of
 immutable blocks and ZIP headers. The desktop path streams directly into
 a temporary file.
 
@@ -584,7 +584,8 @@ unless the user requests verified originals with LinearTimeWarp.
   [Independent record tests](../tests/unit/lib/otiozZip64.test.ts) include
   mirrored and sentinel trailers, offset-only extensions and disagreements
   above 32 and 53 bits.
-- **5–6 · Production admission.** Keep the 64 MiB limit and ZIP32 output.
+- **5–6 · Memory admission.** Browser downloads use ZIP32. They share the
+  64 MiB cap with all archive imports. See .19 below for desktop output.
   The [large recording checks](#ix-08f713--file-backed-recordings-and-large-output)
   cover file-backed excerpts, RF64 encoding, ZIP64 streaming and recovery.
 
@@ -740,7 +741,7 @@ The per-buffer recovery ceiling remains 256 MiB of decoded PCM.
 **10 · ZIP64 stream.** [Plan](../src/lib/interchange/otiozZip.ts) STORE
 sizes and offsets separately at the 32-bit sentinel. The Rust stage
 reconstructs the entire index from validated headers, offsets and CRCs.
-Ordinary production saves still emit ZIP32 within 64 MiB. The forced ZIP64
+Small saves still use ZIP32. The forced ZIP64
 fixture published 2,633 bytes through native staging. The separate large
 test wrote a 4,294,969,765-byte sparse file in 4,110 writes, each at most
 1 MiB. It placed a second WAV after a 4,294,967,300-byte RIFF member.
@@ -754,7 +755,7 @@ The four-hour Node probe checked all 691,200,000 stereo frames in 5,274
 blocks, producing 5,529,600,092 bytes. Peak process RSS for the duration
 ladder was 130,612 KiB. An independent FFmpeg check used the original first
 and last blocks with a sparse silent middle to verify the duration and last
-stereo sample. The editor's archive and ordinary delivery formats are unchanged.
+stereo sample. See .19 for automatic container selection.
 
 **12 · Measurements.** Use Node 24, Python 3.12, Playwright, Chromium,
 OpenTimelineIO 0.18.1, FFmpeg and a filesystem supporting sparse files.
@@ -835,9 +836,9 @@ and the archive limit still apply to their original operations.
 | .14 | [Frame reads](../src/lib/timelineSource.ts) for resident or file PCM | Mono or stereo WAV and RF64 for links |
 | .15 | [Rolling queue](../src/audio/engine/TimelineStream.ts) with seek cancellation | No gapless loop guarantee |
 | .16 | [Continuous mixer graph](../src/audio/engine/TimelineEngine.ts) | Web Audio playback, excluding native inserts |
-| .17 | [Block mixdown](../src/lib/streamingMixdown.ts) for project or range | Direct tracks with no enabled effects, sends, buses, ducking or limiter |
+| .17 | [Block mixdown](../src/lib/streamingMixdown.ts) for project or range | Built-in effects and routing with retained state. Native inserts excluded |
 | .18 | [Verified links](../src/lib/pcmLinks.ts) for save, reopen and recovery | User supplies missing files before the arrangement is installed |
-| .19 | Automatic RIFF or RF64 for linked stereo mixdown | Browser direct writes only. Native ZIP64 publication remains open |
+| .19 | Automatic RIFF or RF64 for linked stereo mixdown | Desktop WAV and OTIOZ up to 64 GiB. Downloads and archive imports keep their separate limits |
 | .20 | Reproducible engine, editor and export checks | Physical devices, long listening sessions and storage pressure remain open |
 
 **Scheduling.** Each recording uses its existing eight-page cache. The
@@ -861,14 +862,67 @@ waveforms use source peaks. At rest, a settled viewport can refine a
 clip from at most 32 MiB of decoded input, with 128 MiB of total work
 and 4 MiB of retained peak pairs across requests.
 
-**Mixdown.** The direct writer uses 32,768-frame pulls. It evaluates
-clip overlaps, clip and track fades, level, pan, linear and step lanes,
-mute, solo and master level at the original timeline positions. Keep
-mono and stereo on separate tracks. It waits for each file write before
-borrowing the next block. The sink closes only after the expected byte
-count. On failure or cancellation the writer requests an abort. The
-profile has no offline effect history. The resident render path rejects
-linked material before allocating a full-size offline context.
+**.17a · Stateful effects.** [The mixer](../src/lib/streamingMixer.ts)
+plans the processing graph before opening the output. Every pass owns
+fresh processors. It pulls at most 32,768 stereo frames at a time and
+splits expensive chains into smaller calls, yielding for cancellation.
+Each write must finish before its buffer is reused. A processed range
+runs the graph from zero and discards the prefix. An unprocessed range
+can seek directly. No whole-project offline context is created.
+
+[The twelve built-ins](../src/lib/streamingEffects.ts) cover the five
+biquads, compressor, delay, chorus, ring modulation, bit crushing,
+distortion and reverb. Use the same step and linear automation parameters
+as playback. Delay feedback uses an extra 128-frame quantum. Oscillators
+integrate rate over the project sample clock in double precision for
+both static settings and held automation. The compressor's 6 ms lookahead
+and the 4× waveshaper's filter delay are part of the sound. Their
+TypeScript ports retain the BSD notices of the existing WebKit adaptations.
+The convolver uses the same seeded stereo response with a direct head
+and FFT partitions. Processor timing, modulation and floating-point
+rounding can vary across Web Audio engines.
+
+**.17b · Routing and duration.** Clip gain precedes its rack and the
+clip fade follows it. Apply track fade and gain automation, then inserts,
+then ducking from the detector's post-pan peaks. Take pre-fader sends
+here, followed by level, pan, main output and post-fader sends. Process
+buses in source-first order. The master rack precedes the master fader
+and stereo-linked sample-peak limiter. Reject routing cycles, enabled
+native inserts and inconsistent per-track clip channel layouts. The
+channel check follows clip inserts because reverb and compression
+promote mono to stereo.
+
+The full project can optionally extend to the last estimated tail along
+any routed audio path. Existing end silence counts toward that time.
+A completed post-insert fade holds zero. Recursive filters and feedback
+use a decay estimate of −120 dB. A rack or requested extension over
+60 seconds is outside this profile. Ranges always end at the selected
+frame. Allow up to 1,024 inserts, 64 MiB estimated processor buffers
+and 32 MiB for track scratch, bus sums and peak detectors. Those budgets
+exclude the sources, their existing caches, codec, automation, JavaScript
+objects, transient allocations and browser overhead.
+
+**.19a–c · Native delivery.** [The shared bridge](../src/lib/nativeTransfer.ts)
+and [Rust queue](../aaf/src/package/otioz.rs) implement the publication
+contract in .2 above for both outputs. The desktop ceiling of 64 GiB
+includes headers and the ZIP index. One raw block of at most 1 MiB can
+be in flight. For stereo Float32 mixes, validate RIFF or RF64, ds64,
+fact, sample and byte counts, frame alignment and finite PCM. For
+archives, verify each CRC and reconstruct the ZIP32 or ZIP64 directory,
+including sizes and offsets crossing the sentinel independently.
+The last write syncs the file. Only publish can rename it. Cancellation,
+ordinary I/O errors and window teardown discard an uncommitted stage.
+A forced process kill or power failure can leave a staging directory.
+
+[Packed audio](../src/lib/interchange/otiozLinked.ts) rechecks the approved
+recording identity over the raw blocks used by the encoder, bypassing
+the playback cache. One PCM owner supplies one complete Float32 WAV at
+its own sample rate. Linked recordings require desktop export and a
+completed fingerprint. Even muted or trimmed clips include the entire
+source. No source path or link fingerprint is stored in the archive.
+Use the mix writer for processed audio. The OTIOZ timeline remains an
+editable cut list. The 512 WAV and 8 MiB timeline limits still apply.
+The in-memory importer and browser downloads retain the 64 MiB limit.
 
 **Identity and recovery.** Only projects containing links use version 6.
 Each link stores its label, PCM format, channel count, clock, frame count
@@ -889,8 +943,16 @@ npm run build
 npm test -- TimelineStream useTimelineTransport PcmRegionImport pcmDetail pcmLinks recovery streamingMixdown
 node scripts/verify-linked-playback.mjs
 python3 scripts/verify-linked-timeline.py
-python3 scripts/verify-streaming-mixdown.py
-# Longer checks with a sparse RF64 recording and generated audio
+python3 scripts/verify-streaming-effects.py
+node scripts/measure-streaming-effects.mjs
+cargo build --locked --release --manifest-path aaf/Cargo.toml --example otioz
+python3 scripts/verify-streaming-mixdown.py --native aaf/target/release/examples/otioz
+python3 scripts/verify-linked-otioz.py --native aaf/target/release/examples/otioz
+# Large native writes need more than 4 GiB free per run. Run sequentially.
+cargo test --release --locked --manifest-path aaf/Cargo.toml --lib publishes_four_gib_rf64 -- --ignored
+python3 scripts/verify-linked-otioz.py --large --native aaf/target/release/examples/otioz
+# Longer checks with sparse input and generated audio
+node scripts/measure-streaming-effects.mjs --four-hours
 python3 scripts/verify-linked-timeline.py --minutes 240
 python3 scripts/verify-streaming-mixdown.py --four-hours
 ```
@@ -907,10 +969,36 @@ The Chromium playback test captures 228,000 stereo frames from a real-time
 AudioWorklet and compares them with a resident graph, including a delay
 across refills. It also drives the built editor through linking, save,
 Undo, Redo and a seek near EOF. The export comparison reopens actual
-browser-private files at 44.1, 48 and 96 kHz. The optional four-hour
-mix test checks a generated stereo stream against a counting and sample
-verification sink. It does not publish a physical multi-gigabyte file.
-Keep these checks separate from on-device acceptance.
+browser-private files at 44.1, 48 and 96 kHz. On Linux with Chromium 158
+the direct mix differed from Web Audio by at most 1.08 × 10⁻⁶ of full
+scale. With clip, track, bus and master EQ, sends, ducking and limiting,
+the maximum was 1.18 × 10⁻⁶. The routed 48 kHz WAV replayed through the
+native queue with all 768,056 bytes identical.
+
+[Individual comparisons](../scripts/verify-streaming-effects.py) at the
+same three rates covered 39 static and 18 automated cases. The largest
+absolute differences were 2.48 × 10⁻⁵ for static chorus at 96 kHz and
+3.33 × 10⁻⁴ for a moving delay at 44.1 kHz (rounded up). Compare these
+specific fixtures separately from the direct mix tolerance.
+
+[Four-hour DSP measurement](performance/streaming-effects-four-hours.json)
+uses four periodic mono signals, two EQs per channel and master compression
+and delay. All 691,200,000 stereo frames were processed. The first 262,144
+frames matched across different block splits, and all 21,050 steady blocks
+matched the repeated signal. The separate four-hour mix test reads four
+generated stereo RF64 sources and checks both channels of the worker
+output, including a delayed bus and a pre-fader send. Its checking sink
+does not publish a physical file.
+
+The [linked archive probe](../scripts/verify-linked-otioz.py) sends a full
+536,870,913-frame PCM16 source through the linked reader, fingerprint,
+Float32 worker and ZIP writer. It keeps the final one-frame cut followed
+by another WAV beyond 4 GiB. The resulting 4,294,970,093-byte archive
+uses 16,397 writes. OpenTimelineIO 0.18.1 reads both cuts and Python
+checks the CRCs, ds64 and boundary samples. Without `--native` the
+fixture creates a sparse reference only. With `--native` it performs
+the checks against the Rust-published output. These tests exclude
+physical microphone capture, removable media and real desktop dialogs.
 
 ### IX-09 — Advanced mappings
 

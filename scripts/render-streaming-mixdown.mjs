@@ -17,7 +17,7 @@ function track(id, segments) {
   return {id, segments, muted: false, solo: false, volume: 1, pan: 0};
 }
 
-export async function compare(rate) {
+export async function compare(rate, profile = 'direct') {
   const context = new OfflineAudioContext(2, 1, rate);
   const engine = new TimelineEngine(context);
   const resident = new Map(), mixed = new Map();
@@ -50,6 +50,21 @@ export async function compare(rate) {
       {...track('muted', [clip('silent', stereo, 0, 2)]), muted: true},
     ],
   };
+  if (profile === 'routed') {
+    const [interview, room] = project.tracks;
+    // Deliberately declare the destination before both of its inputs.
+    project.tracks.unshift({...track('group', []), kind: 'bus', volume: .8, pan: .3,
+      effects: [{type: 'highpass', enabled: true, params: {freq: 800, q: 1}}],
+      ducking: {source: 'room', threshold: -22, ratio: 4, attack: .005, release: .25, maximum: 18}});
+    interview.output = 'group';
+    interview.sends = [{id: 'cue', target: 'master', preFader: true, gain: .25}];
+    room.sends = [{id: 'ambience', target: 'group', preFader: false, gain: .5}];
+    interview.segments[0].effects = [{type: 'peaking', enabled: true, params: {freq: 2000, q: .7, gain: 3}}];
+    room.effects = [{type: 'lowpass', enabled: true, params: {freq: 4000, q: .5}}];
+    project.masterEffects = [{type: 'highshelf', enabled: true, params: {freq: 5000, gain: -2}}];
+    project.masterVolume = 2;
+    project.outputLimiter = {enabled: true, ceiling: -12, release: .125};
+  }
   engine.setSources(resident);
   const root = await navigator.storage.getDirectory();
   let peak = 0, frames = 0, worst = 0;
@@ -58,9 +73,29 @@ export async function compare(rate) {
     const reference = await engine.renderMixRange(project, plan.first / rate, plan.end / rate);
     const handle = await root.getFileHandle('check.wav', {create: true});
     try {
-      await writeStreamingMix(plan, await handle.createWritable(), signal, () => {});
+      const stream = await handle.createWritable(), writes = [];
+      let offset = 0;
+      await writeStreamingMix(plan, {
+        async write(bytes) {
+          await stream.write(bytes);
+          writes.push(['wav', offset, bytes.length]);
+          offset += bytes.length;
+        },
+        close: () => stream.close(), abort: () => stream.abort(),
+      }, signal, () => {});
       const file = await handle.getFile();
       if (file.size !== plan.size) throw Error('Wrong file length');
+      if (window.replayWav && profile === 'routed' && rate === 48000 && !range) {
+        // Replay the actual worker's first header-plus-audio write, borrowed
+        // middle block, and short final block through the desktop queue.
+        const url = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(file);
+        });
+        await window.replayWav(url.split(',')[1], writes);
+      }
       const wav = await inspectPcmWav(file, signal);
       if (wav.frames !== reference.length || wav.sampleRate !== rate || wav.channels !== 2) {
         throw Error('Wrong file clock or channel count');
@@ -81,10 +116,10 @@ export async function compare(rate) {
       await root.removeEntry('check.wav');
     }
   }
-  return {rate, frames, peak, worst};
+  return {profile, rate, frames, peak, worst};
 }
 
-// Optional stress run. A virtual stereo RF64 file serves bounded slices.
+// Optional stress run. Four virtual stereo RF64 files serve bounded slices.
 // Verify every frame in a sequential sink, without a multi-GiB disk write.
 export async function stress() {
   const rate = 48000, duration = 14400, frames = rate * duration, size = frames * 8 + 92;
@@ -97,29 +132,46 @@ export async function stress() {
   for (const [i, n] of [[20, size - 8], [28, frames * 8], [36, frames]]) h.setBigUint64(i, BigInt(n), true);
   for (const [i, n] of [[56, 3], [58, 2], [68, 8], [70, 32]]) h.setUint16(i, n, true);
   let maxRead = 0, maxWrite = 0, bytes = 0, position = 0, closed = false;
-  const file = {size, slice(a, b) {
-    if (a < 92) return new Blob([header.slice(a, b)]);
-    if (b > size || b - a > 1048576) throw Error('Invalid source read');
-    maxRead = Math.max(maxRead, b - a);
-    const data = new Float32Array((b - a) / 4);
-    for (let i = 0, frame = (a - 92) / 8; i < data.length; i += 2, frame++) {
-      data[i] = (frame & 1023) / 256;
-      data[i + 1] = -((frame >>> 9) & 511) / 128;
-    }
-    return new Blob([data]);
-  }};
-  const src = fileAudioSource('long.wav', pcmRegions(await inspectPcmWav(file, signal)), {});
-  const tracks = [track('a', [clip('1', src, 0, duration)]), {...track('b', [clip('2', src, 0, duration)]), volume: .5}];
+  const sources = new Map(), tracks = [], read = [0, 0, 0, 0];
+  for (let mic = 0; mic < 4; mic++) {
+    const file = {size, slice(a, b) {
+      if (a < 92) return new Blob([header.slice(a, b)]);
+      if (b > size || b - a > 1048576) throw Error('Invalid source read');
+      maxRead = Math.max(maxRead, b - a);
+      read[mic] += b - a;
+      const data = new Float32Array((b - a) / 4);
+      for (let i = 0, frame = (a - 92) / 8; i < data.length; i += 2, frame++) {
+        data[i] = ((frame + 17 * mic) & 1023) / 256;
+        data[i + 1] = -(((frame >>> 9) + 31 * mic) & 511) / 128;
+      }
+      return new Blob([data]);
+    }};
+    const src = fileAudioSource('mic-' + mic + '.wav', pcmRegions(await inspectPcmWav(file, signal)), {});
+    sources.set(src.id, src);
+    tracks.push({...track('track-' + mic, [clip(String(mic), src, 0, duration)]), volume: .25});
+  }
+  // One delayed route and one pre-fader send. Every sample is a binary
+  // fraction so the independent sum below must match both channels exactly.
+  tracks[2].output = 'echo';
+  tracks.push({...track('echo', []), kind: 'bus',
+    effects: [{type: 'delay', enabled: true, params: {time: .125, mix: 1, feedback: 0}}]});
+  tracks[3].volume = 0;
+  tracks[3].sends = [{id: 'cue', target: 'master', gain: .25, preFader: true}];
   const project = {id: 'p', name: 'Long', duration, sampleRate: rate, masterEffects: [], masterVolume: .5, tracks};
-  const plan = streamingMixPlan({project, sources: new Map([[src.id, src]])});
+  const plan = streamingMixPlan({project, sources});
+  const started = performance.now();
   await writeStreamingMix(plan, {
     async write(block) {
       maxWrite = Math.max(maxWrite, block.length);
       if (!bytes && !new Uint8Array(header).every((v, i) => block[i] === v)) throw Error('Invalid RF64 header');
       const view = new DataView(block.buffer, block.byteOffset, block.byteLength);
       for (let at = bytes ? 0 : 92; at < block.length; at += 8, position++) {
-        if (view.getFloat32(at, true) !== (position & 1023) * .75 / 256 ||
-            view.getFloat32(at + 4, true) !== -((position >>> 9) & 511) * .75 / 128) {
+        const echo = position - 6000, right = position >>> 9;
+        const l = (position & 1023) + ((position + 17) & 1023) + ((position + 51) & 1023) +
+          (echo < 0 ? 0 : (echo + 34) & 1023);
+        const r = (right & 511) + ((right + 31) & 511) + ((right + 93) & 511) +
+          (echo < 0 ? 0 : ((echo >>> 9) + 62) & 511);
+        if (view.getFloat32(at, true) !== l / 2048 || view.getFloat32(at + 4, true) !== -r / 1024) {
           throw Error('Unexpected stereo frame ' + position);
         }
       }
@@ -129,5 +181,6 @@ export async function stress() {
     async close() { closed = true; },
   }, signal, () => {});
   if (!closed || bytes !== size || position !== frames || maxWrite > 32768 * 8 + 92) throw Error('Incomplete mix');
-  return {frames, bytes, maxRead, maxWrite};
+  if (read.some(total => total !== frames * 8)) throw Error('Incomplete or repeated source scan');
+  return {frames, bytes, read, maxRead, maxWrite, seconds: (performance.now() - started) / 1000};
 }

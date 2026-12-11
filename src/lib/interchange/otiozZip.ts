@@ -1,7 +1,8 @@
+import {nativeOutputLimit} from '../nativeOutputLimit';
 import {OTIO_MAX_BYTES} from './readOtio';
 
 // Single-disk ZIP32 and ZIP64 without descriptors or comments.
-const maxBytes = 64 * 1024 * 1024;
+export const otiozMemoryLimit = 64 * 1024 * 1024;
 const localHeader = 30, directoryHeader = 46, endRecord = 22;
 const crcTable = Uint32Array.from({length: 256}, (_, i) => {
   for (let bit = 0; bit < 8; bit++) i = (i >>> 1) ^ (i & 1 ? 0xedb88320 : 0);
@@ -44,10 +45,19 @@ function layout(members: Entry[], force: boolean) {
   return {size, entries, directorySize, trailer, wide};
 }
 
+// The desktop queue can stream a larger archive to a private file. Keep
+// this separate from the memory limits on downloads and all imports.
+export function otiozOutput(members: Entry[], target: 'desktop' | 'browser') {
+  const desktop = target === 'desktop';
+  const error = desktop ? 'otio.otiozNativeLimit' : 'otio.otiozLimit';
+  if (members.length > 514) throw new Error(error);
+  const {size, wide} = layout(members, false);
+  if (size > (desktop ? nativeOutputLimit : otiozMemoryLimit)) throw new Error(error);
+  return {size, zip64: wide};
+}
+
 export function otiozSize(members: Entry[]): number {
-  const {size} = layout(members, false);
-  check(size <= maxBytes);
-  return size;
+  return otiozOutput(members, 'browser').size;
 }
 
 // The Blob boundary provides an immutable snapshot. Read it in bounded slices
@@ -121,8 +131,8 @@ type StreamMember = Entry & {blocks: AsyncIterable<Block>};
 export type OtiozSink = (kind: 'header' | 'data' | 'crc' | 'index', offset: number, bytes: Block) => Promise<void>;
 
 /** Low-level seekable writer for native staging and large-file qualification.
- * The wire size is independent of admission. The editor, Blob builder and
- * desktop queue retain their caps. Force all fields wide to
+ * The wire size is independent of admission. The review and Blob builder
+ * enforce their own limits. Force all fields wide to
  * exercise the full native protocol on small recordings. */
 export function planOtiozStream(members: StreamMember[], mode: 'auto' | 'zip64' = 'auto') {
   const plan = layout(members, mode === 'zip64');
@@ -136,7 +146,7 @@ export function planOtiozStream(members: StreamMember[], mode: 'auto' | 'zip64' 
 export async function streamOtiozZip(members: StreamMember[], signal: AbortSignal, write: OtiozSink) {
   signal.throwIfAborted();
   const plan = planOtiozStream(members);
-  check(plan.size <= maxBytes);
+  check(plan.size <= otiozMemoryLimit);
   await plan.stream(signal, write);
 }
 
@@ -287,7 +297,7 @@ function valid(ok: boolean) {
 // Narrow to Number only after the exact unsigned 64-bit comparison.
 function bounded64(view: DataView, at: number) {
   const value = view.getBigUint64(at, true);
-  check(value <= BigInt(maxBytes));
+  check(value <= BigInt(otiozMemoryLimit));
   return Number(value);
 }
 
@@ -400,7 +410,7 @@ async function zipMembers(blob: Blob, signal: AbortSignal) {
     if (name === 'version.txt') valid(size === 5);
     if (name === 'content.otio') check(size <= OTIO_MAX_BYTES);
     expanded += size;
-    check(expanded <= maxBytes);
+    check(expanded <= otiozMemoryLimit);
     entries.push({name, size, method, crc: u32(central + 16), start, packed});
     local = start + packed;
     central = next;
@@ -450,7 +460,7 @@ export async function readOtiozZip(blob: Blob, signal: AbortSignal): Promise<{
   text: string; wavs: Map<string, BlobRange>;
 }> {
   signal.throwIfAborted();
-  check(blob.size <= maxBytes);
+  check(blob.size <= otiozMemoryLimit);
   const wavs = new Map<string, BlobRange>();
   const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
   const checksum = makeChecksum(signal);

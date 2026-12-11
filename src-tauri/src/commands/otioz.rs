@@ -1,6 +1,6 @@
 //! Raw, acknowledged desktop transfers. The save picker grants the destination
 //! once. The webview never receives or supplies the staging filename.
-use crispaudio_aaf::package::otioz::{Queue, BLOCK};
+use crispaudio_aaf::package::otioz::{Format, Queue, BLOCK};
 use std::{io, path::PathBuf};
 use tauri::{
     ipc::{InvokeBody, Request},
@@ -33,11 +33,31 @@ pub async fn otioz_begin<R: Runtime>(
     output: String,
     size: u64,
 ) -> Result<String, String> {
+    begin(window, transfers, output, size, Format::Otioz).await
+}
+
+#[tauri::command]
+pub async fn wav_begin<R: Runtime>(
+    window: WebviewWindow<R>,
+    transfers: State<'_, Transfers>,
+    output: String,
+    size: u64,
+) -> Result<String, String> {
+    begin(window, transfers, output, size, Format::Wav).await
+}
+
+async fn begin<R: Runtime>(
+    window: WebviewWindow<R>,
+    transfers: State<'_, Transfers>,
+    output: String,
+    size: u64,
+    format: Format,
+) -> Result<String, String> {
     let reservation = transfers.reserve(window.label()).map_err(|_| SAVE)?;
     let token = blocking(move || {
         let output = PathBuf::from(output);
         let private = crispaudio_media::export_staging::uses_private_directory(&output);
-        reservation.open(output, size, private)
+        reservation.open_as(output, size, private, format)
     })
     .await?;
     if window
@@ -65,13 +85,20 @@ pub async fn otioz_write<R: Runtime>(
             .ok_or(SAVE)
     };
     let token = header("x-otioz-token")?.to_owned();
-    let kind = header("x-otioz-kind")?.to_owned();
-    let offset = header("x-otioz-offset")?.parse::<u64>().map_err(|_| SAVE)?;
+    let invalid = || {
+        transfers.cancel(window.label(), &token);
+        SAVE
+    };
+    let kind = header("x-otioz-kind").map_err(|_| invalid())?.to_owned();
+    let offset = header("x-otioz-offset")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .ok_or_else(invalid)?;
     let InvokeBody::Raw(bytes) = request.body() else {
-        return Err(SAVE.into());
+        return Err(invalid().into());
     };
     if bytes.is_empty() || bytes.len() > BLOCK {
-        return Err(SAVE.into());
+        return Err(invalid().into());
     }
     let bytes = bytes.clone();
     let owner = window.label().to_owned();
@@ -153,18 +180,23 @@ mod tests {
         get_ipc_response(window, request).map(|reply| reply.deserialize::<Value>().unwrap())
     }
 
-    #[test]
-    fn raw_upload_is_scoped_to_the_initiating_window_and_revocable() {
-        let app = mock_builder()
+    fn desktop() -> tauri::App<MockRuntime> {
+        mock_builder()
             .manage(Transfers::default())
             .invoke_handler(tauri::generate_handler![
                 super::otioz_begin,
+                super::wav_begin,
                 super::otioz_write,
                 super::otioz_cancel,
                 super::otioz_publish
             ])
             .build(mock_context(noop_assets()))
-            .unwrap();
+            .unwrap()
+    }
+
+    #[test]
+    fn raw_upload_is_scoped_to_the_initiating_window_and_revocable() {
+        let app = desktop();
         let main = WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -209,5 +241,50 @@ mod tests {
         call(&main, "otioz_cancel", args(), None).unwrap();
         assert!(call(&main, "otioz_publish", args(), None).is_err());
         assert!(!output.exists());
+    }
+
+    #[test]
+    fn wav_upload_discards_invalid_transfers_then_publishes_only_once() {
+        let app = desktop();
+        let main = WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let output =
+            std::env::temp_dir().join(format!("crispaudio-{}-mix.wav", std::process::id()));
+        let wav = b"RIFF8\0\0\0WAVEfmt \x10\0\0\0\x03\0\x02\0\x80\xbb\0\0\0\xdc\x05\0\x08\0\x20\0fact\x04\0\0\0\x01\0\0\0data\x08\0\0\0\0\0\0?\0\0\0\xbf";
+        let open = || {
+            call(
+                &main,
+                "wav_begin",
+                InvokeBody::Json(json!({"output":output,"size":wav.len()})),
+                None,
+            )
+            .unwrap()
+        };
+        let write = |token: &Value, bytes| {
+            call(
+                &main,
+                "otioz_write",
+                InvokeBody::Raw(bytes),
+                Some((token.as_str().unwrap(), "wav", 0)),
+            )
+        };
+        assert!(write(&open(), vec![]).is_err());
+        assert!(write(&open(), vec![0; wav.len()]).is_err());
+        let token = open();
+        write(&token, wav.to_vec()).unwrap();
+        assert!(!output.exists());
+        let publish = || {
+            call(
+                &main,
+                "otioz_publish",
+                InvokeBody::Json(json!({"token": token})),
+                None,
+            )
+        };
+        publish().unwrap();
+        assert!(publish().is_err());
+        assert_eq!(std::fs::read(&output).unwrap(), wav);
+        std::fs::remove_file(output).unwrap();
     }
 }

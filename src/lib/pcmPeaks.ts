@@ -3,7 +3,7 @@ import type {PcmWav} from './pcmWav';
 
 type Peaks = AudioSource['peaks'];
 type Entry = {data: ArrayBuffer; checksum: string; saved: number};
-const blockFrames = 131072;
+export const pcmIdentityFrames = 131072;
 const hashBytes = 32;
 const maxEntries = 16;
 
@@ -20,7 +20,7 @@ export function requiredPcmIdentity(source: PcmWav) {
 // v6 project identity. Group SHA-256 digests of the raw interleaved blocks
 // in runs of 1024. Hash each run prefixed by the preceding run's digest
 // (empty for run zero). Memory stays bounded even beyond the peak cache.
-function pcmIdentity() {
+export function pcmIdentity() {
   const group = new Uint8Array((1024 + 1) * hashBytes);
   let offset = 0;
   return async (bytes: ArrayBuffer, block: number, final: boolean) => {
@@ -112,7 +112,7 @@ export async function pcmPeaks(
   signal.throwIfAborted();
   const {frames, sampleRate, channels, codec, bits} = source;
   const bins = Math.max(1, Math.min(8000, Math.ceil(frames / sampleRate * 200)));
-  const width = frames / bins, blocks = Math.ceil(frames / blockFrames);
+  const width = frames / bins, blocks = Math.ceil(frames / pcmIdentityFrames);
   const min = new Float32Array(bins), max = new Float32Array(bins);
   let identify = persist && globalThis.crypto?.subtle ? pcmIdentity() : undefined;
   let identity: string | undefined;
@@ -128,7 +128,7 @@ export async function pcmPeaks(
     let bin = 0, pair = 0, lastPreview = -Infinity, lastYield = performance.now();
     for (let block = 0; block < blocks; block++) {
       signal.throwIfAborted();
-      const first = block * blockFrames, end = Math.min(frames, first + blockFrames);
+      const first = block * pcmIdentityFrames, end = Math.min(frames, first + pcmIdentityFrames);
       const raw = await source.readBlock(first, end - first, signal);
       signal.throwIfAborted();
       let reuse = false;
@@ -167,7 +167,7 @@ export async function pcmPeaks(
       // Reuse the same planar scratch space, including for the short tail.
       let samples: Float32Array | undefined;
       if (!reuse) {
-        planes ??= Array.from({length: channels}, () => new Float32Array(Math.min(frames, blockFrames)));
+        planes ??= Array.from({length: channels}, () => new Float32Array(Math.min(frames, pcmIdentityFrames)));
         raw.copy(planes, 0);
         samples = planes[0];
       }

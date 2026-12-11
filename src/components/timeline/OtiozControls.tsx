@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {reviewOtioz} from '../../lib/interchange/otioz';
+import {otiozMemoryLimit} from '../../lib/interchange/otiozZip';
 import type {PackedAudioReview} from '../../lib/interchange/readOtioz';
 import {saveOtioz} from '../../lib/interchange/saveOtioz';
 import {saveNative} from '../../lib/nativeDialog';
@@ -35,6 +36,7 @@ export function OtiozControls({review, name, desktop, busy, setBusy, setPublishi
   const [approved, setApproved] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [progress, setProgress] = useState<number>();
   const {files, signal, size} = review;
   const count = new Intl.NumberFormat(i18n.language);
   async function save() {
@@ -49,7 +51,8 @@ export function OtiozControls({review, name, desktop, busy, setBusy, setPublishi
         : filename;
       if (!path || signal.aborted) return;
       if (desktop) {
-        await saveOtioz(path, review, signal, () => setPublishing(true));
+        setProgress(0);
+        await saveOtioz(path, review, signal, () => setPublishing(true), setProgress);
       } else {
         const blob = await review.build(signal);
         signal.throwIfAborted();
@@ -64,11 +67,13 @@ export function OtiozControls({review, name, desktop, busy, setBusy, setPublishi
       if (!signal.aborted) {
         const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
         setError(['otio.speedChanged', 'otio.speedMedia', 'otio.speedGrid', 'otio.speedLimit',
-          'otio.otiozSource', 'otio.otiozLimit', 'otio.aafExists', 'otio.otiozSpace'].includes(message) ? message
+          'otio.otiozChanged', 'otio.otiozLinkedDesktop', 'otio.otiozSource', 'otio.otiozLimit',
+          'otio.aafExists', 'otio.otiozSpace'].includes(message) ? message
           : desktop ? 'otio.otiozSaveError' : 'otio.saveError');
       }
     } finally {
       if (!signal.aborted) {
+        setProgress(undefined);
         setBusy(false);
         setPublishing(false);
       }
@@ -77,11 +82,15 @@ export function OtiozControls({review, name, desktop, busy, setBusy, setPublishi
   return <div className="space-y-2 rounded border border-gray-700 p-2">
     <p className="font-medium tabular-nums">{t('otio.otiozSummary', {
       total: files.length, bytes: count.format(size),
-    })}</p>
+    })} · {review.zip64 ? 'ZIP64' : 'ZIP32'}</p>
+    {size > otiozMemoryLimit && <p className="text-sm text-amber-200">{t('otio.otiozLarge')}</p>}
     <ul className="max-h-44 overflow-y-auto break-words text-xs tabular-nums" tabIndex={0}>
       {files.map(file => <li key={file.name} className="py-1">
         <b>{file.name}</b> · {file.source}
-        <p className="text-gray-300">{file.seconds.toFixed(4)} s · {count.format(file.size)} B</p>
+        <p className="text-gray-300">
+          {file.linked && <>{t('otio.otiozLinked')} · </>}
+          {file.rf64 ? 'RF64' : 'RIFF'} · {file.seconds.toFixed(4)} s · {count.format(file.size)} B
+        </p>
       </li>)}
     </ul>
     <p className="text-sm text-amber-200">{t('otio.otiozPrivacy')}</p>
@@ -91,6 +100,10 @@ export function OtiozControls({review, name, desktop, busy, setBusy, setPublishi
     </label>
     <button className="timeline-tool" disabled={!approved || busy}
       onClick={() => void save()}>{t('otio.otiozSave')}</button>
+    {progress !== undefined && <div className="flex items-center gap-2 text-xs tabular-nums">
+      <progress className="flex-1" value={progress} aria-label={t('otio.otiozPacking')}/>
+      {Math.floor(progress * 100)}%
+    </div>}
     {error && <p role="alert">{t(error)}</p>}
     {saved && <p role="status">{t(desktop ? 'otio.otiozSaved' : 'otio.otiozDownload')}</p>}
   </div>;
