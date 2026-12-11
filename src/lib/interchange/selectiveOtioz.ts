@@ -1,0 +1,152 @@
+import type {AudioSource, AudioSegment, EffectConfig, GainPoint, TimelineProject, TimelineTrack} from '../../types/audio';
+import {prepareStreamingClip, prepareStreamingMixer} from '../streamingMixer';
+import {streamingMixPlan} from '../streamingMixdown';
+import {reviewOtioz} from './otioz';
+import {renderInputs, type PageDigests} from './otiozLinked';
+import {clipNeedsRender, selectiveBlock, trackNeedsRender} from './processingReview';
+
+// The description is inert data, deliberately independent of project IDs,
+// embedded plug-in state, source journals, paths, labels and editorial groups.
+function points(values?: GainPoint[]) {
+  return values?.map(({time, value, curve}) => ({time, value, curve: curve === 'step' ? 'step' : 'linear'}));
+}
+const parameters = ['mix', 'time', 'feedback', 'depth', 'rate', 'freq', 'q', 'gain', 'size', 'decay',
+  'threshold', 'knee', 'ratio', 'attack', 'release', 'bits', 'drive'];
+function rack(effects?: EffectConfig[]) {
+  return effects?.filter(f => f.enabled).map(({type, params, automation}) => ({
+    type, params: Object.fromEntries(parameters.filter(k => k in params).map(k => [k, params[k]])),
+    automation: automation && Object.fromEntries(Object.entries(automation).filter(([k]) => parameters.includes(k))
+      .map(([k, lane]) => [k, points(lane)])),
+  }));
+}
+
+function fades(item: AudioSegment | TimelineTrack) {
+  return {fadeInDuration: item.fadeInDuration, fadeOutDuration: item.fadeOutDuration,
+    fadeInCurve: item.fadeInCurve, fadeOutCurve: item.fadeOutCurve};
+}
+
+/** All tracks connected by a send, output or side chain form one
+ * component. The master sum is linear and connects none of them. */
+function components(tracks: TimelineTrack[]) {
+  const edges = new Map(tracks.map(t => [t.id, new Set<string>()]));
+  for (const t of tracks) {
+    for (const other of [t.output, t.ducking?.source, ...(t.sends ?? []).map(s => s.target)]) {
+      if (other === undefined || other === 'master') continue;
+      edges.get(t.id)!.add(other);
+      edges.get(other)!.add(t.id);
+    }
+  }
+  const groups = new Map<string, TimelineTrack[]>();
+  for (const t of tracks) {
+    if (!groups.has(t.id)) {
+      const group: TimelineTrack[] = [];
+      const queue = new Set([t.id]);
+      for (const current of queue) {
+        groups.set(current, group);
+        for (const next of edges.get(current)!) queue.add(next);
+      }
+    }
+    groups.get(t.id)!.push(t);
+  }
+  return [...new Set(groups.values())];
+}
+
+type Voice = ReturnType<typeof prepareStreamingClip>;
+type Mode = 'clip' | 'track' | 'group';
+
+function planSelective(project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de') {
+  const block = selectiveBlock(project);
+  if (block) throw new Error(block);
+  // Validate the complete topology, insert state and post-insert layouts
+  // before separating it into smaller graphs.
+  prepareStreamingMixer(project, sources);
+  const rate = project.sampleRate;
+  const number = new Map(project.tracks.map((t, i) => [t.id, i + 1]));
+  const originals: TimelineTrack[] = [], tracks: TimelineTrack[] = [];
+  const generated = new Map<string, Voice & {name: string; duration: number; sampleRate: number}>();
+  const jobs: {id: string; mode: Mode; tracks: TimelineTrack[]}[] = [];
+  function add(mode: Mode, prepare: (inputs: Map<string, AudioSource>) => Voice, input: TimelineTrack[], clip: AudioSegment) {
+    const voice = prepare(sources);
+    const id = crypto.randomUUID(), name = 'Render ' + (jobs.length + 1), duration = voice.length / rate;
+    generated.set(id, {...voice, name, duration, sampleRate: rate,
+      open: (digests?: PageDigests) => digests ? prepare(renderInputs(sources, digests)).open() : voice.open()});
+    jobs.push({id, mode, tracks: input});
+    // Each derivative already owns gain, clip fades and any audible tail.
+    // A standalone voice still flows through the original editable track mix.
+    return {
+      id, name: mode === 'clip' ? clip.name : name, color: clip.color, trackId: clip.trackId, sourceId: id,
+      sourceOffset: 0, startTime: voice.start / rate, duration, linkGroup: mode === 'clip' ? clip.linkGroup : undefined,
+      effects: [], gain: 1, fadeInDuration: 0, fadeOutDuration: 0, fadeInCurve: 'linear', fadeOutCurve: 'linear',
+    } satisfies AudioSegment;
+  }
+  function retain(t: TimelineTrack, segments: AudioSegment[]) {
+    const id = crypto.randomUUID();
+    originals.push({id, name: (language === 'de' ? 'Original (stumm) ' : 'Original (muted) ') + number.get(t.id),
+      segments: segments.map(c => ({...c, trackId: id, linkGroup: undefined, effects: []})),
+      volume: t.volume, automation: t.automation, muted: true, solo: false, pan: 0});
+  }
+  for (const group of components(project.tracks)) {
+    const input = group.filter(t => t.segments.length);
+    if (!input.length) continue;
+    const t = input[0];
+    if (group.length > 1 || trackNeedsRender(t)) {
+      if (group.length > 1 && group.some(t => t.muted)) throw new Error('otio.selectiveMuted');
+      // Stateful strips can need history from zero. Render through the last
+      // local cut and its own tail, never through unrelated later material.
+      const duration = Math.max(...input.flatMap(t => t.segments.map(c => c.startTime + c.duration)));
+      const strip = {...project, tracks: group.map(t => ({...t, muted: false})), duration};
+      const mode = group.length === 1 ? 'track' : 'group';
+      const segment = add(mode, inputs => {
+        const mix = streamingMixPlan({project: strip, sources: inputs}, true);
+        return {length: mix.end, start: 0, channels: 2, tailFrames: mix.tailFrames, open: mix.createPcm};
+      }, group, t.segments[0]);
+      tracks.push({id: t.id, name: mode === 'track' ? t.name : segment.name, muted: t.muted, pan: 0,
+        solo: false, volume: 1, segments: [segment]});
+      for (const source of input) retain(source, source.segments);
+    } else {
+      const affected = t.segments.filter(clipNeedsRender);
+      if (!affected.length) { tracks.push(t); continue; }
+      const segments = t.segments.map(c => !clipNeedsRender(c) ? c :
+        add('clip', inputs => prepareStreamingClip(c, inputs, rate), [{...t, segments: [c]}], c));
+      tracks.push({...t, segments});
+      retain(t, affected);
+    }
+  }
+  if (!jobs.length) throw new Error('otio.selectiveEmpty');
+
+  function history(files: ReadonlyMap<string, string>) {
+    const bus = (id?: string) => !id || id === 'master' ? 'master' : number.get(id);
+    function strip(t: TimelineTrack, mode: Mode) {
+      const duck = t.ducking;
+      return {
+        track: number.get(t.id), clips: t.segments.map(c => ({
+          file: files.get(c.sourceId), startTime: c.startTime, duration: c.duration, sourceOffset: c.sourceOffset,
+          gain: c.gain, ...fades(c), effects: rack(c.effects),
+        })),
+        ...(mode !== 'clip' && {
+          bus: t.kind === 'bus', volume: t.volume, pan: t.pan, automation: points(t.automation),
+          panAutomation: points(t.panAutomation), ...fades(t), effects: rack(t.effects), output: bus(t.output),
+          sends: t.sends?.map(s => ({target: bus(s.target), gain: s.gain, preFader: s.preFader})),
+          ducking: duck && {source: number.get(duck.source), threshold: duck.threshold, ratio: duck.ratio,
+            attack: duck.attack, release: duck.release, maximum: duck.maximum},
+        }),
+      };
+    }
+    return {version: 1, sampleRate: rate, items: jobs.map(({id, mode, tracks}) => {
+      const {start, length, tailFrames} = generated.get(id)!;
+      return {file: files.get(id), mode, start, length, tailFrames, inputs: tracks.map(t => strip(t, mode))};
+    })};
+  }
+  return {generated, history, project: {...project, tracks: [...tracks, ...originals]}};
+}
+
+export type SelectivePlan = ReturnType<typeof planSelective>;
+
+/** Plan only. Each WAV opens fresh processor state on publication or retry.
+ * Every input also passes the ordinary full-recording review and link check. */
+export function reviewSelectiveOtioz(project: TimelineProject, sources: Map<string, AudioSource>,
+  schema: 'Clip.1' | 'Clip.2', language: 'en' | 'de', signal: AbortSignal, target: 'browser' | 'desktop' = 'browser') {
+  signal.throwIfAborted();
+  const plan = planSelective(project, sources, language);
+  return reviewOtioz(plan.project, sources, schema, language, false, target, plan);
+}

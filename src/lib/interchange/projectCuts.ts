@@ -30,6 +30,7 @@ const maxSeconds = 7 * 24 * 3600;
 export function projectCuts(
   project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de' = 'en',
   profile: 'flat' | 'xmeml' | 'edl' = 'flat', originalSpeed = false,
+  generated?: ReadonlyMap<string, Pick<AudioSource, 'name' | 'filePath' | 'duration' | 'sampleRate' | 'channels'>>,
 ): CutTimeline {
   const message = (en: string, de: string) => language === 'de' ? de : en;
   const fps = project.frameRate ?? 25;
@@ -96,7 +97,7 @@ export function projectCuts(
     const identity = JSON.stringify([kind, sourceId, clock]);
     let ref = media.get(identity);
     if (!ref) {
-      const audio = kind === 'Audio' ? sources.get(sourceId) : undefined;
+      const audio = kind === 'Audio' ? sources.get(sourceId) ?? generated?.get(sourceId) : undefined;
       const video = kind === 'Video' ? cameras.get(sourceId) : undefined;
       ref = {
         kind, key: 'source-' + media.size, name: audio?.name || video?.name || cut.name || cut.id,
