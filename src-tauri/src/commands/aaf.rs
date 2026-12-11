@@ -25,6 +25,20 @@ pub async fn export_linked_aaf(
         })
 }
 
+#[tauri::command]
+pub async fn extract_aaf(path: String, output: String) -> Result<Edit, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        package::extract(Path::new(&path), Path::new(&output))
+    })
+    .await
+    .map_err(|_| "otio.aafExtractError".to_string())?
+    .map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => "otio.aafExists".into(),
+        std::io::ErrorKind::StorageFull => "otio.aafSpace".into(),
+        _ => "otio.aafExtractError".into(),
+    })
+}
+
 fn packages() -> &'static package::Queue {
     static QUEUE: std::sync::OnceLock<package::Queue> = std::sync::OnceLock::new();
     QUEUE.get_or_init(Default::default)
@@ -35,6 +49,7 @@ fn package_error(e: std::io::Error) -> String {
     match e.kind() {
         ErrorKind::AlreadyExists => "otio.aafExists",
         ErrorKind::StorageFull => "otio.aafSpace",
+        ErrorKind::FileTooLarge => "otio.aafEmbeddedLimit",
         ErrorKind::Interrupted => "otio.aafCancelled",
         _ if e
             .get_ref()
@@ -53,9 +68,18 @@ pub async fn preview_aaf_package(
     selected: Vec<String>,
     output: String,
     handles: u32,
+    embedded: Option<bool>,
+    channels: Option<package::Channels>,
 ) -> Result<package::Review, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let plan = package::preview(edit, &selected, Path::new(&output), handles)?;
+        let plan = package::preview_with(
+            edit,
+            &selected,
+            Path::new(&output),
+            handles,
+            embedded.unwrap_or(false),
+            channels.unwrap_or_default(),
+        )?;
         packages().review(plan)
     })
     .await

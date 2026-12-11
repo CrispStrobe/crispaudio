@@ -1,4 +1,4 @@
-//! Consolidate approved PCM into one WAV per cut. Preview and export use
+//! Consolidate approved PCM into trimmed WAVs or embedded AAF. Preview and export use
 //! the same immutable plan. Staging is private until all readbacks succeed.
 use super::*;
 use std::{
@@ -7,15 +7,37 @@ use std::{
     path::{Component, PathBuf},
 };
 
+mod extract;
+pub use extract::extract;
 mod platform;
 mod queue;
 pub use queue::{Queue, Review};
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Channels {
+    #[default]
+    Keep,
+    Split,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Side {
+    Left,
+    Right,
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preview {
     output: PathBuf,
     handles: u32,
+    embedded: bool,
+    channels: Channels,
+    pcm_bytes: u64,
     copied_wav_bytes: u64,
     media: Vec<Window>,
 }
@@ -24,10 +46,10 @@ pub struct Preview {
 #[serde(rename_all = "camelCase")]
 struct Window {
     name: String,
-    sample_rate: u32,
-    channels: u32,
-    bits: u32,
-    frames: u64,
+    clip_name: String,
+    channel: Option<Side>,
+    #[serde(flatten)]
+    wave: Wave,
     head: u64,
     tail: u64,
     duration: u64,
@@ -100,7 +122,16 @@ impl Clock {
     }
 }
 
-impl Window {
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Wave {
+    sample_rate: u32,
+    channels: u32,
+    bits: u32,
+    frames: u64,
+}
+
+impl Wave {
     fn stride(&self) -> u32 {
         self.channels * (self.bits / 8)
     }
@@ -128,38 +159,19 @@ impl Window {
         header
     }
 
-    fn copy(
+    fn write(
         &self,
-        pcm: &pcm::Pcm,
         path: &Path,
         src: &Source,
-        cancelled: &impl Fn() -> bool,
+        fill: impl FnOnce(&mut File) -> Result<()>,
     ) -> Result<Vec<u8>> {
-        let mut input = pcm.open_unchanged().map_err(changed)?;
-        input.seek(SeekFrom::Start(pcm.offset + self.first * pcm.stride as u64))?;
         let mut output = File::create_new(path)?;
         let header = self.header();
         output.write_all(&header)?;
-        let mut buffer = vec![0u8; 65536 * pcm.stride as usize];
-        let mut remaining = self.payload();
-        while remaining > 0 {
-            checkpoint(cancelled)?;
-            let count = remaining.min(buffer.len() as u64) as usize;
-            let samples = &mut buffer[..count];
-            input.read_exact(samples).map_err(changed)?;
-            if pcm.summary.starts_with(b"FORM") {
-                // AIFF is big-endian. Reverse each integer, never a stereo frame.
-                for sample in samples.chunks_exact_mut((self.bits / 8) as usize) {
-                    sample.reverse();
-                }
-            }
-            output.write_all(samples)?;
-            remaining -= count as u64;
-        }
+        fill(&mut output)?;
         if !self.payload().is_multiple_of(2) {
             output.write_all(&[0])?;
         }
-        pcm.verify(&input).map_err(changed)?;
         output.sync_all()?;
         check(output.metadata()?.len() == self.bytes())?;
         drop(output);
@@ -169,19 +181,91 @@ impl Window {
     }
 }
 
-/// `output` is a new folder inside a user-chosen existing parent. Locators
-/// always refer to the final position, never to the private staging folder.
-pub fn preview(mut edit: Edit, selected: &[String], output: &Path, handles: u32) -> Result<Plan> {
-    edit.validate()?;
-    check(
-        matches!(handles, 0 | 1 | 2 | 5 | 10)
-            && edit.tracks.iter().map(|t| t.clips.len()).sum::<usize>() <= 512
-            && output.is_absolute()
-            && !output.components().any(|c| c == Component::ParentDir),
-    )?;
+impl Window {
+    // Always read complete input frames. Selecting a channel changes the
+    // destination stride but never the source seek or the time axis.
+    fn copy(
+        &self,
+        pcm: &pcm::Pcm,
+        output: &mut impl Write,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<()> {
+        let mut input = pcm.open_unchanged().map_err(changed)?;
+        input.seek(SeekFrom::Start(pcm.offset + self.first * pcm.stride as u64))?;
+        let stride = pcm.stride as usize;
+        let width = (self.wave.bits / 8) as usize;
+        let mut buffer = vec![0u8; 65536 * stride];
+        let mut remaining = self.wave.frames;
+        while remaining > 0 {
+            checkpoint(cancelled)?;
+            let count = remaining.min(65536) as usize;
+            let block = &mut buffer[..count * stride];
+            input.read_exact(block).map_err(changed)?;
+            if let Some(side) = self.channel {
+                let offset = usize::from(side == Side::Right) * width;
+                for i in 0..count {
+                    let from = i * stride + offset;
+                    block.copy_within(from..from + width, i * width);
+                }
+            }
+            let samples = &mut block[..count * self.wave.stride() as usize];
+            if pcm.summary.starts_with(b"FORM") {
+                for sample in samples.chunks_exact_mut(width) {
+                    sample.reverse();
+                }
+            }
+            output.write_all(samples)?;
+            remaining -= count as u64;
+        }
+        pcm.verify(&input).map_err(changed)
+    }
+}
+
+// Split stereo into consecutive mono tracks. In a mixed lane retain mono
+// events once, leaving filler at those positions on the second track.
+fn lanes(track: &Track, sources: &[Source], mode: Channels) -> &'static [Option<Side>] {
+    if !track
+        .clips
+        .iter()
+        .any(|clip| sources[clip.source].channels == 2)
+    {
+        return &[None];
+    }
+    match mode {
+        Channels::Keep => &[None],
+        Channels::Left => &[Some(Side::Left)],
+        Channels::Right => &[Some(Side::Right)],
+        Channels::Split => &[Some(Side::Left), Some(Side::Right)],
+    }
+}
+
+fn destination(output: &Path) -> Result<PathBuf> {
+    check(output.is_absolute() && !output.components().any(|c| c == Component::ParentDir))?;
     let parent = output.parent().ok_or_else(invalid)?;
     check(parent.is_dir())?;
     vacant(output)?;
+    parent.canonicalize()
+}
+
+/// `output` is a new folder inside a user-chosen existing parent.
+pub fn preview(edit: Edit, selected: &[String], output: &Path, handles: u32) -> Result<Plan> {
+    preview_with(edit, selected, output, handles, false, Channels::Keep)
+}
+
+pub fn preview_with(
+    mut edit: Edit,
+    selected: &[String],
+    output: &Path,
+    handles: u32,
+    embedded: bool,
+    channels: Channels,
+) -> Result<Plan> {
+    edit.validate()?;
+    check(
+        matches!(handles, 0 | 1 | 2 | 5 | 10)
+            && edit.tracks.iter().map(|t| t.clips.len()).sum::<usize>() <= 512,
+    )?;
+    let parent = destination(output)?;
     let inputs = pcm::approved(&edit, selected)?;
     for input in &inputs {
         input.open_unchanged().map_err(changed)?;
@@ -189,59 +273,132 @@ pub fn preview(mut edit: Edit, selected: &[String], output: &Path, handles: u32)
     let mut preview = Preview {
         output: output.join("edit.aaf"),
         handles,
+        embedded,
+        channels,
+        pcm_bytes: 0,
         copied_wav_bytes: 0,
         media: vec![],
     };
     let mut sources = vec![];
-    for clip in edit.tracks.iter_mut().flat_map(|t| &mut t.clips) {
-        let src = &edit.sources[clip.source];
-        let pcm = &inputs[clip.source];
-        let extension = handles as u64 * src.rate as u64;
-        let first = clip.offset.saturating_sub(extension);
-        let end = clip.offset + clip.length;
-        let stop = (end + extension).min(src.frames);
-        let name = format!("{:04}.wav", sources.len() + 1);
-        let path = output.join("media").join(&name);
-        let window = Window {
-            name: name.clone(),
-            sample_rate: src.rate,
-            channels: src.channels,
-            bits: pcm.stride as u32 * 8 / src.channels,
-            frames: stop - first,
-            head: clip.offset - first,
-            tail: stop - end,
-            duration: clip.length,
-            source: clip.source,
-            first,
-        };
-        check(window.bytes() - 8 <= u32::MAX as u64)?;
-        preview.copied_wav_bytes += window.bytes();
-        preview.media.push(window);
-        clip.source = sources.len();
-        clip.offset -= first;
-        sources.push(Source {
-            name,
-            url: pcm::local_url(path.to_str().ok_or_else(invalid)?)?,
-            reel: src.reel.clone(),
-            rate: src.rate,
-            channels: src.channels,
-            frames: stop - first,
-            clock: src
-                .clock
-                .as_ref()
-                .map(|tc| tc.advance(first, src.rate))
-                .transpose()?,
-        });
+    for original in std::mem::take(&mut edit.tracks) {
+        for (lane, &side) in lanes(&original, &edit.sources, channels).iter().enumerate() {
+            check(edit.tracks.len() < 128)?;
+            let suffix = match side {
+                Some(Side::Left) => " L",
+                Some(Side::Right) => " R",
+                None => "",
+            };
+            let mut track = Track {
+                name: format!("{}{suffix}", original.name),
+                rate: original.rate,
+                length: original.length,
+                clips: vec![],
+            };
+            for clip in &original.clips {
+                let src = &edit.sources[clip.source];
+                if lane > 0 && src.channels == 1 {
+                    continue;
+                }
+                check(sources.len() < 512)?;
+                let channel = side.filter(|_| src.channels == 2);
+                let pcm = &inputs[clip.source];
+                let extension = handles as u64 * src.rate as u64;
+                let first = clip.offset.saturating_sub(extension);
+                let end = clip.offset + clip.length;
+                let stop = (end + extension).min(src.frames);
+                let name = format!("{:04}.wav", sources.len() + 1);
+                let url = if embedded {
+                    String::new()
+                } else {
+                    pcm::local_url(
+                        output
+                            .join("media")
+                            .join(&name)
+                            .to_str()
+                            .ok_or_else(invalid)?,
+                    )?
+                };
+                let wave = Wave {
+                    sample_rate: src.rate,
+                    channels: if channel.is_some() { 1 } else { src.channels },
+                    bits: pcm.stride as u32 * 8 / src.channels,
+                    frames: stop - first,
+                };
+                check(wave.bytes() - 8 <= u32::MAX as u64)?;
+                preview.pcm_bytes += wave.payload();
+                if embedded {
+                    if preview.pcm_bytes > MAX_PCM {
+                        return Err(ErrorKind::FileTooLarge.into());
+                    }
+                } else {
+                    preview.copied_wav_bytes += wave.bytes();
+                }
+                track.clips.push(Clip {
+                    source: sources.len(),
+                    name: clip.name.clone(),
+                    start: clip.start,
+                    offset: clip.offset - first,
+                    length: clip.length,
+                });
+                sources.push(Source {
+                    name: name.clone(),
+                    url,
+                    reel: src.reel.clone(),
+                    rate: src.rate,
+                    channels: wave.channels,
+                    frames: wave.frames,
+                    clock: src
+                        .clock
+                        .as_ref()
+                        .map(|tc| tc.advance(first, src.rate))
+                        .transpose()?,
+                });
+                preview.media.push(Window {
+                    name,
+                    clip_name: clip.name.clone(),
+                    channel,
+                    wave,
+                    head: clip.offset - first,
+                    tail: stop - end,
+                    duration: clip.length,
+                    source: clip.source,
+                    first,
+                });
+            }
+            edit.tracks.push(track);
+        }
     }
     edit.sources = sources;
-    edit.validate()?;
+    edit.validate_profile(embedded)?;
     Ok(Plan {
         preview,
         output: output.to_owned(),
-        parent: parent.canonicalize()?,
+        parent,
         inputs,
         edit,
     })
+}
+
+fn staging(parent: &Path, required: u64) -> Result<tempfile::TempDir> {
+    if platform::available(parent)? <= required {
+        return Err(ErrorKind::StorageFull.into());
+    }
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    builder.prefix(".aaf-").tempdir_in(parent)
+}
+
+fn publish(stage: tempfile::TempDir, output: &Path, parent: &Path) -> Result<()> {
+    check(output.parent().ok_or_else(invalid)?.canonicalize()? == parent)?;
+    let destination = parent.join(output.file_name().ok_or_else(invalid)?);
+    platform::publish(stage.path(), &destination)?;
+    // After a successful rename the old temporary path is no longer ours.
+    let _ = stage.keep();
+    Ok(())
 }
 
 impl Plan {
@@ -252,37 +409,57 @@ impl Plan {
     fn stage(&self, cancelled: impl Fn() -> bool) -> Result<tempfile::TempDir> {
         checkpoint(&cancelled)?;
         vacant(&self.output)?;
-        if platform::available(&self.parent)? <= self.preview.copied_wav_bytes {
-            return Err(ErrorKind::StorageFull.into());
-        }
-        let mut builder = tempfile::Builder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            builder.permissions(fs::Permissions::from_mode(0o700));
-        }
-        let stage = builder.prefix(".aaf-").tempdir_in(&self.parent)?;
+        let embedded = self.preview.embedded;
+        let stage = staging(
+            &self.parent,
+            if embedded {
+                self.preview.pcm_bytes
+            } else {
+                self.preview.copied_wav_bytes
+            },
+        )?;
         let media = stage.path().join("media");
-        fs::create_dir(&media)?;
+        if !embedded {
+            fs::create_dir(&media)?;
+        }
         let mut summaries = vec![];
+        let mut items = vec![];
         for (win, src) in self.preview.media.iter().zip(&self.edit.sources) {
             checkpoint(&cancelled)?;
-            summaries.push(win.copy(
-                &self.inputs[win.source],
-                &media.join(&win.name),
-                src,
-                &cancelled,
-            )?);
+            let input = &self.inputs[win.source];
+            if embedded {
+                let mut samples = Vec::with_capacity(win.wave.payload() as usize);
+                win.copy(input, &mut samples, &cancelled)?;
+                items.push(Essence {
+                    bits: win.wave.bits,
+                    samples,
+                });
+            } else {
+                summaries.push(win.wave.write(&media.join(&win.name), src, |file| {
+                    win.copy(input, file, &cancelled)
+                })?);
+            }
         }
         checkpoint(&cancelled)?;
         let aaf = stage.path().join("edit.aaf");
-        let bytes = write::encode(&self.edit, &summaries)?;
+        let bytes = if embedded {
+            write::embedded(&self.edit, &items)?
+        } else {
+            write::encode(&self.edit, &summaries)?
+        };
         checkpoint(&cancelled)?;
         let mut file = File::create_new(&aaf)?;
         file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
-        check(import(&aaf)? == self.edit)?;
+        drop(bytes);
+        checkpoint(&cancelled)?;
+        if embedded {
+            let (edit, media) = read::embedded(load(&aaf)?)?;
+            check(edit == self.edit && media == items)?;
+        } else {
+            check(import(&aaf)? == self.edit)?;
+        }
         for input in &self.inputs {
             checkpoint(&cancelled)?;
             input.open_unchanged().map_err(changed)?;
@@ -291,14 +468,7 @@ impl Plan {
     }
 
     fn publish(&self, stage: tempfile::TempDir) -> Result<()> {
-        check(self.output.parent().ok_or_else(invalid)?.canonicalize()? == self.parent)?;
-        let destination = self
-            .parent
-            .join(self.output.file_name().ok_or_else(invalid)?);
-        platform::publish(stage.path(), &destination)?;
-        // After a successful rename the old temporary path is no longer ours.
-        let _ = stage.keep();
-        Ok(())
+        publish(stage, &self.output, &self.parent)
     }
 
     pub fn export(self) -> Result<()> {

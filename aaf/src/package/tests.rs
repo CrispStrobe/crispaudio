@@ -238,3 +238,167 @@ fn enforce_clip_budget_and_check_available_storage_before_copying() {
     assert_eq!(plan.export().unwrap_err().kind(), ErrorKind::StorageFull);
     f.assert_clean();
 }
+
+impl Fixture {
+    fn embedded(&self, handles: u32, channels: Channels) -> Result<Plan> {
+        preview_with(
+            serde_json::from_value(self.edit.clone())?,
+            &[self.input.to_str().unwrap().to_owned()],
+            &self.output,
+            handles,
+            true,
+            channels,
+        )
+    }
+
+    fn stereo(&mut self) {
+        // Reinterpret the known sequence of 24-bit integers in pairs.
+        let mut data = fs::read(&self.input).unwrap();
+        data[36..38].copy_from_slice(&2u16.to_le_bytes());
+        data[42..46].copy_from_slice(&48000u32.to_le_bytes());
+        data[46..48].copy_from_slice(&6u16.to_le_bytes());
+        fs::write(&self.input, data).unwrap();
+        self.edit["sources"][0]["channels"] = json!(2);
+        self.edit["sources"][0]["frames"] = json!(100000);
+        self.edit["tracks"][0]["clips"][1]["offset"] = json!(99998);
+    }
+}
+
+#[test]
+fn moved_embedded_split_extracts_both_channels_without_originals() {
+    let mut f = Fixture::new();
+    f.stereo();
+    let original = fs::read(&f.input).unwrap();
+    let plan = f.embedded(0, Channels::Split).unwrap();
+    f.assert_clean();
+    let report = serde_json::to_value(plan.report()).unwrap();
+    assert_eq!(report["pcmBytes"], 18);
+    assert_eq!(report["copiedWavBytes"], 0);
+    assert_eq!(report["media"][1]["channel"], "left");
+    assert_eq!(report["media"][2]["channel"], "right");
+    plan.export().unwrap();
+    fs::remove_file(&f.input).unwrap();
+    let aaf = f.dir.path().join("moved.aaf");
+    fs::rename(f.output.join("edit.aaf"), &aaf).unwrap();
+    fs::remove_dir(&f.output).unwrap();
+    assert!(import(&aaf).is_err());
+    let raw = fs::read(&aaf).unwrap();
+    for text in ["file://", "Private #1.wav", "Locator-2f01"] {
+        let needle = storage::utf16(text);
+        let prefix = &needle[..needle.len() - 2];
+        assert!(!raw.windows(prefix.len()).any(|w| w == prefix));
+    }
+    let edit = extract(&aaf, &f.output).unwrap();
+    assert_eq!(edit.tracks.len(), 2);
+    for (i, name) in ["Dialogue L", "Dialogue R"].iter().enumerate() {
+        let t = &edit.tracks[i];
+        assert_eq!(t.name, *name);
+        assert_eq!(t.length, 100);
+        assert_eq!(t.clips[1].start, 7);
+        for (j, (offset, count)) in [(8002, 1), (99998, 2)].into_iter().enumerate() {
+            let n = i * 2 + j;
+            assert_eq!(t.clips[j].source, n);
+            let path = f.output.join(format!("{:04}.wav", n + 1));
+            assert_eq!(
+                edit.sources[n].url,
+                pcm::local_url(path.to_str().unwrap()).unwrap()
+            );
+            let wav = fs::read(path).unwrap();
+            let expected: Vec<_> = (offset..offset + count)
+                .flat_map(|frame| {
+                    let at = 58 + frame * 6 + i * 3;
+                    original[at..at + 3].iter().copied()
+                })
+                .collect();
+            assert_eq!(wav[44..44 + count * 3], expected);
+            assert_eq!(wav.len(), 44 + count * 3 + count % 2);
+        }
+    }
+    assert_eq!(
+        extract(&aaf, &f.output).unwrap_err().kind(),
+        ErrorKind::AlreadyExists
+    );
+    assert_eq!(fs::read(&aaf).unwrap(), raw);
+}
+
+#[test]
+fn embedded_cancellation_and_source_change_leave_no_artifacts() {
+    let f = Fixture::new();
+    let plan = f.embedded(10, Channels::Keep).unwrap();
+    let result = plan.stage(|| {
+        f.dir
+            .path()
+            .read_dir()
+            .unwrap()
+            .flatten()
+            .any(|e| e.path().join("edit.aaf").is_file())
+    });
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::Interrupted);
+    f.assert_clean();
+    let plan = f.embedded(1, Channels::Keep).unwrap();
+    File::create(&f.input).unwrap();
+    assert!(plan
+        .export()
+        .unwrap_err()
+        .get_ref()
+        .unwrap()
+        .is::<SourceChanged>());
+    f.assert_clean();
+}
+
+#[test]
+fn split_limits_count_output_lanes_and_cut_windows() {
+    let mut f = Fixture::new();
+    f.stereo();
+    let track = f.edit["tracks"][0].clone();
+    f.edit["tracks"] = json!(vec![track.clone(); 65]);
+    assert!(f.embedded(0, Channels::Split).is_err());
+    assert!(f.embedded(0, Channels::Right).is_ok());
+    f.edit["tracks"] = json!(vec![track; 64]);
+    assert_eq!(
+        f.embedded(0, Channels::Split).unwrap().edit.tracks.len(),
+        128
+    );
+    f.edit["tracks"].as_array_mut().unwrap().truncate(1);
+    f.edit["tracks"][0]["length"] = json!(257);
+    let cuts: Vec<_> = (0..257)
+        .map(|start| json!({"name":"Short","source":0,"start":start,"length":1,"offset":start}))
+        .collect();
+    f.edit["tracks"][0]["clips"] = json!(cuts);
+    assert!(f.embedded(0, Channels::Split).is_err());
+    f.edit["tracks"][0]["clips"].as_array_mut().unwrap().pop();
+    assert_eq!(
+        f.embedded(0, Channels::Split).unwrap().preview.media.len(),
+        512
+    );
+    f.assert_clean();
+}
+
+#[test]
+fn extraction_rejects_invalid_stream_byte_order_and_index() {
+    let f = Fixture::new();
+    f.embedded(0, Channels::Keep).unwrap().export().unwrap();
+    let aaf = f.output.join("edit.aaf");
+    let bytes = load(&aaf).unwrap();
+    let folder = f.dir.path().join("extract");
+    for issue in ["byte order", "index key", "wrong file"] {
+        let mut db = storage::Storage::open(bytes.clone()).unwrap();
+        let base = "/Header-2/Content-3b03/EssenceData-1902";
+        if issue == "byte order" {
+            let mut item = db.object(&format!("{base}{{0}}")).unwrap();
+            let mut data = item.get(0x2702, 0x42).unwrap().to_owned();
+            data[0] = b'B';
+            item.put(0x2702, 0x42, data);
+            db.store(item).unwrap();
+        } else {
+            let name = format!("{base} index");
+            let mut index = db.bytes(&name).unwrap();
+            index[if issue == "index key" { 13 } else { 23 }] ^= 1;
+            db.stream(&name, &index).unwrap();
+        }
+        fs::write(&aaf, db.finish().unwrap()).unwrap();
+        assert!(extract(&aaf, &folder).is_err());
+        assert!(!folder.exists());
+        assert_eq!(f.dir.path().read_dir().unwrap().count(), 2);
+    }
+}

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT"
-description = "CrispAudio's linked PCM AAF interchange profile"
+description = "CrispAudio's linked and embedded PCM AAF interchange profile"
 
 [dependencies]
 cfb = "=0.14.0"

@@ -10,21 +10,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &args.collect::<Vec<_>>(),
             &path,
         )?,
-        "preview" | "package" => {
+        "extract" => {
+            let output = std::path::PathBuf::from(args.next().ok_or("missing extraction folder")?);
+            let edit = crispaudio_aaf::package::extract(&path, &output)?;
+            serde_json::to_writer(std::io::stdout(), &edit)?;
+        }
+        "preview" | "package" | "embed" | "preview-embed" | "split-package" | "preview-split" => {
             let handles = args.next().ok_or("missing handle length")?.parse()?;
-            let plan = crispaudio_aaf::package::preview(
+            let embedded = command.ends_with("embed");
+            let channels = if embedded || command.contains("split") {
+                let value = args.next().ok_or("missing channel mode")?;
+                serde_json::from_value(serde_json::Value::String(value))?
+            } else {
+                Default::default()
+            };
+            let plan = crispaudio_aaf::package::preview_with(
                 serde_json::from_reader(std::io::stdin())?,
                 &args.collect::<Vec<_>>(),
                 &path,
                 handles,
+                embedded,
+                channels,
             )?;
             let report = plan.report().clone();
-            if command == "package" {
+            if !command.starts_with("preview") {
                 plan.export()?;
             }
             serde_json::to_writer(std::io::stdout(), &report)?;
         }
-        _ => return Err("expected read, write, preview or package".into()),
+        _ => return Err("unknown exchange command".into()),
     }
     Ok(())
 }

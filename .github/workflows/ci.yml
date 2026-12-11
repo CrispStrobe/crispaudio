@@ -69,6 +69,7 @@ jobs:
       - run: cargo test --locked --manifest-path aaf/Cargo.toml
       - run: cargo build --locked --manifest-path aaf/Cargo.toml --example exchange
       - run: python3 scripts/test-native-aaf.py aaf/target/debug/examples/exchange
+      - run: python3 scripts/test-embedded-aaf.py aaf/target/debug/examples/exchange
       - run: python3 scripts/verify-craft-aaf.py --native aaf/target/debug/examples/exchange
 
   media-cli:

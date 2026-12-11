@@ -124,7 +124,68 @@ fn link(db: &mut Storage, m: &Mob, id: u32, hz: u32) -> Result<(Id, u32, u64)> {
     Ok((uid, slot, len))
 }
 
+// Resolve by SourceMob ID, independent of set order. Consume each stream
+// once and reject orphaned essence, ambiguous links and alternate encodings.
+struct Embedded {
+    streams: HashMap<Id, String>,
+    remaining: u64,
+    media: Vec<Essence>,
+}
+
+impl Embedded {
+    fn open(db: &mut Storage, content: &Object) -> Result<Self> {
+        let mut streams = HashMap::new();
+        for (id, item) in db.members(content, 0x1902, 512)? {
+            item.expect(0x23)?;
+            check(!item.has(0x2b01))?;
+            // pyaaf2 marks raw streams unspecified (U), Craft uses
+            // explicit little endian (L). Never reinterpret big endian.
+            let (order, field) = item.get(0x2702, 0x42)?.split_first().ok_or_else(invalid)?;
+            check(matches!(order, b'U' | b'L'))?;
+            let path = item.child_path(field)?;
+            check(!path.to_ascii_lowercase().ends_with("/properties"))?;
+            streams.insert(id, path);
+        }
+        Ok(Self {
+            streams,
+            remaining: MAX_PCM,
+            media: vec![],
+        })
+    }
+
+    fn consume(&mut self, db: &mut Storage, desc: &Object, file: Id, slot: u32) -> Result<()> {
+        desc.expect(0x48)?;
+        check(
+            ![0x2f01, 0x3005, 0x3d06, 0x3d0b, 0x3d32]
+                .iter()
+                .any(|&id| desc.has(id)),
+        )?;
+        if desc.has(0x3006) {
+            check(desc.int(0x3006)? == slot)?;
+        }
+        if desc.has(0x3004) {
+            let key = desc.get(0x3004, 2)?;
+            check(key.len() == 21 && key[2..5] == [1, 27, 16] && key[5..] == AAF)?;
+        }
+        let bits = desc.int(0x3d01)?;
+        let stride = u16le(desc.data(0x3d0a)?)? as u32;
+        check(desc.int(0x3d09)? == desc.rate(0x3001)?.0 * stride)?;
+        let n = desc
+            .long(0x3002)?
+            .checked_mul(stride as u64)
+            .ok_or_else(invalid)?;
+        self.remaining = self.remaining.checked_sub(n).ok_or_else(invalid)?;
+        let path = self.streams.remove(&file).ok_or_else(invalid)?;
+        self.media.push(Essence {
+            bits,
+            samples: db.samples(&path, n)?,
+        });
+        Ok(())
+    }
+}
+
 fn source(
+    embedded: Option<&mut Embedded>,
     db: &mut Storage,
     mobs: &HashMap<Id, Mob>,
     id: Id,
@@ -153,16 +214,22 @@ fn source(
         }
         _ => return Err(invalid()),
     };
-    let paths = db.vector(&desc, 0x2f01, 1)?;
-    let loc = db.object(paths.first().ok_or_else(invalid)?)?;
-    loc.expect(0x32)?;
+    let url = if let Some(items) = embedded {
+        items.consume(db, &desc, file, sid)?;
+        String::new()
+    } else {
+        let paths = db.vector(&desc, 0x2f01, 1)?;
+        let loc = db.object(paths.first().ok_or_else(invalid)?)?;
+        loc.expect(0x32)?;
+        string(loc.data(0x4001)?)?
+    };
     let mut name = src.obj.name(0x4402)?;
     if name.is_empty() {
         name = master.obj.name(0x4402)?;
     }
     Ok(Source {
         name,
-        url: string(loc.data(0x4001)?)?,
+        url,
         rate,
         channels,
         frames,
@@ -172,6 +239,14 @@ fn source(
 }
 
 pub fn decode(bytes: Vec<u8>) -> Result<Edit> {
+    Ok(graph(bytes, false)?.0)
+}
+
+pub fn embedded(bytes: Vec<u8>) -> Result<(Edit, Vec<Essence>)> {
+    graph(bytes, true)
+}
+
+fn graph(bytes: Vec<u8>, embedded: bool) -> Result<(Edit, Vec<Essence>)> {
     let mut db = Storage::open(bytes)?;
     let root = db.object("")?;
     let header = db.child(&root, 2)?;
@@ -179,19 +254,14 @@ pub fn decode(bytes: Vec<u8>) -> Result<Edit> {
     check(header.data(0x3b01)? == b"II")?;
     let content = db.child(&header, 0x3b03)?;
     content.expect(0x18)?;
-    check(!content.has(0x1902))?;
-    let base = content.reference(0x1901, 0x3a)?;
-    let index = db.bytes(&format!("{base} index"))?;
-    check(index.len() >= 15 && index[12..15] == [1, 0x44, 32])?;
-    let count = u32le(&index[..4])? as usize;
-    check(count <= 1025 && index.len() == 15 + count * 40)?;
+    check(content.has(0x1902) == embedded)?;
+    let mut essence = embedded
+        .then(|| Embedded::open(&mut db, &content))
+        .transpose()?;
     let mut mobs = HashMap::new();
     let mut comp = None;
-    for record in index[15..].as_chunks::<40>().0 {
-        let key = u32le(&record[..4])?;
-        let obj = db.object(&format!("{base}{{{key:x}}}"))?;
-        let uid: Id = array(obj.data(0x4401)?)?;
-        check(record[8..] == uid && uid != [0; 32] && matches!(obj.kind, 0x35..=0x37))?;
+    for (uid, obj) in db.members(&content, 0x1901, 1025)? {
+        check(matches!(obj.kind, 0x35..=0x37))?;
         if obj.kind == 0x35 {
             check(comp.replace(uid).is_none())?;
         }
@@ -227,7 +297,8 @@ pub fn decode(bytes: Vec<u8>) -> Result<Edit> {
                     None => {
                         let i = edit.sources.len();
                         check(i < 512)?;
-                        edit.sources.push(source(&mut db, &mobs, id, sid, rate)?);
+                        edit.sources
+                            .push(source(essence.as_mut(), &mut db, &mobs, id, sid, rate)?);
                         cache.insert((id, sid, rate), i);
                         i
                     }
@@ -253,6 +324,16 @@ pub fn decode(bytes: Vec<u8>) -> Result<Edit> {
             clips,
         });
     }
-    edit.validate()?;
-    Ok(edit)
+    edit.validate_profile(embedded)?;
+    let media = if let Some(items) = essence {
+        check(
+            items.streams.is_empty()
+                && items.media.len() == edit.sources.len()
+                && mobs.len() == 2 * edit.sources.len(),
+        )?;
+        items.media
+    } else {
+        vec![]
+    };
+    Ok((edit, media))
 }

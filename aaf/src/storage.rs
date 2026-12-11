@@ -8,6 +8,9 @@ use uuid::Uuid;
 pub type Id = [u8; 32];
 type Compound = CompoundFile<Cursor<Vec<u8>>>;
 pub const SOUND: [u8; 16] = [2, 2, 3, 1, 0, 2, 0, 0, 6, 14, 43, 52, 4, 1, 1, 1];
+pub const AAF: [u8; 16] = [
+    0x71, 0xb5, 0x13, 0x43, 0xba, 0xd8, 0xd2, 0x11, 0x80, 0x9b, 0, 0x60, 8, 0x14, 0x3e, 0x6f,
+];
 pub const TC: [u8; 16] = [1, 2, 3, 1, 0, 1, 0, 0, 6, 14, 43, 52, 4, 1, 1, 1];
 pub const STRING: [u8; 17] = [0x4c, 0, 2, 16, 1, 0, 0, 0, 0, 6, 14, 43, 52, 1, 4, 1, 1];
 
@@ -96,7 +99,10 @@ impl Object {
         Ok((n, d))
     }
     pub fn reference(&self, id: u16, format: u16) -> Result<String> {
-        let key = string(self.get(id, format)?)?;
+        self.child_path(self.get(id, format)?)
+    }
+    pub fn child_path(&self, bytes: &[u8]) -> Result<String> {
+        let key = string(bytes)?;
         check(
             !key.is_empty()
                 && key.len() <= 31
@@ -144,6 +150,42 @@ impl Storage {
         s.take(n as u64).read_exact(&mut buf)?;
         Ok(buf)
     }
+    // Read a raw audio stream only after the descriptor and aggregate byte
+    // limit have been checked. Media is separate from the metadata budget.
+    pub fn samples(&mut self, path: &str, size: u64) -> Result<Vec<u8>> {
+        let mut s = self.cfb.open_stream(path)?;
+        check(size <= MAX_PCM && s.len() == size)?;
+        let mut buf = vec![0; size as usize];
+        s.read_exact(&mut buf)?;
+        Ok(buf)
+    }
+
+    pub fn members(&mut self, content: &Object, set: u16, max: usize) -> Result<Vec<(Id, Object)>> {
+        let key_id = match set {
+            0x1901 => 0x4401,
+            0x1902 => 0x2701,
+            _ => return Err(invalid()),
+        };
+        let base = content.reference(set, 0x3a)?;
+        let index = self.bytes(&format!("{base} index"))?;
+        check(index.len() >= 15 && u16le(&index[12..14])? == key_id && index[14] == 32)?;
+        let count = u32le(&index[..4])? as usize;
+        check(count <= max && index.len() == 15 + count * 40)?;
+        let mut ids = HashSet::new();
+        index[15..]
+            .as_chunks::<40>()
+            .0
+            .iter()
+            .map(|record| {
+                let key = u32le(&record[..4])?;
+                let obj = self.object(&format!("{base}{{{key:x}}}"))?;
+                let uid: Id = array(obj.data(key_id)?)?;
+                check(record[8..] == uid && uid != [0; 32] && ids.insert(uid))?;
+                Ok((uid, obj))
+            })
+            .collect()
+    }
+
     pub fn object(&mut self, path: &str) -> Result<Object> {
         let e = self.cfb.entry(if path.is_empty() { "/" } else { path })?;
         let kind = e.clsid().as_bytes()[6];
@@ -212,17 +254,19 @@ impl Storage {
         self.cfb.set_storage_clsid(path, class(kind))?;
         Ok(Object::new(path, kind))
     }
-    pub fn index(&mut self, base: &str, n: usize, ids: Option<&[Id]>) -> Result<()> {
+    pub fn index(&mut self, base: &str, n: usize, ids: Option<(u16, &[Id])>) -> Result<()> {
         let n = n as u32;
         let mut bytes = Vec::from(n.to_le_bytes());
         bytes.extend(n.to_le_bytes());
         bytes.extend(u32::MAX.to_le_bytes());
-        if ids.is_some() {
-            bytes.extend([1, 0x44, 32]);
+        if let Some((key, values)) = ids {
+            check(values.len() == n as usize)?;
+            bytes.extend(key.to_le_bytes());
+            bytes.push(32);
         }
         for i in 0..n {
             bytes.extend(i.to_le_bytes());
-            if let Some(ids) = ids {
+            if let Some((_, ids)) = ids {
                 bytes.extend(1u32.to_le_bytes());
                 bytes.extend(ids[i as usize]);
             }
@@ -231,6 +275,8 @@ impl Storage {
     }
     pub fn finish(mut self) -> Result<Vec<u8>> {
         self.cfb.flush()?;
-        Ok(self.cfb.into_inner().into_inner())
+        let bytes = self.cfb.into_inner().into_inner();
+        check(bytes.len() as u64 <= MAX_BYTES)?;
+        Ok(bytes)
     }
 }

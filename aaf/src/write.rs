@@ -143,6 +143,41 @@ fn descriptor(db: &mut Storage, ob: &mut Object, src: &Source, summary: &[u8]) -
     db.store(desc)
 }
 
+fn embedded_descriptor(db: &mut Storage, ob: &mut Object, src: &Source, bits: u32) -> Result<()> {
+    let path = ob.link(0x4701, 0x22, "EssenceDescription");
+    let mut desc = db.create(&path, 0x48)?;
+    let stride = src.channels * (bits / 8);
+    pcm::valid(src.channels, bits, stride)?;
+    desc.put(0x3004, 2, weak(3, AAF));
+    desc.set(0x3001, rate(src.rate, 1));
+    desc.set(0x3002, src.frames.to_le_bytes());
+    desc.set(0x3d03, rate(src.rate, 1));
+    desc.set(0x3d07, src.channels.to_le_bytes());
+    desc.set(0x3d01, bits.to_le_bytes());
+    desc.set(0x3d0a, (stride as u16).to_le_bytes());
+    desc.set(0x3d09, (src.rate * stride).to_le_bytes());
+    db.store(desc)
+}
+
+// EssenceData is a strong-reference set keyed by the file SourceMob ID.
+// Its data stream contains packed little-endian integers without RIFF padding.
+fn streams(db: &mut Storage, ids: &[Id], media: &[Essence]) -> Result<()> {
+    let mut content = db.object("/Header-2/Content-3b03")?;
+    let base = content.link(0x1902, 0x3a, "EssenceData");
+    db.index(&base, ids.len(), Some((0x2701, ids)))?;
+    db.store(content)?;
+    for (i, item) in media.iter().enumerate() {
+        let mut obj = db.create(&format!("{base}{{{i:x}}}"), 0x23)?;
+        obj.set(0x2701, ids[i]);
+        let mut data = vec![0x55];
+        data.extend(utf16("Data-2702"));
+        obj.put(0x2702, 0x42, data);
+        db.stream(&format!("{}/Data-2702", obj.path), &item.samples)?;
+        db.store(obj)?;
+    }
+    Ok(())
+}
+
 fn sequence(db: &mut Storage, path: &str, t: &Track, masters: &[Id]) -> Result<()> {
     let mut seq = db.create(path, 0xf)?;
     sound(&mut seq, t.length);
@@ -175,6 +210,16 @@ fn sequence(db: &mut Storage, path: &str, t: &Track, masters: &[Id]) -> Result<(
 }
 
 pub fn encode(edit: &Edit, summaries: &[Vec<u8>]) -> Result<Vec<u8>> {
+    check(summaries.len() == edit.sources.len())?;
+    build(edit, summaries, None)
+}
+
+pub fn embedded(edit: &Edit, media: &[Essence]) -> Result<Vec<u8>> {
+    check(media.len() == edit.sources.len())?;
+    build(edit, &[], Some(media))
+}
+
+fn build(edit: &Edit, summaries: &[Vec<u8>], media: Option<&[Essence]>) -> Result<Vec<u8>> {
     let mut db = Storage::open(include_bytes!("../dictionary.aaf").to_vec())?;
     let date = stamp();
     let mut header = db.object("/Header-2")?;
@@ -205,14 +250,20 @@ pub fn encode(edit: &Edit, summaries: &[Vec<u8>]) -> Result<Vec<u8>> {
     let (mut comp, tracks, _) = new_mob(&mut db, 0x35, &edit.name, edit.tracks.len() + shift)?;
     comp.set(0x4408, [2, 1, 1, 13, 1, 1, 0, 7, 6, 14, 43, 52, 4, 1, 1, 1]);
     db.store(comp)?;
-    for (src, summary) in edit.sources.iter().zip(summaries) {
+    let mut files = vec![];
+    for (i, src) in edit.sources.iter().enumerate() {
         let (mut source, slots, source_id) = new_mob(
             &mut db,
             0x37,
             &src.name,
             1 + usize::from(src.clock.is_some()),
         )?;
-        descriptor(&mut db, &mut source, src, summary)?;
+        if let Some(items) = media {
+            files.push(source_id);
+            embedded_descriptor(&mut db, &mut source, src, items[i].bits)?;
+        } else {
+            descriptor(&mut db, &mut source, src, &summaries[i])?;
+        }
         let path = slot(&mut db, &slots, 0, "", rate(src.rate, 1), 1)?;
         clip(&mut db, &path, [0; 32], 0, src.frames, None)?;
         let mut comments = vec![];
@@ -256,6 +307,9 @@ pub fn encode(edit: &Edit, summaries: &[Vec<u8>]) -> Result<Vec<u8>> {
         )?;
         sequence(&mut db, &path, t, &masters)?;
     }
-    db.index(base, ids.len(), Some(&ids))?;
+    db.index(base, ids.len(), Some((0x4401, &ids)))?;
+    if let Some(items) = media {
+        streams(&mut db, &files, items)?;
+    }
     db.finish()
 }

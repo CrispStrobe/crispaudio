@@ -170,6 +170,8 @@ pub fn run() {
             #[cfg(desktop)]
             commands::aaf::import_linked_aaf,
             #[cfg(desktop)]
+            commands::aaf::extract_aaf,
+            #[cfg(desktop)]
             commands::aaf::export_linked_aaf,
             #[cfg(desktop)]
             commands::aaf::preview_aaf_package,

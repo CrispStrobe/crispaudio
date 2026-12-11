@@ -1,4 +1,4 @@
-//! Bounded linked PCM profile. No media decoder, external process, or locator
+//! Bounded linked and embedded PCM profile. No media decoder, external process, or locator
 //! dereferencing on read. Sound edit units are always interleaved sample frames.
 use serde::{Deserialize, Serialize};
 use std::{
@@ -16,12 +16,22 @@ mod write;
 
 type Result<T> = io::Result<T>;
 const MAX_BYTES: u64 = 64 << 20;
+// Leave room for the dictionary, graph, directories and allocation tables.
+// The complete compound file must still pass MAX_BYTES independently.
+const MAX_PCM: u64 = 48 << 20;
+
+#[derive(PartialEq)]
+struct Essence {
+    bits: u32,
+    samples: Vec<u8>,
+}
+
 const MAX_SECONDS: u64 = 7 * 86400;
 
 fn invalid() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
-        "Unsupported or inconsistent linked PCM AAF",
+        "Unsupported or inconsistent PCM AAF",
     )
 }
 fn check(ok: bool) -> Result<()> {
@@ -97,6 +107,10 @@ impl Clock {
 
 impl Edit {
     fn validate(&self) -> Result<()> {
+        self.validate_profile(false)
+    }
+
+    fn validate_profile(&self, embedded: bool) -> Result<()> {
         check(
             label(&self.name)
                 && (1..=128).contains(&self.tracks.len())
@@ -110,11 +124,15 @@ impl Edit {
             check(
                 label(&src.name)
                     && label(&src.reel)
-                    && src.url.starts_with("file:///")
-                    && !src.url.starts_with("file:////")
-                    && !src.url.contains(['\0', '\\', '?', '#'])
-                    && src.url.encode_utf16().count() <= 8192
-                    && src.url.len() > 8
+                    && (if embedded {
+                        src.url.is_empty()
+                    } else {
+                        src.url.starts_with("file:///")
+                            && !src.url.starts_with("file:////")
+                            && !src.url.contains(['\0', '\\', '?', '#'])
+                            && src.url.encode_utf16().count() <= 8192
+                            && src.url.len() > 8
+                    })
                     && (8000..=384000).contains(&src.rate)
                     && (1..=2).contains(&src.channels)
                     && (1..=MAX_SECONDS * src.rate as u64).contains(&src.frames),
@@ -158,13 +176,17 @@ impl Edit {
 }
 
 pub fn import(path: &Path) -> Result<Edit> {
+    read::decode(load(path)?)
+}
+
+fn load(path: &Path) -> Result<Vec<u8>> {
     let f = File::open(path)?;
     let meta = f.metadata()?;
     check(meta.is_file() && meta.len() <= MAX_BYTES)?;
     let mut bytes = Vec::new();
     f.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
     check(bytes.len() as u64 == meta.len())?;
-    read::decode(bytes)
+    Ok(bytes)
 }
 
 /// Read only the files from the explicit selection. Publish only a fully closed,
