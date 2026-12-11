@@ -702,6 +702,12 @@ responding or playback falls behind, check the recording and restart
 from the desired position. For sample editing, freezing, native plug-ins
 or recording against the mix, work with independent excerpts.
 
+Linked playback converts each source to the device rate. A linked mix
+uses the project rate. Both use a band-limited filter for rate changes
+and fractional trims. Aligned samples at the same rate pass through
+unchanged. The filter uses nearby audio on both sides of an edit. Check
+sharp cuts and leave peak headroom, especially at a lower output rate.
+
 When looping a linked project or selection, each repeat starts at the
 first frame of the chosen range. Allow a short pause while the editor
 buffers the next pass. Playback can continue without screen updates as

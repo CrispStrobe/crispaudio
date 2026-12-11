@@ -861,10 +861,49 @@ range start. This preserves the opening samples when a display update
 arrives late. Repeated passes have a gap for priming and scheduling.
 The browser can still suspend audio, file access or event delivery.
 
-The source offset and absolute output frame determine every read. Linear
-interpolation supports unequal rates and fractional offsets without a
-phase reset at block boundaries. It does not provide a high-quality
-band-limited conversion for mastering. Clip inputs feed one persistent
+**.21a · Sample-rate conversion.** [The reader](../src/lib/timelineSource.ts)
+takes the source offset and absolute output frame for every request.
+Aligned reads at the same rate copy the PCM exactly. When independent
+rounding adds one frame at the end, repeat the last sample. Reject longer
+overruns. Linked playback and bounded mixdown use the same
+[windowed sinc](../src/lib/bandlimited.ts) at fractional positions and
+unequal rates. Resident-only playback retains the browser's converter.
+
+For S = max(1, input rate / output rate), the kernel has a radius of
+ceil(96 S) input samples and a four-term Nuttall window. The cutoff is
+95% of the lower Nyquist frequency. Interpolate between normalized
+rows at ceil(512 / S) intervals per input sample. Up to eight immutable
+tables are cached, under 3.2 MiB in total at 8–192 kHz. Read at most
+131,072 source frames plus the two filter wings per slice. Only extend
+the signal at the physical recording edges. Trims, page boundaries and
+seeks see the same surrounding samples. A centred filter adds no timing
+offset, but can ring around abrupt changes. Keep headroom for overshoots.
+
+**.21b · Signal checks.** Run
+`CRISPAUDIO_SRC_REPORT=1 npm test -- tests/unit/lib/timelineResampling.test.ts --reporter=verbose`.
+The [tests](../tests/unit/lib/timelineResampling.test.ts) use analytic
+tones, silence, impulses, DC and a sweep near hour four. Compare with
+the old reader by running the same test file at `0506a10`. Values below
+are RMS residuals in dB relative to a unit-amplitude sine. For a rejected
+tone the reference is silence. More negative values mean less error.
+
+| Clock change (kHz) | Probe | Linear | Band-limited |
+| --- | --- | ---: | ---: |
+| 44.1 → 48 | 20,000 Hz pass | −4.16 | −107.99 |
+| 48 → 44.1 | 20,000 Hz pass | −5.39 | −107.74 |
+| 48 → 44.1 | 22,073 Hz reject | −4.82 | −118.97 |
+| 96 → 48 | 24,017 Hz reject | −2.93 | −119.81 |
+| 192 → 8 | 4,503 Hz reject | −0.02 | −127.98 |
+| 192 → 44.1 | 183–18,000 Hz sweep | −37.24 | −120.01 |
+
+These generated probes do not bound the response at every frequency.
+The [real-time comparison](../scripts/verify-linked-timeline.py) also
+checks 228,000 stereo frames each with aligned sources and a mixture of
+44.1, 48, 96 and 192 kHz, fractional trims and an out-of-band tone.
+The reference generates the wanted signal directly at 48 kHz. A separate
+negative control repeats a clock sample to check the capture.
+
+Clip inputs feed one persistent
 gain, insert and fade chain per clip. Muted tracks continue reading so
 live mute and solo changes preserve the processing state. Linked
 waveforms use source peaks. At rest, a settled viewport can refine a

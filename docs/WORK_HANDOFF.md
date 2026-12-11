@@ -1,5 +1,14 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · Linked sample-rate conversion
+
+- Repeat the [signal and real-time checks](TIMELINE_INTERCHANGE.md#ix-08f1420--linked-timeline-audio)
+  after changing interpolation, source access, scheduling or the mixer.
+  On physical devices measure cold and warm priming with four different
+  input rates, then seek and listen across abrupt cuts. Check headroom
+  and CPU load on slow systems. The four-hour accelerated scheduler
+  run still uses aligned sources.
+
 ### 11 December 2026 · Effects and large desktop delivery
 
 - Repeat the [linked mix and publication checks](TIMELINE_INTERCHANGE.md#ix-08f1420--linked-timeline-audio)
@@ -15,7 +24,7 @@
 - Confirm the packed archive lists the full recordings, including muted
   material. A small archive can return to CrispAudio. Above 64 MiB,
   validate it with the intended receiving editor. Real editor returns,
-  hardware limits, band-limited conversion and selective processing
+  hardware limits and selective processing
   renders remain open.
 
 ### 11 December 2026 · Linked timeline audio and recovery v5

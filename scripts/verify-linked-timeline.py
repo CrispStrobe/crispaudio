@@ -7,9 +7,11 @@ import argparse
 from functools import partial
 from http.server import ThreadingHTTPServer
 import json
+import math
 import os
 from pathlib import Path
 import runpy
+import struct
 from tempfile import TemporaryDirectory
 from threading import Thread
 
@@ -174,7 +176,15 @@ COMPARE = r"""async (mode = false) => {
 
 def editor(browser, url, path, minutes):
     seconds = minutes * 60
-    support['fixture'](path, seconds)
+    header = support['fixture'](path, seconds)
+    # A discontinuity at the seek point rings when the device clock differs
+    # from the WAV rate. Use a band-limited marker with a known centre value
+    # and a steep slope to catch a one-frame slip on either clock.
+    rate = support['RATE']
+    with path.open('r+b') as out:
+        out.seek(header + ((seconds - 4) * rate - 1024) * 8)
+        for i in range(-1024, 1024):
+            out.write(struct.pack('<ff', -125 / 256 + .2 * math.sin(math.tau * 1997 * i / rate), 0))
     page = browser.new_page(locale='en-US', viewport={'width': 1320, 'height': 920})
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -224,7 +234,7 @@ def editor(browser, url, path, minutes):
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
       el.dispatchEvent(new Event('input', {bubbles: true}));
     }""", seconds - 4)
-    page.wait_for_function('blocks.some(b => b[3] === -125/256)')
+    page.wait_for_function('blocks.some(b => Math.abs(b[3] + 125/256) < 1e-6)')
     page.wait_for_function('blocks.length >= 7')
     button('Pause').click()
     blocks = page.evaluate('blocks')
