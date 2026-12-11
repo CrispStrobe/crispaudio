@@ -6,7 +6,7 @@ export function renderedPreviewKey(project:TimelineProject):string{
   tracks:project.tracks.map(track=>({...track,name:undefined,color:undefined,locked:undefined,waveformMode:undefined,recordArmed:undefined,recordingInput:undefined,takes:undefined,compRegions:undefined,compVersions:undefined,compBaseSegments:undefined,segments:track.segments.map(clip=>({...clip,name:undefined,color:undefined,locked:undefined}))}))});
 }
 const aborted=()=>new DOMException('Rendered preview cancelled','AbortError');
-export function renderedSourcesMatch(a:Map<string,AudioSource>,b:Map<string,AudioSource>){return a.size===b.size&&[...a].every(([id,source])=>source.buffer===b.get(id)?.buffer);}
+export function renderedSourcesMatch(a:Map<string,AudioSource>,b:Map<string,AudioSource>){return a.size===b.size&&[...a].every(([id,source])=>(source.regions??source.buffer)===(b.get(id)?.regions??b.get(id)?.buffer));}
 type Renderer=(project:TimelineProject,sources:Map<string,AudioSource>,signal:AbortSignal)=>Promise<AudioBuffer>;
 /** One memory-only mix. Serial cancellation releases native helpers before another render starts. */
 export class RenderedPreviewCache {

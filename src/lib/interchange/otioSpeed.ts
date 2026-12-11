@@ -172,7 +172,7 @@ function originalJob(clip: AudioSegment, sources: Map<string, AudioSource>) {
   const source = sources.get(r?.original.sourceId ?? '');
   const derived = sources.get(clip.sourceId);
   requireSpeed(r && !r.reverse && !r.preservePitch && r.semitones === 0 && !clip.sourceEdit && !clip.midi &&
-    !clip.linkGroup && source && derived && source !== derived && clip.sourceOffset === 0 &&
+    !clip.linkGroup && source?.buffer && derived?.buffer && source !== derived && clip.sourceOffset === 0 &&
     r.renderDuration === clip.duration && derived.duration === clip.duration &&
     source.channels === derived.channels && derived.buffer.numberOfChannels === source.channels &&
     derived.buffer.sampleRate === source.sampleRate && (!clip.sourceClock ||

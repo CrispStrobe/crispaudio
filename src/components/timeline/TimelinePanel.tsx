@@ -21,6 +21,8 @@ import {TimelineCommandMenus} from './TimelineCommandMenus';
 import {MidiControls} from './MidiControls';
 import {MusicalControls} from './MusicalControls';
 import {useTimelineMetronome} from '../../hooks/useTimelineMetronome';
+import {StreamingMixdown} from './StreamingMixdown';
+import {openStreamingMixdown} from '../../lib/streamingMixdown';
 import {DeliveryControls} from './DeliveryControls';
 import {SourceTranscriptControls} from './SourceTranscriptControls';
 import {MulticamControls} from './MulticamControls';
@@ -441,7 +443,9 @@ export const TimelinePanel: React.FC = () => {
             const {readTextFile}=await import('@tauri-apps/plugin-fs');
             const {invoke}=await import('@tauri-apps/api/core');
             const json=await invoke<string>('resolve_project_media',{json:await readTextFile(path),projectPath:path});
+            const before=useProjectStore.getState().project;
             const {project,sources}=await deserializeProject(json,audioEngine.getContext());
+            if(before!==useProjectStore.getState().project)throw new Error(t('usability.importProjectChanged'));
             abort.signal.throwIfAborted();useProjectStore.getState().loadProjectState(project,sources);projectId=project.id;
           }else{
             const {readFile}=await import('@tauri-apps/plugin-fs');
@@ -470,7 +474,9 @@ export const TimelinePanel: React.FC = () => {
         try {
           let json = new TextDecoder().decode(file.bytes);
           if(file.filePath){const {invoke}=await import('@tauri-apps/api/core');json=await invoke<string>('resolve_project_media',{json,projectPath:file.filePath});}
+          const before = useProjectStore.getState().project;
           const { project, sources } = await deserializeProject(json, audioEngine.getContext());
+          if (before !== useProjectStore.getState().project) throw new Error(t('usability.importProjectChanged'));
           store.loadProjectState(project, new Map([...useProjectStore.getState().sources,...sources]));
         } catch (err) {
           console.error(`Failed to open project ${file.name}:`, err);
@@ -483,11 +489,11 @@ export const TimelinePanel: React.FC = () => {
         await handleImportFiles(audio.filter(f=>!f.filePath||!/\.(mp4|mov|m4v|mkv|webm|avi|ogv|mpeg|mpg)$/i.test(f.name)).map(f=>({name:f.name,filePath:f.filePath,read:async()=>f.bytes})),'new');
       }
     })();
-  }, [pendingOpenedCount, audioEngine, store, handleImportFiles]);
+  }, [pendingOpenedCount, audioEngine, store, handleImportFiles, t]);
 
   const fitAll = useCallback(() => {
     const state = useProjectStore.getState(), duration = timelineDuration(state.project);
-    state.setZoomLevel(Math.max(.1, (canvasWidth - 8) / Math.max(.01, duration)));
+    state.setZoomLevel(Math.max(.005, (canvasWidth - 8) / Math.max(.01, duration)));
     state.setScrollOffset(0);
     if (tracksAreaRef.current) {
       tracksAreaRef.current.scrollTop = 0;
@@ -511,7 +517,7 @@ export const TimelinePanel: React.FC = () => {
         event.preventDefault();
         const x = Math.max(0, event.clientX - area.getBoundingClientRect().left - TRACK_HEADER_WIDTH);
         const time = state.scrollOffset + x / state.zoomLevel;
-        const zoom = Math.max(.1, Math.min(2000, state.zoomLevel * Math.exp(-event.deltaY * scale * .005)));
+        const zoom = Math.max(.005, Math.min(2000, state.zoomLevel * Math.exp(-event.deltaY * scale * .005)));
         state.setZoomLevel(zoom);
         state.setScrollOffset(Math.min(Math.max(0, timelineDuration(state.project) - canvasWidth / zoom), Math.max(0, time - x / zoom)));
       } else if (Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.shiftKey) {
@@ -523,14 +529,16 @@ export const TimelinePanel: React.FC = () => {
     area.addEventListener('wheel', wheel, {passive: false}); return () => area.removeEventListener('wheel', wheel);
   }, [canvasWidth]);
 
-  // Save the whole project (structure + embedded audio) to a .json file.
+  // Browser-selected long recordings remain content-verified links on every platform.
   const handleSaveProject = useCallback(async () => {
     setProjectError('');
     try {
       // Retain alternate takes and original retiming sources, including inactive media.
       const retained = projectSourceIds(store.project);
       const sources = new Map([...store.sources].filter(([id]) => retained.has(id)));
-      const json = serializeProject(store.project, sources, '__TAURI_INTERNALS__' in window && !isIOSApp() ? 'linked' : 'portable');
+      const mode = '__TAURI_INTERNALS__' in window && !isIOSApp() ? 'linked'
+        : [...sources.values()].some(s => s.regions) ? 'hybrid' : 'portable';
+      const json = serializeProject(store.project, sources, mode);
       await saveProjectFile(json, store.project.name || 'project');
     } catch (err) {
       console.error('Save project failed:', err);
@@ -542,13 +550,16 @@ export const TimelinePanel: React.FC = () => {
   const handleOpenProject = useCallback(async () => {
     setProjectError('');
     try {
+      const before = useProjectStore.getState();
       const json = await openProjectFile();
       if (!json) return;
       const ctx = audioEngine.getContext();
       const { project, sources } = await deserializeProject(json, ctx,async path=>{
         const {open}=await import('../../lib/nativeDialog');const replacement=await open({title:`${t('workspace.relink')}: ${path}`,multiple:false});return typeof replacement==='string'?replacement:null;
       });
-      store.loadProjectState(project, new Map([...useProjectStore.getState().sources,...sources]));
+      const current = useProjectStore.getState();
+      if (current.project !== before.project || current.sources !== before.sources) throw new Error(t('usability.importProjectChanged'));
+      store.loadProjectState(project, new Map([...current.sources,...sources]));
     } catch (err) {
       console.error('Open project failed:', err);
       setProjectError(String(err));
@@ -562,6 +573,7 @@ export const TimelinePanel: React.FC = () => {
     const { defaultExportFormat: fmt, defaultBitrateKbps: kbps, ditherExports: dither } = useSettingsStore.getState();
     const range=selectedRange?store.project.editRange:undefined;
     if(selectedRange&&!range)return;
+    if(openStreamingMixdown(store.project,store.sources,range))return;
     const name = (store.project.name || 'crispaudio_mix')+(range?`_${range.start.toFixed(3)}-${range.end.toFixed(3)}`:'');
     const nativeFormat = fmt === 'wav' || fmt === 'flac' || fmt === 'aac' ? fmt : null;
     const document = nativeFormat && '__TAURI_INTERNALS__' in window && !isIOSApp()
@@ -667,6 +679,7 @@ export const TimelinePanel: React.FC = () => {
         <TrackTemplates/><SampleWalkthroughs/><ExportReview/><MixReview/><ClipPlacement/><TrackFolders/><SampleSessions/><MusicalControls launcher={false}/>
         <MidiControls audio={audioEngine} launcher={false}/>
         <DeliveryControls launcher={false}/>
+        <StreamingMixdown/>
         <TrackFiles context={() => audioEngine.getContext()} onError={setProjectError} launcher={false}/>
         <AutoSyncTracks onError={setProjectError} launcher={false}/>
         <SourceEditor/><TrackFreezeControls/>

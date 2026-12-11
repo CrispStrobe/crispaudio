@@ -167,10 +167,9 @@ export type EffectType =
   | 'highshelf'
   | 'compressor';
 
-export interface AudioSource {
+interface AudioSourceMetadata {
   id: string;
   name: string;
-  buffer: AudioBuffer;
   peaks: { min: Float32Array; max: Float32Array };
   duration: number;
   sampleRate: number;
@@ -178,6 +177,13 @@ export interface AudioSource {
   provenance?: { path: string; offset: number; rate: number };
   filePath?: string;
 }
+
+// Each source has exactly one PCM owner. Never use a tiny placeholder
+// AudioBuffer for a long recording. Its duration would lie to every consumer.
+export type AudioSource = AudioSourceMetadata & (
+  | {buffer: AudioBuffer; regions?: never}
+  | {regions: import('../lib/pcmRegions').PcmRegions; buffer?: never}
+);
 
 export interface TimelineSelection {
   /** Explicit header selection also represents empty tracks. */

@@ -1,3 +1,4 @@
+import {usesFileAudio} from '../../lib/timelineSource';
 import {AUDITION_START,requestAudition,type AuditionRequest} from '../../lib/auditionEvent';
 import {nativeSourceOwner} from '../../audio/engine/NativeSourceOwner';
 import {authorizeNativeRecording} from '../../audio/plugins/NativeRecordingPermission';
@@ -120,6 +121,9 @@ export function TimelineRecording({engine,audio}:{engine:RefObject<TimelineEngin
  };
  const record=async()=>{
   if(session.current||nativeSession.current||recording){await finish.current();return;}if(busy||recovering||!engine.current)return;
+  if (usesFileAudio(useProjectStore.getState().project, useProjectStore.getState().sources)) {
+   setError(t('pcmRegion.residentOnly'));setOpen(true);return;
+  }
   if(hasNativeEffects(useProjectStore.getState().project)&&!isNativeMac()){setError(t('nativePreview.macOnly'));setOpen(true);return;}
   let snapshot=useProjectStore.getState().project,selectedId:string,targets:ReturnType<typeof recordingTargets>;
   try{const state=useProjectStore.getState();let chosen=quickRecordingTrack(snapshot,preferred.current,selectionTrackIds(snapshot,state.selection).find(id=>snapshot.tracks.some(t=>t.id===id&&t.kind!=='bus')));if(!chosen){state.addTrack(t('recording.newTrack'));chosen=useProjectStore.getState().project.tracks.at(-1)!;}selectedId=chosen.id;if(!chosen.recordArmed)useProjectStore.getState().updateTrack(selectedId,{recordArmed:true});snapshot=useProjectStore.getState().project;preferred.current=selectedId;setTrackId(selectedId);targets=recordingTargets(snapshot,selectedId,allArmed);}catch(e){setError(t(e instanceof Error?e.message:String(e)));return;}
