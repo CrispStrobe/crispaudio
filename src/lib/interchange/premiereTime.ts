@@ -2,12 +2,16 @@ import {xmemlRate} from './xmemlTime';
 
 // https://ppro-scripting.docsforadobe.dev/other/time/
 // A tick position exceeds Number.MAX_SAFE_INTEGER in less than ten hours.
-const perSecond = 254016000000n;
+export const premiereTicksPerSecond = 254016000000n;
+
+export function premiereSeconds(ticks: bigint) {
+  return Number(ticks / premiereTicksPerSecond) + Number(ticks % premiereTicksPerSecond) / Number(premiereTicksPerSecond);
+}
 
 /** Only report an exact integral tick count, including at 1000/1001 rates. */
 export function ticksForFrames(frames: number, fps: number): bigint | undefined {
   const {timebase, ntsc} = xmemlRate(fps);
-  const scaled = BigInt(frames) * perSecond * (ntsc ? 1001n : 1n);
+  const scaled = BigInt(frames) * premiereTicksPerSecond * (ntsc ? 1001n : 1n);
   const divisor = BigInt(timebase) * (ntsc ? 1000n : 1n);
   if (scaled % divisor === 0n) return scaled / divisor;
 }
@@ -31,7 +35,7 @@ export function premiereSourceOffset(
   if (!audio || !frame || slip * 2n < -frame || slip * 2n > frame) return;
   // No conversion of the absolute tick position to a floating-point integer.
   const time = start + slip;
-  return Number(time / perSecond) + Number(time % perSecond) / Number(perSecond);
+  return premiereSeconds(time);
 }
 
 /** Emit a source slip only when the PCM sample or sample displacement is
@@ -39,8 +43,8 @@ export function premiereSourceOffset(
 export function premiereAudioTicks(
   offset: number, hz: number, from: number, to: number, fps: number,
 ): string | undefined {
-  if (!Number.isSafeInteger(hz) || hz <= 0 || perSecond % BigInt(hz)) return;
-  const sampleTicks = perSecond / BigInt(hz);
+  if (!Number.isSafeInteger(hz) || hz <= 0 || premiereTicksPerSecond % BigInt(hz)) return;
+  const sampleTicks = premiereTicksPerSecond / BigInt(hz);
   const frame = ticksForFrames(1, fps);
   if (!frame) return;
   const nominal = BigInt(from) * frame;

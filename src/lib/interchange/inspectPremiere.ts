@@ -95,7 +95,7 @@ function objectKey(node: Element, ref = false) {
   if (uid || id) return (uid ? 'uid:' : 'id:') + bounded(uid || id!, 128);
 }
 
-function inspect(xml: string, compressed: boolean): PremiereReport {
+function inspect(xml: string, compressed: boolean) {
   preflight(xml, 'PremiereData', invalid, limit);
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const root = doc.documentElement;
@@ -123,7 +123,7 @@ function inspect(xml: string, compressed: boolean): PremiereReport {
 
   // Budget repeated walks too, e.g. many sequences all pointing at one group.
   let visits = 2_000_000, tracks = 0, items = 0;
-  function many(node: Element | undefined, tag: string) {
+  function many(node: Element | undefined, tag?: string) {
     if (!node) return [];
     visits -= 1 + node.childElementCount;
     if (visits < 0) limit();
@@ -237,15 +237,16 @@ function inspect(xml: string, compressed: boolean): PremiereReport {
     sequences.push(sequence);
   }
   if (!project && !sequences.length && !media.length) invalid();
-  return {
+  const report: PremiereReport = {
     format: 'PremiereData', compressed, version: bounded(root.getAttribute('Version') ?? '', 64),
     projectVersion: bounded(project?.getAttribute('Version') ?? '', 64),
     sequences, media, filters: [...filters], warnings: [...warnings],
   };
+  return {report, objects, many, one, read, resolve, objectKey, limit};
 }
 
-/** Local inspection only. Media paths and effect names remain inert labels. */
-export async function inspectPremiere(file: Blob): Promise<PremiereReport> {
+/** The cut reader shares the same preflight, reference index and traversal budget. */
+export async function openPremiereGraph(file: Blob) {
   try {
     const {xml, compressed} = await decode(file);
     return inspect(xml, compressed);
@@ -253,4 +254,9 @@ export async function inspectPremiere(file: Blob): Promise<PremiereReport> {
     if (error instanceof Error && error.message.startsWith('premiereInspector.')) throw error;
     return invalid();
   }
+}
+
+/** Only the report is serialized. It contains neither live DOM objects nor callbacks. */
+export async function inspectPremiere(file: Blob): Promise<PremiereReport> {
+  return (await openPremiereGraph(file)).report;
 }
