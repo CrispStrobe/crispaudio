@@ -301,12 +301,95 @@ discards comments. Check the source clocks and path assignments on return.
 - Limits include 8 MiB, 999 events including black, 512 references and
   24-hour addresses. Hidden layers become visible if exported.
 
+## Avid ALE media logs
+
+Open **File → Delivery → Avid ALE media log**. Start a new log at the
+recording rate or open an existing UTF-8, tab-delimited `.ale`. The log
+is a temporary workspace. **Save ALE** before closing Delivery. Logging
+does not open media, create clips or change the project's Undo history.
+
+- **Map or add columns** renames a column across all entries. For example,
+  map `Roll` to `Tape` and `Out` to `End`. Use distinct names. Keep
+  additional fields such as microphone or camera notes under their own names.
+  Repeated tapes and source filenames stay on separate rows.
+- Review **Scene**, **Take**, **Source File** and any source timecodes.
+  Leave times blank for metadata-only entries. Otherwise enter **Start**
+  and either **End** or **Duration**. End is exclusive. If both are present,
+  they must agree. Midnight wrap is unsupported. At 29.97 DF,
+  `00:00:59;29` to `00:01:00;02` is one frame.
+- The heading supplies FPS. Supported labels are 23.976, 24, 25, 29.97,
+  30, 50, 59.94 and 60. Semicolons indicate drop-frame at 29.97 or 59.94.
+  The limits are 8 MiB, 10,000 entries, 64 columns and 4,096 characters
+  per field. A failed save points to the entry that needs correction.
+
+## Inspect a Premiere project
+
+Open **File → Delivery → Inspect a Premiere project (.prproj)** and
+choose a plain or gzip-compressed Premiere XML project. Select a sequence
+to see its audio and video track counts, clip count, ticks per frame,
+direct dependencies, nested sequence names and unresolved references.
+Filter the list to files referenced directly by the selected sequence.
+Nested sequences are listed separately. Their media are not recursively
+included in this filter.
+
+**Save Premiere report** includes all sequences, the complete inventory
+and compatibility warnings, even if the view is filtered. Check paths
+before sharing. Proxy flags, offline reasons and conflicting paths come
+from project metadata. The inspector never tries to open those paths.
+It flags recognized effects, captions, graphics, Lumetri and Dynamic Link.
+It does not apply edits or change the Premiere file. To exchange cuts,
+use [FCP 7 XML](#final-cut-pro-7-xml) or [OTIO](#otio-cut-exchange).
+
+Both the input and expanded UTF-8 XML are capped at 8 MiB. The inspector
+allows up to 512 sequences, 10,000 media records, 4,096 track visits and
+50,000 clip items. Encrypted or unrelated project formats cannot be read.
+
 ## Linked PCM AAF
 
-This experimental route uses a separate local Python utility. The app
-opens and saves OTIO. It never starts the converter. Use a Python 3.12
-virtual environment in the checkout and install `pyaaf2==1.7.1`.
-Use trusted exchange files. The compound-file parser runs in that process.
+### Desktop import and export
+
+The desktop **Timeline exchange** panel reads and writes a limited linked
+PCM profile in Rust. It needs no Python installation. Use trusted AAFs.
+The web and mobile apps retain OTIO exchange.
+
+1. Choose **Import linked AAF**. Review the sequence clock, tracks, source
+   paths and channels. Incoming paths are labels. Only unambiguous matches
+   to loaded local sources are preselected. Choose any remaining recordings
+   yourself. **Add as new tracks** applies the reviewed edit in one Undo step.
+2. To export, choose **Review cut exchange → Linked AAF audio · PCM**.
+   Review omitted processing and the complete recording paths. Use
+   **Select original recordings** to authorize the listed WAV or AIFF files.
+   Repeat for additional directories. Changing the project invalidates review.
+3. Choose **Save linked AAF** and a new `.aaf` name. The writer checks the
+   selected PCM headers against the edit and reopens the generated AAF before
+   publishing without replacement. A resampled or trimmed substitute with a
+   different sample rate or frame count fails the check. Use the matching
+   original and sample grid. Line up the sequence origin with a picture frame.
+4. **Save review report** includes exact sample positions, offsets, source
+   extents, timecodes, channels and paths. A source's available head is
+   `offset` samples and its tail is `frames − offset − length`.
+
+**Privacy.** The desktop AAF references whole files, including unused
+passages, via absolute local paths. It contains no audio. Deliver the
+recordings separately or use the optional converter below to limit handles.
+A moved collection may need relinking. Confirm both channels and slip an
+edit by one sample in the receiving application before relying on it.
+
+The native reader accepts a single flat audio composition with sample-based
+sound slots, filler and simple master-to-file links. It reads compact WAVE,
+AIFF and PCM descriptors. The writer emits WAVE or AIFF descriptors.
+Use mono or interleaved stereo integer PCM at 16, 24 or 32 bits and
+8–384 kHz. Each track has one sample rate. The reader limits AAF size
+to 64 MiB, the edit model to 8 MiB, and the project to 128 tracks, 512
+linked sources, 10,000 clips and gaps, and seven days. Subframe source
+timecode uses a whole frame plus a CrispAudio tag. Other editors may
+discard the remainder. See [independent checks](AAF_LIBRARY_EVALUATION.md).
+
+### Optional OTIO converter and handles
+
+The separate Python utility can consolidate files with handles. The app
+never starts it. Use a Python 3.12 virtual environment in the checkout
+and install `pyaaf2==1.7.1`. Use trusted exchange files.
 
 1. Link the original PCM WAV or AIFF files in the desktop project. Choose
    **Review cut exchange → OTIO · Clip.2** and save the cut list. A web

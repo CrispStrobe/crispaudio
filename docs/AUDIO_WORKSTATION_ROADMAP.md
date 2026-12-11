@@ -140,9 +140,13 @@ slate and stereo reference.
 [CMX 3600](DELIVERY.md#cmx-3600-picture-edls) adds explicit EDL frame
 rates, reel mapping and a single picture lane. Selected nested FCPXML
 containers flatten to cuts. [Linked PCM AAF](DELIVERY.md#linked-pcm-aaf)
-uses an optional offline converter through OTIO, including a separate
-consolidated WAV per edit on request. Keep DAW returns, ALE logging,
-embedded AAF, OMF 2 and selective rendering open.
+now has a desktop Rust path for review, relinking, Apply and whole-file
+export. The optional converter still provides trimmed WAV copies.
+[Independent AAF checks](AAF_LIBRARY_EVALUATION.md) cover three binary
+implementations. Delivery also includes [ALE logging](DELIVERY.md#avid-ale-media-logs)
+and [Premiere inspection](DELIVERY.md#inspect-a-premiere-project).
+Keep real DAW returns, desktop consolidation, embedded AAF, OMF 2, native
+Premiere cut import and selective rendering open.
 
 - Searchable local file/region browser with cancellable audition; portable session
   templates; project snapshots/version comparison and useful navigation.

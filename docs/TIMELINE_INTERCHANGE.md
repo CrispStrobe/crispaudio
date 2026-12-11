@@ -96,6 +96,13 @@ user-invoked tools. Neither adds a Python runtime to the PWA or desktop app.
 Their [checks](#edl-aaf-and-container-checks) are distinct from commercial
 application acceptance.
 
+**IX-05b, IX-06b and IX-07a** — Desktop Delivery now imports and exports
+[linked PCM AAF](DELIVERY.md#desktop-import-and-export) directly. The
+[optional converter](DELIVERY.md#optional-otio-converter-and-handles)
+still handles consolidation. [ALE](DELIVERY.md#avid-ale-media-logs) and
+[Premiere inspection](DELIVERY.md#inspect-a-premiere-project) are separate
+views. Neither creates timeline clips.
+
 ## Verification matrix
 
 Local Linux checks on 11 December 2026. Each row covers only the stated path.
@@ -179,8 +186,46 @@ python3 scripts/verify-fcpxml.py ModernXml.test_compound_trims ModernXml.test_bu
 | CMX 3600 ↔ Delivery | [EDL tests](../tests/unit/lib/edl.test.ts) cover minute, tenth-minute and hour crossings, collisions, gaps, aliases, file clocks, invalid pairs and frame loss. [OTIO adapter comparison](../scripts/verify-edl-aaf.py) exercises separate writing, a 25 fps dissolve and independently formatted DF addresses. | Reopen in Premiere and Resolve. Check reel relinking, DF mode, first and last black, and the outgoing handle. |
 | FCPXML containers | [Container tests](../tests/unit/lib/fcpxmlContainers.test.ts) and Python fraction checks cover primary wrappers, secondary spines, outer trims, repeated references, channel selection and rejection of cycles. [Bundle tests](../scripts/test-fcpxml-bundle.py) cover references, explicit copies, refusals and cleanup. | Compare against actual Final Cut and Resolve imports, including moved packages. DTD tests need the local files described above. |
 | PCM and consolidation | [PCM checks](../scripts/test-aaf-pcm.py) inspect integer width, byte order, stereo interleaving, padding, clamped trims, changed sources and overwrite refusal. | Measure storage and cancellation with long originals on each filesystem. |
-| Linked AAF ↔ OTIO | [Converter tests](../scripts/test-aaf-exchange.py) include DF and source clocks, one-sample edits, silence, clamped handles, dry runs and a separately constructed PCM descriptor. [Cross-reader checks](../scripts/verify-edl-aaf.py) compare the OTIO AAF translation and reopen returned OTIO in the TypeScript reader. Both AAF translations use pyaaf2 underneath. | Qualify a second binary reader and actual editable slots in Pro Tools or Media Composer. No Edit Protocol conformance or DAW playback claim. |
+| Linked AAF ↔ OTIO | [Converter tests](../scripts/test-aaf-exchange.py) include DF and source clocks, one-sample edits, silence, clamped handles, dry runs and a separately constructed PCM descriptor. [Cross-reader checks](../scripts/verify-edl-aaf.py) compare the OTIO AAF translation and reopen returned OTIO in the TypeScript reader. Both AAF translations use pyaaf2 underneath. | See the independent binary comparison below. Verify editable slots in Pro Tools or Media Composer. No Edit Protocol conformance or DAW playback claim. |
 | English and German review | [Component tests](../tests/unit/components/CutExchangeControls.test.tsx) use mocked desktop video selection. [Browser checks](../scripts/verify-exchange-browser.py) choose a DF rate, correct source timecode and inspect the report without opening a camera file. | Physical desktop relinking and accessibility review. |
+
+### Desktop AAF, ALE and Premiere inspection
+
+All six [CI jobs on the parent revision](https://github.com/CrispStrobe/crispaudio/actions/runs/48759274232)
+passed on `c3feafc`. The following evidence is from local Linux checks
+on the subsequent implementation on 11 December 2026. Frontend lint,
+TypeScript build mode, 2,583 tests across 268 files and the Vite build
+passed. The [workflow](../.github/workflows/ci.yml) now adds ALE and
+browser checks plus a separate linked AAF comparison job.
+
+| Path | Verified | Remaining |
+| --- | --- | --- |
+| Desktop AAF | [Rust](../aaf/src/lib.rs) and the [Python tests](../scripts/test-native-aaf.py) read each other's mono WAV and stereo AIFF, including mixed track rates, file clocks, reels and one-sample gaps. Missing media, mismatched lengths, broken chains, fades and overwrites fail. [Independent evidence](AAF_LIBRARY_EVALUATION.md) covers 12 Python and 12 Rust exports, four Craft-authored AAFs and one deliberately shifted edit. | Open linked AAFs on each desktop OS, test real picker permissions, then check audible output, channel order and slip limits in a DAW. |
+| Delivery interaction | [Chromium 149](../scripts/browser_aaf.py) drove the built English and German UI with simulated Tauri dialogs and IPC. It relinked a moved 48 kHz recording, applied cuts, selected the original and wrote via the real Rust example. pyaaf2 reopened the result after removal of the WAV. [Component tests](../tests/unit/components/CutExchangeControls.test.tsx) also exercise Undo and stale reads. | Webview, Tauri command dispatch and physical file grants need separate checks. |
+| ALE | [OTIO ALE 1.1.0](../scripts/verify-ale.py) read Delivery output and supplied the reverse case. [Browser tests](../scripts/browser_ale.py) at 375 px remapped three columns, changed a take and verified Unicode, duplicate reel labels and 29.97 DF intervals in both languages. | Actual bin import and export in Media Composer. |
+| Premiere | [Inspector](../src/lib/interchange/inspectPremiere.ts) read 80 public projects with 201 media records. For 66 paired ExtendScript dumps, [external comparisons](../scripts/verify-premiere.mjs) matched 117 sequences and 143 path labels. [Browser checks](../scripts/browser_premiere.py) exercised direct-media filtering, malformed replacement and complete JSON reports in both languages at 375 px. | Native cut reconstruction, playback and current Premiere versions. Stored paths do not establish file availability. |
+
+Reproduce after the packages above and `npm ci`. Use Rust stable. The
+standalone AAF crate declares 1.88, consistent with the locked time crate.
+The optional Craft comparison needs Rust 1.95 or later.
+
+```sh
+python3 -m pip install otio-ale-adapter==1.1.0 playwright==1.62.0
+python3 scripts/verify-ale.py
+cargo test --locked --manifest-path aaf/Cargo.toml
+cargo build --locked --manifest-path aaf/Cargo.toml --example exchange
+python3 scripts/test-native-aaf.py aaf/target/debug/examples/exchange
+python3 scripts/verify-craft-aaf.py --native aaf/target/debug/examples/exchange
+npx vite build
+python3 -m playwright install chromium --only-shell
+AAF_EXCHANGE_NATIVE=aaf/target/debug/examples/exchange python3 scripts/verify-exchange-browser.py
+```
+
+For the optional Premiere corpus, use the [pinned public sample directory](https://github.com/Pouf/py-premiere/tree/1f8929e5319f987aec9f5fa9600a7f0604408c32/samples/models/minimal)
+with `node scripts/verify-premiere.mjs /path/to/minimal`. The projects and
+dumps stay outside the repository. The comparison checks sequence IDs,
+names, track and clip counts, tick timebases, string zero points and stored
+media or proxy paths. It never follows these paths.
 
 ### Editor return exercise
 
@@ -334,10 +379,10 @@ stable. Run IX-12 for each format as it becomes available.
   addresses, source clock correction and collision-safe eight-character IDs.
   A standard D event begins at the start of the overlap. The alignment hint
   is a CrispAudio comment. Validate other editors' interpretation separately.
-- **IX-05b · ALE** remains open. Round-trip scene, take, tape, filename,
-  source in/out, frame rate and explicitly mapped custom columns in a
-  separate logging view. Validate with an independent ALE reader, Unicode
-  filenames and duplicate reel labels. Import must create no timeline clips.
+- **IX-05b · ALE** — [Media logs](DELIVERY.md#avid-ale-media-logs) support
+  scene, take, tape, filename, optional source ranges, rate and custom
+  columns. The separate editor preserves repeated rows and validates
+  mapped fields on save. Drafts last until Delivery closes.
 
 ### IX-06 — AAF and OMF sound exchange
 
@@ -355,8 +400,10 @@ stable. Run IX-12 for each format as it becomes available.
   whole recordings or trimmed WAVs with clamped handles. Read back the
   generated composition before publication. Require an explicit media
   selection for writing. Treat incoming locators as data only.
-- **IX-06b · DAW return** remains open. Compare a second binary implementation
-  and record editor version, file placement, actual left/right samples,
+- **IX-06b · Independent validation and DAW return** — [Rust import and export](../aaf/src/lib.rs)
+  use cfb with [sample-based Delivery mapping](../src/lib/interchange/aaf.ts).
+  [Three implementations](AAF_LIBRARY_EVALUATION.md) now exchange files.
+  Commercial DAW returns remain open. Record version, file placement, actual left/right samples,
   clock, track order, editability and handle limits for both delivery modes.
   Include 44.1 and 48 kHz, a one-sample slip and a moved package. Test
   embedded essence, split channels, processing, OMF and Edit Protocol
@@ -364,8 +411,11 @@ stable. Run IX-12 for each format as it becomes available.
 
 ### IX-07 — Premiere project import
 
-- Evaluate craft-prproj for plain or compressed `.prproj`. Select a sequence,
-  resolve bins, media, nested dependencies, exact ticks, linked items, markers,
+- **IX-07a · Inspection** — [Read-only inspection](DELIVERY.md#inspect-a-premiere-project)
+  covers plain and gzip XML, sequence discovery, stored ticks, direct media
+  and nested references, project-wide paths and selected compatibility flags.
+- **IX-07b · Cut reconstruction** — Resolve bins, media, nested dependencies,
+  exact ticks, linked items, markers,
   supported motion and audio controls. Report missing graphics, Lumetri, third-party
   FX and Dynamic Link explicitly. Leave the native project untouched.
 - **Done when** a versioned set of own projects matches their reviewed OTIO/XML

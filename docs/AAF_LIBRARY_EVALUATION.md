@@ -51,6 +51,8 @@ path accordingly. No DAW, user project or original media is needed.
   CrispAudio's desktop manifest currently declares 1.77.2.
 - **[cfb 0.14.0](https://docs.rs/crate/cfb/0.14.0)**, MIT, already appears in
   the desktop lockfile and declares Rust 1.74. It handles compound storage.
+  The standalone Rust crate targets 1.88, the minimum declared by the
+  already locked time 0.3.47 dependency. Test with stable Rust.
   CrispAudio supplies the AAF graph, source-clock policy and PCM validation.
   The separate Craft program exercises a different compound-file implementation.
 
@@ -58,3 +60,16 @@ These checks cover binary structure and timeline values. Listening, DAW track
 editability, moved-package relinking, vendor timecode interpretation and AAF
 Edit Protocol acceptance still need real application sessions. The strict
 Craft turnover check does not cover AIFF, embedded media or OMF.
+
+
+## Dictionary and provenance
+
+The [dictionary](../aaf/dictionary.aaf) is empty structured storage generated
+by [a maintainer script](../scripts/aaf-dictionary.py) using pyaaf2 1.7.1
+with extensions disabled. It contains standard definitions and identification
+metadata, no compositions or essence. CI regenerates it and compares its
+bytes with the committed file. The native writer creates the composition,
+masters, sources, descriptors, locators, slots, edit items and generation
+identifiers at export time. It uses no Python at runtime. The checkout includes
+the [pyaaf2 notice](../aaf/LICENSE-pyaaf2) and [cfb notice](../aaf/LICENSE-cfb)
+under `aaf/`. Craft stays in the separate test program.

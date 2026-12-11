@@ -35,8 +35,13 @@ linear sound crossfades and qualified Premiere source ticks. IX-04a reads
 connected lanes. IX-04b flattens selected containers on import.
 [IX-05a](docs/DELIVERY.md#cmx-3600-picture-edls) adds picture EDL
 review, reel and file clock correction, a lane selector and CMX export.
-[IX-06a](docs/DELIVERY.md#linked-pcm-aaf) uses Delivery OTIO and a separate
-offline converter for linked PCM AAF and optional consolidated handles.
+[IX-05b](docs/DELIVERY.md#avid-ale-media-logs) reads and writes separate
+media logs with editable mappings. [IX-06](docs/DELIVERY.md#linked-pcm-aaf)
+now reads and writes linked PCM AAF directly on desktop. The optional
+converter still prepares consolidated handles. The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md)
+covers three binary implementations and a deliberate one-sample mismatch.
+[IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain and
+compressed .prproj files and reports direct sequence dependencies.
 See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 for exact coverage and omissions.
 
@@ -44,8 +49,10 @@ for exact coverage and omissions.
 in Premiere, Resolve and Final Cut. Check real dissolves and ticks independently.
 Open the linked and consolidated AAF fixtures in actual DAWs. Check both
 channels, slip by one sample and measure the available handles. Follow with
-ALE media logs, independent AAF binary validation and OMF 2. Rust evaluation,
-native Premiere projects and full rendered sync qualification remain open.
+native handle consolidation, split channels, embedded AAF and OMF 2.
+For IX-07b compare native Premiere track intervals against reviewed XML
+and OTIO before applying cuts. Verify ALE in Media Composer. Desktop
+picker tests on each OS and full rendered sync qualification remain open.
 
 MPL-2.0 dependencies are accepted alongside MIT, BSD and Apache-2.0. Keep
 CrispAudio MIT and fulfil MPL obligations for covered files. The

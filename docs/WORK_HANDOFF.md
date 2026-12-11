@@ -1,6 +1,21 @@
 # Engineering checkpoint and remaining work
 
-Timeline exchange checkpoint, 11 December 2026. IX-05a adds
+Delivery checkpoint, 11 December 2026. Start with the [desktop AAF workflow](DELIVERY.md#linked-pcm-aaf)
+and [independent checks](AAF_LIBRARY_EVALUATION.md). The new Rust crate
+owns sample counts, PCM inspection and AAF storage. The desktop commands
+run off the UI thread. An empty dictionary generated with pyaaf2 is
+embedded as data. No Python runs inside the app. Keep the separate
+converter as the source of trimmed WAVs until native consolidation passes
+the same byte and handle checks. Verify actual file dialogs and relocated
+media on each desktop OS and reopen both delivery modes in a DAW.
+
+[IX-05b](DELIVERY.md#avid-ale-media-logs) and [IX-07a](DELIVERY.md#inspect-a-premiere-project)
+are separate Delivery sections. Opening a log or inspecting a Premiere
+sequence must never mutate the timeline. Keep the optional Premiere
+corpus outside the repository. Next compare native A/V track intervals to
+known XML or OTIO cuts. See the [verification matrix](TIMELINE_INTERCHANGE.md#verification-matrix).
+
+Earlier timeline exchange checkpoint, 11 December 2026. IX-05a adds
 [CMX picture EDL review](DELIVERY.md#cmx-3600-picture-edls). IX-06a is a
 [separate linked AAF tool](DELIVERY.md#linked-pcm-aaf) through OTIO.
 IX-04b flattens a bounded subset of same-rate containers. Use the
