@@ -2,6 +2,8 @@
 import gzip
 import json
 
+import opentimelineio as otio
+
 
 def verify_premiere(page, folder, lang):
     de = lang == 'de'
@@ -16,13 +18,16 @@ def verify_premiere(page, folder, lang):
   <Sequence ObjectUID="b"><Name>Scène B</Name>
     <TrackGroups><TrackGroup><Second ObjectRef="2"/></TrackGroup></TrackGroups>
   </Sequence>
-  <AudioTrackGroup ObjectID="2"><TrackGroup><Tracks><Track ObjectURef="t"/></Tracks></TrackGroup></AudioTrackGroup>
+  <AudioTrackGroup ObjectID="2"><TrackGroup><FrameRate>5292000</FrameRate><Tracks><Track ObjectURef="t"/></Tracks></TrackGroup></AudioTrackGroup>
   <AudioClipTrack ObjectUID="t"><ClipTrack><ClipItems><TrackItems>
     <TrackItem ObjectRef="3"/>
   </TrackItems></ClipItems></ClipTrack></AudioClipTrack>
-  <AudioClipTrackItem ObjectID="3"><ClipTrackItem><SubClip ObjectRef="4"/></ClipTrackItem></AudioClipTrackItem>
-  <SubClip ObjectID="4"><Clip ObjectRef="5"/></SubClip>
-  <AudioClip ObjectID="5"><Clip><Source ObjectRef="6"/></Clip></AudioClip>
+  <AudioClipTrackItem ObjectID="3"><ClipTrackItem>
+    <TrackItem><Start>254016000000</Start><End>508032000000</End></TrackItem>
+    <SubClip ObjectRef="4"/></ClipTrackItem></AudioClipTrackItem>
+  <SubClip ObjectID="4"><Name>Native dub</Name><Clip ObjectRef="5"/></SubClip>
+  <AudioClip ObjectID="5"><Clip><Source ObjectRef="6"/>
+    <InPoint>5292000</InPoint><OutPoint>254021292000</OutPoint></Clip></AudioClip>
   <AudioMediaSource ObjectID="6"><MediaSource><Media ObjectURef="m"/></MediaSource></AudioMediaSource>
   <Media ObjectUID="m"><Title>Dub</Title><FilePath>../Ton/Öl.wav</FilePath><OfflineReason>5</OfflineReason></Media>
   <Media ObjectUID="n"><FilePath>https://example.invalid/Unused.aep</FilePath></Media>
@@ -49,6 +54,38 @@ def verify_premiere(page, folder, lang):
     assert report['projectVersion'] == '45' and len(report['media']) == 2
     assert report['sequences'][1]['mediaKeys'] == ['uid:m']
     assert sorted(report['warnings']) == ['dynamicLink', 'offline']
+    exchange = page.get_by_role('region', name='Schnittaustausch' if de else 'Timeline exchange', exact=True)
+    panel.get_by_role('button', name='Premiere-Schnitte prüfen' if de else 'Review Premiere cuts').click()
+    exchange.locator('strong').filter(has_text='Scène B').wait_for()
+    apply = exchange.get_by_role('button', name='Als neue Spuren hinzufügen' if de else 'Add as new tracks')
+    assert apply.is_disabled()  # The offline path must not cause an automatic binding.
+    assert exchange.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    with page.expect_file_chooser() as picker:
+        exchange.get_by_role('button', name='Datei wählen · Audio' if de else 'Choose file · Audio').click()
+    picker.value.set_files(folder / 'Sound.wav')
+    with page.expect_download() as download:
+        exchange.get_by_role('button', name='Prüfbericht speichern' if de else 'Save review report').click()
+    review_path = folder / f'{lang}.prproj-review.json'
+    download.value.save_as(review_path)
+    details = json.loads(review_path.read_text(encoding='utf-8'))
+    assert details['format'] == 'PremiereData' and details['missing'] == 0
+    assert details['premiere']['key'] == 'uid:b'
+    assert details['premiere']['tracks'][0]['clips'][0]['sourceOffset'] == 1 / 48000
+    apply.click()
+    exchange.get_by_text('Spuren hinzugefügt.' if de else 'Tracks added.').wait_for()
+    exchange.get_by_role('button', name='Schnittaustausch prüfen' if de else 'Review cut exchange').click()
+    exchange.get_by_role('combobox').select_option('Clip.2')
+    with page.expect_download() as download:
+        exchange.get_by_role('button', name='OTIO-Schnitte speichern' if de else 'Save OTIO cuts').click()
+    exported = folder / f'{lang}.prproj.otio'
+    download.value.save_as(exported)
+    timeline = otio.adapters.read_from_file(str(exported))
+    cut, = (clip for clip in timeline.find_clips() if clip.name == 'Native dub')
+    assert cut.range_in_parent().start_time.to_seconds() == 1
+    assert cut.source_range.start_time.to_seconds() == 1 / 48000
+    assert cut.source_range.duration.to_seconds() == 1
+    assert not page.evaluate("performance.getEntriesByType('resource').some(e => e.name.includes('example.invalid'))")
+    panel.locator('summary').first.click()
     source.write_bytes(b'\x1f\x8btruncated')
     panel.locator('input[accept=".prproj"]').set_input_files(source)
     panel.get_by_role('alert').wait_for()

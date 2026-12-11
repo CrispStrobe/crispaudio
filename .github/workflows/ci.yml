@@ -37,6 +37,7 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node scripts/verify-edl-day.mjs
       - run: python3 scripts/verify-otio.py
+      - run: python3 scripts/verify-premiere-cuts.py
       - run: python3 scripts/verify-ale.py
       - run: python3 scripts/verify-fcpxml.py ModernXml.test_compound_trims ModernXml.test_bundle_reopen
         if: ${{ !cancelled() }}
@@ -147,6 +148,9 @@ jobs:
       - name: Mac signature regression checks
         if: runner.os == 'macOS'
         run: python3 tests/release/test_macos_signing_actual.py
+
+      - name: AAF package and filesystem tests
+        run: cargo test --manifest-path aaf/Cargo.toml --target-dir src-tauri/target --locked
 
       - name: Native helper cache regression tests
         run: cargo test --manifest-path scripts/native-helper-build/Cargo.toml --target-dir src-tauri/target --locked

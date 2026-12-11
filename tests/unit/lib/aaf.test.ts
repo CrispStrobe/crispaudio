@@ -49,3 +49,22 @@ it('refuses to snap fractional trims, mixed-rate lanes or invalid sequence clock
   cuts.media[1].url = 'file://server/share.wav';
   expect(() => toAaf(cuts)).toThrow('otio.aafLinks');
 });
+
+it('reopens a native trim one sample after a 29.97 DF frame off the 44.1 kHz grid', () => {
+  const clock = {...edit.clock!, sub: [100, 147147] as [number, number]};
+  const cuts = fromAaf({...edit, sources: [{...edit.sources[0], clock}]}, '');
+  const start = cuts.media[0].sourceStart!;
+  expect(start).toBeCloseTo(107892 * 1001 / 30000 + 1 / 44100, 10);
+  expect(Math.abs(start * 44100 - Math.round(start * 44100))).toBeGreaterThan(0.2);
+  expect(toAaf(cuts).sources[0].clock).toEqual(clock);
+  // Halfway between valid phases must not round into the nearest one.
+  cuts.media[0].sourceStart = start + 1 / (200 * 44100);
+  expect(() => toAaf(cuts)).toThrow('otio.aafGrid');
+});
+
+it('retains the half-sample phase of odd 24 fps frames at 44.1 kHz', () => {
+  const clock = {frame: 1, num: 24, den: 1, drop: false, sub: [2, 3675] as [number, number]};
+  const cuts = fromAaf({...edit, sources: [{...edit.sources[0], clock}]}, '');
+  expect(cuts.media[0].sourceStart).toBeCloseTo(1/24 + 1/44100, 12);
+  expect(toAaf(cuts).sources[0].clock).toEqual(clock);
+});

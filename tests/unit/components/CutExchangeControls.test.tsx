@@ -1,3 +1,4 @@
+import {Blob as NodeBlob} from 'node:buffer';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {CutExchangeControls} from '../../../src/components/timeline/CutExchangeControls';
@@ -466,4 +467,142 @@ it('does not expose AAF commands in web mode and discards late native reads afte
   expect(screen.getByText('otio.stale')).toBeInTheDocument();
   expect(screen.queryByText('AAF import')).not.toBeInTheDocument();
   act(() => useUIStore.setState({timelineRecording: false}));
+});
+
+const plan = {
+  token: 'private-token', handles: 0, output: '/parent/Session/edit.aaf', copiedWavBytes: 96044,
+  media: [{name: '0001.wav', frames: 48000, head: 0, tail: 0, duration: 48000,
+    bits: 16, channels: 1, sampleRate: 48000}],
+};
+async function preparePackage() {
+  render(<CutExchangeControls desktop/>);
+  await review(dialogue);
+  fireEvent.click(button('otio.apply'));
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: 'aaf'}});
+  fireEvent.click(screen.getByLabelText('otio.aafTrim'));
+  expect(screen.queryByText('otio.saveAaf')).toBeNull();
+  expect(button('otio.aafPreview')).toBeDisabled();
+  open.mockResolvedValueOnce(['/Mic.wav']);
+  fireEvent.click(button('otio.aafPick'));
+  await waitFor(() => expect(button('otio.aafPreview')).toBeEnabled());
+  const name = screen.getByLabelText('otio.aafFolder');
+  fireEvent.change(name, {target: {value: '../parent'}});
+  expect(button('otio.aafPreview')).toBeDisabled();
+  fireEvent.change(name, {target: {value: 'Session'}});
+  open.mockResolvedValueOnce('/parent');
+}
+
+it('previews only authorized files, reports actual handles without the token and publishes only the reviewed package', async () => {
+  await preparePackage();
+  invoke.mockResolvedValueOnce(plan);
+  fireEvent.click(button('otio.aafPreview'));
+  await screen.findByText(plan.output);
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('preview_aaf_package', {
+    edit: expect.any(Object), selected: ['/Mic.wav'], output: '/parent/Session', handles: 0,
+  });
+  fireEvent.click(button('otio.report'));
+  expect(saveText.mock.calls[0][0]).not.toContain('private-token');
+  expect(JSON.parse(saveText.mock.calls[0][0]).aafDelivery).toMatchObject({
+    handles: 0, preview: {copiedWavBytes: 96044, media: plan.media},
+  });
+  invoke.mockResolvedValueOnce(true);
+  fireEvent.change(screen.getByLabelText('otio.aafHandles'), {target: {value: '5'}});
+  expect(invoke).toHaveBeenLastCalledWith('cancel_aaf_package', {token: plan.token});
+  expect(screen.queryByText('otio.aafPublish')).toBeNull();
+  open.mockResolvedValueOnce('/parent');
+  invoke.mockResolvedValueOnce({...plan, handles: 5, token: 'new'});
+  fireEvent.click(button('otio.aafPreview'));
+  await screen.findByText(plan.output);
+  invoke.mockResolvedValueOnce(undefined);
+  fireEvent.click(button('otio.aafPublish'));
+  await screen.findByText('otio.aafSaved');
+  expect(invoke).toHaveBeenLastCalledWith('export_aaf_package', {token: 'new'});
+  expect(screen.queryByText('otio.aafPublish')).toBeNull();
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[1][0]).aafDelivery).toMatchObject({handles: 5, saved: true});
+});
+
+it('cancels an active WAV copy and requires a fresh preview before retrying', async () => {
+  await preparePackage();
+  invoke.mockResolvedValueOnce(plan);
+  fireEvent.click(button('otio.aafPreview'));
+  await screen.findByText(plan.output);
+  let stop!: (why: string) => void;
+  invoke.mockImplementationOnce(() => new Promise((_, reject) => {stop = reject;}));
+  fireEvent.click(button('otio.aafPublish'));
+  expect(button('common.cancel')).toBeDisabled();
+  invoke.mockResolvedValueOnce(true);
+  fireEvent.click(button('otio.aafStop'));
+  expect(invoke).toHaveBeenLastCalledWith('cancel_aaf_package', {token: plan.token});
+  expect(screen.queryByText('otio.aafCancelled')).toBeNull();
+  await act(async () => stop('otio.aafCancelled'));
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.aafCancelled');
+  expect(screen.queryByText('otio.aafPublish')).toBeNull();
+  expect(button('otio.aafPreview')).toBeEnabled();
+});
+
+it.each([true, false])('releases the package token on project invalidation, late response = %s', async late => {
+  await preparePackage();
+  let finish!: (plan: object) => void;
+  invoke.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+  fireEvent.click(button('otio.aafPreview'));
+  await waitFor(() => expect(invoke).toHaveBeenCalledOnce());
+  invoke.mockResolvedValueOnce(true);
+  if (!late) await act(async () => finish(plan));
+  act(() => useProjectStore.setState({sources: new Map()}));
+  if (late) await act(async () => finish(plan));
+  expect(invoke).toHaveBeenLastCalledWith('cancel_aaf_package', {token: plan.token});
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.stale');
+  expect(screen.queryByText('otio.aafPublish')).toBeNull();
+});
+
+it('reviews one native Premiere sequence by identity, clears stale choices and adds editable cuts with one Undo', async () => {
+  const initial = useProjectStore.getState();
+  render(<CutExchangeControls desktop={false}/>);
+  const xml = `<PremiereData><Project ObjectID="1"/>
+    <Sequence ObjectUID="empty"><Name>Cut</Name></Sequence>
+    <Sequence ObjectUID="S"><TrackGroups><TrackGroup><Second ObjectRef="2"/></TrackGroup></TrackGroups><Name>Cut</Name></Sequence>
+    <AudioTrackGroup ObjectID="2"><TrackGroup><FrameRate>5292000</FrameRate><Tracks><Track ObjectURef="T"/></Tracks></TrackGroup></AudioTrackGroup>
+    <AudioClipTrack ObjectUID="T"><ClipTrack><ClipItems><TrackItems><TrackItem ObjectRef="3"/></TrackItems></ClipItems></ClipTrack></AudioClipTrack>
+    <AudioClipTrackItem ObjectID="3"><ClipTrackItem><TrackItem><Start>254016000000</Start><End>508032000000</End></TrackItem>
+      <SubClip ObjectRef="4"/></ClipTrackItem></AudioClipTrackItem>
+    <SubClip ObjectID="4"><Name>Speech</Name><Clip ObjectRef="5"/></SubClip>
+    <AudioClip ObjectID="5"><Clip><Source ObjectRef="6"/><InPoint>5292000</InPoint><OutPoint>254021292000</OutPoint></Clip></AudioClip>
+    <AudioMediaSource ObjectID="6"><MediaSource><Media ObjectURef="M"/></MediaSource></AudioMediaSource>
+    <Media ObjectUID="M"><FilePath>/Mic.wav</FilePath></Media></PremiereData>`;
+  const file = Object.assign(new NodeBlob([xml]), {name: 'Test.prproj'});
+  const expand = () => fireEvent.click(screen.getByText('premiereInspector.title'));
+  expand();
+  fireEvent.change(document.querySelector('input[accept=".prproj"]')!, {target: {files: [file]}});
+  const select = await screen.findByRole('combobox');
+  expect(screen.queryByText('otio.apply')).toBeNull();
+  fireEvent.click(button('premiereInspector.reviewCuts'));
+  await screen.findByRole('alert');
+  expect(useProjectStore.getState()).toBe(initial);
+  expand();
+  fireEvent.change(select, {target: {value: '1'}});
+  fireEvent.click(button('premiereInspector.reviewCuts'));
+  await screen.findByText('premiereInspector.selected');
+  expect(button('otio.apply')).toBeEnabled();
+  expect(invoke).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[0][0])).toMatchObject({
+    format: 'PremiereData', premiere: {key: 'uid:S', tracks: [{clips: [{sourceOffset: 1/48000}]}]},
+  });
+  expand();
+  fireEvent.change(select, {target: {value: '0'}});
+  expect(screen.queryByText('otio.apply')).toBeNull();
+  fireEvent.change(select, {target: {value: '1'}});
+  fireEvent.click(button('premiereInspector.reviewCuts'));
+  await screen.findByText('premiereInspector.selected');
+  expect(useProjectStore.getState()).toBe(initial);
+  fireEvent.click(button('otio.apply'));
+  expect(useProjectStore.getState().project.tracks[0].segments[0]).toMatchObject({
+    name: 'Speech', startTime: 1, duration: 1, sourceOffset: 1/48000, sourceId: 's',
+  });
+  expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
+  act(() => useProjectStore.temporal.getState().undo());
+  expect(useProjectStore.getState().project).toBe(initial.project);
 });

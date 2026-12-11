@@ -11,7 +11,10 @@ import type { CutMedia, CutTimeline } from '../../lib/interchange/model';
 import {invoke} from '@tauri-apps/api/core';
 import {open} from '../../lib/nativeDialog';
 import {fromAaf, toAaf, type AafEdit} from '../../lib/interchange/aaf';
-import {AafExportControls} from './AafExportControls';
+import {AafExportControls, type AafDelivery} from './AafExportControls';
+import {PremiereInspector} from './PremiereInspector';
+import type {PremiereSequence} from '../../lib/interchange/inspectPremiere';
+import {readPremiere} from '../../lib/interchange/readPremiere';
 import { projectCuts } from '../../lib/interchange/projectCuts';
 import { frameRateLabel } from '../../lib/interchange/projectClock';
 import { openXmeml } from '../../lib/interchange/readXmeml';
@@ -109,6 +112,37 @@ function MediaRow({media, review, desktop, disabled, onChoose, onBind}: {
   </div>;
 }
 
+function PremierePositions({tracks}: {tracks: CutTimeline['tracks']}) {
+  const {t, i18n} = useTranslation();
+  const [first, setFirst] = useState(0);
+  const times = new Intl.NumberFormat(i18n.language, {minimumFractionDigits: 3, maximumFractionDigits: 9});
+  const clips = tracks.flatMap(track => track.clips.map(item => ({item, track})));
+  const groups = new Map<string, number>();
+  for (const {item} of clips) {
+    if (item.linkGroup && !groups.has(item.linkGroup)) groups.set(item.linkGroup, groups.size + 1);
+  }
+  return <details>
+    <summary className="min-h-11 cursor-pointer content-center">{t('premiereInspector.positions')}</summary>
+    <ol start={first + 1} className="space-y-2 text-xs">
+      {clips.slice(first, first + pageSize).map(({item, track}, i) => <li key={i} className="break-words">
+        <p>{first + i + 1}. {track.name} · <b>{item.name}</b>
+          {item.linkGroup && ' · ' + t('premiereInspector.group', {number: groups.get(item.linkGroup)})}</p>
+        <p className="tabular-nums text-gray-300">{t('premiereInspector.interval', {
+          start: times.format(item.startTime), end: times.format(item.startTime + item.duration),
+          input: times.format(item.sourceOffset), output: times.format(item.sourceOffset + item.duration),
+        })}</p>
+      </li>)}
+    </ol>
+    {clips.length > pageSize && <div className="flex flex-wrap items-center justify-between">
+      <button type="button" className="timeline-tool" disabled={!first}
+        onClick={() => setFirst(first - pageSize)}>{t('otio.previous')}</button>
+      {first + 1}–{Math.min(first + pageSize, clips.length)} / {clips.length}
+      <button type="button" className="timeline-tool" disabled={first + pageSize >= clips.length}
+        onClick={() => setFirst(first + pageSize)}>{t('otio.next')}</button>
+    </div>}
+  </details>;
+}
+
 export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const {t, i18n} = useTranslation();
   const language = i18n?.language?.startsWith('de') ? 'de' : 'en';
@@ -122,7 +156,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [premiere, setPremiere] = useState<PremiereSequence>();
   const [importedAaf, setImportedAaf] = useState<AafEdit>();
+  const [delivery, setDelivery] = useState<AafDelivery>();
   const [publishing, setPublishing] = useState(false);
   const [edl, setEdl] = useState<EdlReview>();
   const [lanes, setLanes] = useState<PictureChoice[]>([]);
@@ -144,6 +180,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       pending.current.abort();
       pending.current = undefined;
       setReview(undefined);
+      setPremiere(undefined);
+      setDelivery(undefined);
       setImportedAaf(undefined);
       setPublishing(false);
       setEdl(undefined);
@@ -178,6 +216,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setLanes([]);
     setImportedAaf(undefined);
     setPublishing(false);
+    setPremiere(undefined);
+    setDelivery(undefined);
     setSelectedLane(undefined);
     setSequences(undefined);
     setExporting(false);
@@ -250,6 +290,25 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       if (token.signal.aborted) return;
       pending.current = undefined;
       setError(e instanceof Error ? e.message : t('otio.failed'));
+    } finally {
+      if (!token.signal.aborted) setBusy(false);
+    }
+  }
+
+  async function reviewPremiere(file: File, sequence: PremiereSequence) {
+    reset();
+    if (useProjectStore.getState().isPlaying || useUIStore.getState().timelineRecording) return setError(t('otio.stop'));
+    const token = pending.current = new AbortController();
+    setBusy(true);
+    setPremiere(sequence);
+    try {
+      const cuts = await readPremiere(file, sequence.key, language);
+      if (!token.signal.aborted) inspect(cuts);
+    } catch (e) {
+      if (token.signal.aborted) return;
+      pending.current = undefined;
+      const message = e instanceof Error ? e.message : 'premiereInspector.invalid';
+      setError(message.startsWith('premiereInspector.') ? t(message) : message);
     } finally {
       if (!token.signal.aborted) setBusy(false);
     }
@@ -407,11 +466,20 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     if (!output && !cuts) return;
     const details = output ? {
       direction: 'export', format: formats[schema][0], sequence: output.name,
-      aaf: output.aaf?.edit, pictureTrack: output.pictureTrack, reels: output.reels,
-      fps: output.fps, dropFrame: output.dropFrame, startSeconds: output.start, warnings: output.warnings,
+      aaf: output.aaf?.edit,
+      aafDelivery: output.aaf && (delivery ?? {handles: null}),
+      pictureTrack: output.pictureTrack, reels: output.reels,
+      fps: output.fps, dropFrame: output.dropFrame, startSeconds: output.start,
+      warnings: output.aaf ? [...output.warnings, t(delivery ? 'otio.aafTrimNotice' : 'otio.aafWhole')] : output.warnings,
       tracks: output.tracks, clips: output.clips, markers: output.markers,
     } : {
-      direction: 'import', aaf: importedAaf, format: importedAaf ? formats.aaf[0] : edl ? 'CMX 3600' : sequences?.format ?? 'OTIO', sequence: cuts!.name, fps: cuts!.frameRate,
+      direction: 'import', aaf: importedAaf, sequence: cuts!.name, fps: cuts!.frameRate,
+      format: premiere ? 'PremiereData' : importedAaf ? formats.aaf[0] : edl ? 'CMX 3600' : sequences?.format ?? 'OTIO',
+      premiere: premiere && {
+        key: premiere.key, nestedSequenceKeys: premiere.nestedSequenceKeys,
+        ticksPerFrame: premiere.ticksPerFrame, zeroPointTicks: premiere.zeroPointTicks,
+        tracks, markers: cuts!.markers,
+      },
       reels: edl ? media.map(({name, reel, sourceStart, sourceDropFrame}) =>
         ({name, reel, sourceStart, sourceDropFrame})) : undefined,
       dropFrame: cuts!.dropFrame, startSeconds: cuts!.globalStart, warnings: importWarnings, tracks: tracks.length,
@@ -478,6 +546,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       {desktop && <p className="break-words text-gray-300">{t('otio.aafDesktop')}</p>}
       <p className="break-words text-gray-300">{t('otio.aafNote')}</p>
     </details>
+    <PremiereInspector disabled={busy || blocked}
+      onChange={() => { if (premiere) reset(); }} onReview={reviewPremiere}/>
     {edl && <>
       <label className="flex flex-wrap items-center gap-2">{t('otio.edlRate')}
         <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" disabled={busy}
@@ -499,6 +569,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     </label>}
     {review && cuts && <>
       <div className="space-y-1">
+        {premiere && <p className="text-xs text-gray-300">{t('premiereInspector.selected')}</p>}
         <strong className="break-all">{cuts.name || t('otio.title')}</strong>
         <p>{t('otio.summary', {tracks: tracks.length, clips, markers: cuts.markers.length, seconds: cuts.duration.toFixed(3)})}</p>
         <p className="text-gray-300">{t('otio.clock', {start: cuts.globalStart.toFixed(3), fps: cuts.frameRate ? frameRateLabel(cuts.frameRate) : '–', mode: cuts.dropFrame ? 'DF' : 'NDF'})}</p>
@@ -512,6 +583,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           <ul className="max-h-44 space-y-1 overflow-y-auto">{tracks.map((track, index) =>
             <li key={index} className="break-words">{t('otio.' + track.kind)} · {track.name} · {track.clips.length} {!track.enabled && t('otio.disabled')}</li>)}</ul>
         </details>
+        {premiere && <PremierePositions key={audioOnly ? 'sound' : 'all'} tracks={tracks}/>}
         {importWarnings.map((warning, index) => <p key={index} className="break-words text-amber-200">{warning}</p>)}
       </div>
       <p className="text-gray-300">{t('otio.bindingHelp')}</p>
@@ -576,7 +648,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     </>}
     {output?.aaf && <AafExportControls key={output.aaf.id} edit={output.aaf.edit}
       signal={output.aaf.signal} name={filename(output.name)} busy={busy} setBusy={setBusy}
-      publishing={publishing} setPublishing={setPublishing}/>}
+      publishing={publishing} setPublishing={setPublishing} onDelivery={setDelivery}/>}
     {error && <p role="alert" className="break-words text-amber-200">{error === 'otio.stale' ? t(error) : error}</p>}
     {done && <p role="status" className="text-emerald-300">{t('otio.done')}</p>}
     {(busy || review || edl || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">

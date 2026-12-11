@@ -18,7 +18,6 @@ import {deliveryFile,runDelivery} from '../../lib/deliveryRunner';
 import {serializeProject,projectSourceIds} from '../../lib/projectFile';
 import {CutExchangeControls} from './CutExchangeControls';
 import {AleLogControls} from './AleLogControls';
-import {PremiereInspector} from './PremiereInspector';
 import {mediaJob} from '../../lib/mediaJob';
 import {isTauri,isIOSApp} from '../../lib/native';
 const PRESETS_KEY='crispaudio-delivery-presets';
@@ -71,7 +70,6 @@ export function DeliveryControls({launcher=true}:{launcher?:boolean}={}){
   {mediaReview&&<div className="space-y-2"><p>{mediaReview.jobId?t('delivery.savedJobMedia'):t('delivery.reviewMedia')}</p><p>{mediaReview.files.length} · {(mediaReview.files.reduce((n,f)=>n+f.bytes,0)/1048576).toFixed(1)} MiB</p><div className="max-h-40 overflow-y-auto">{mediaReview.files.map(file=><p className={`text-xs break-all ${file.missing?'text-amber-300':''}`} key={file.path}>{file.missing?`${t('delivery.missing')}: `:''}{file.path}{file.missing&&<button className="timeline-tool" onClick={()=>void action(()=>relink(file.path))}>{t('delivery.relink')}</button>}</p>)}</div><p className="text-xs text-gray-400">{t('delivery.packageNote')}</p><button className="timeline-tool" disabled={busy||mediaReview.files.some(f=>f.missing)} onClick={()=>void action(collect)}>{t('delivery.collect')}</button>{busy&&<button className="timeline-tool" onClick={()=>collection.current?.abort()}>{t('common.cancel')}</button>}{packagePath&&<p role="status" className="break-all">{packagePath}</p>}</div>}
   <CutExchangeControls desktop={desktop}/>
   <AleLogControls/>
-  <PremiereInspector/>
   {error&&<p role="alert" className="text-amber-300 break-words">{error}</p>}
  </div></Modal></>;
 }

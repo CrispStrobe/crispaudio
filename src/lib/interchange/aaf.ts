@@ -85,7 +85,24 @@ function clock(start: number, fps: number, drop = false, hz?: number): Clock {
   const value = start * rate.fps, frame = Math.round(value);
   if (Math.abs(value - frame) <= 1e-8) return {num, den, frame, drop, sub: null};
   requireAaf(hz, 'aafClock');
-  // A trimmed file may start between picture frames. Retain its exact sample residual.
+  // At 24 fps or NTSC a picture frame need not start on an audio sample.
+  // A trimmed file can start N samples after such a frame. Recover that
+  // phase only if the combined grid is unambiguous at this magnitude and
+  // converting back reproduces exactly the stored seconds.
+  if ((hz * den) % num !== 0 && Math.abs(start * hz - Math.round(start * hz)) > 0.00005) {
+    let a = num, b = hz * den;
+    while (b) [a, b] = [b, a % b];
+    const step = num / a, grid = hz * den / a; // picture-frame units per sample = step / grid
+    const whole = Math.floor(value), residual = Math.round((value - whole) * grid);
+    const candidate: Clock = {num, den, frame: whole, drop, sub: [residual, grid]};
+    requireAaf(value * Number.EPSILON * grid < 0.125 && residual > 0 && residual < grid
+      && seconds(candidate) === start, 'aafGrid');
+    // Look back at most one cycle for a nonnegative whole-frame origin.
+    for (let back = 0; back < step && back <= whole; back++) {
+      if ((back * grid + residual) % step === 0) return candidate;
+    }
+    throw new Error('otio.aafGrid');
+  }
   const units = BigInt(samples(start, hz)) * BigInt(num);
   const divisor = BigInt(hz * den);
   return {num, den, drop, frame: Number(units / divisor), sub: [Number(units % divisor), Number(divisor)]};

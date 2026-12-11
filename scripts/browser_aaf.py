@@ -20,6 +20,8 @@ def verify_aaf(browser, url, folder, lang, native):
     moved = root / 'moved' / source.name
     original = root / 'source.aaf'
     output = root / 'export.aaf'
+    package = root / 'Native #1'
+    pending = {}
     with wave.open(str(source), 'wb') as file:
         file.setparams((1, 2, 48000, 0, 'NONE', ''))
         file.writeframes(bytes(range(256)) * 32)
@@ -37,6 +39,8 @@ def verify_aaf(browser, url, folder, lang, native):
         calls.append(cmd)
         if cmd == 'plugin:dialog|open':
             options = args['options']
+            if options.get('directory') and not options['multiple']:
+                return str(root)
             name = options['filters'][0]['name']
             if name == 'AAF' and not options['multiple']:
                 return str(original)
@@ -54,6 +58,16 @@ def verify_aaf(browser, url, folder, lang, native):
             assert [s['url'] for s in args['edit']['sources']] == [moved.as_uri()]
             subprocess.run([native, 'write', output, moved], input=json.dumps(args['edit']).encode(),
                            check=True, timeout=20)
+            return None
+        if cmd == 'preview_aaf_package' and args['output'] == str(package) and args['selected'] == [str(moved)]:
+            assert args['handles'] == 0
+            pending['once'] = json.dumps(args['edit']).encode()
+            preview = subprocess.check_output([native, 'preview', package, '0', moved],
+                                              input=pending['once'], timeout=20)
+            return dict(token='once', **json.loads(preview))
+        if cmd == 'export_aaf_package' and args == {'token': 'once'}:
+            subprocess.check_output([native, 'package', package, '0', moved],
+                                    input=pending.pop('once'), timeout=20)
             return None
         errors.append(cmd)
         raise ValueError(f'Unexpected simulated IPC command: {cmd}')
@@ -91,6 +105,25 @@ def verify_aaf(browser, url, folder, lang, native):
         assert not errors, errors
         assert calls.count('plugin:fs|read_file') == calls.count('export_linked_aaf') == 1
         assert moved.read_bytes() == samples
+        page.set_viewport_size({'width': 375, 'height': 740})
+        panel.get_by_role('checkbox', name='Gekürzte WAVs mit Schnittreserven kopieren' if de
+                          else 'Copy trimmed WAVs with handles').check()
+        panel.get_by_role('textbox', name='Neuer Ordnername' if de else 'New folder name').fill(package.name)
+        button('Choose destination and preview', 'Ziel wählen und Vorschau prüfen').click()
+        panel.get_by_text(str(package / 'edit.aaf'), exact=True).wait_for()
+        assert not package.exists()
+        assert panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+        button('Save AAF and WAVs', 'AAF und WAVs speichern').click()
+        panel.get_by_role('status').filter(has_text=str(package / 'edit.aaf')).wait_for()
+        assert calls.count('preview_aaf_package') == calls.count('export_aaf_package') == 1
+        assert not pending and not errors, (calls, errors)
+        assert moved.read_bytes() == samples
+        for i, (offset, frames) in enumerate([(1, 2049), (4095, 1)], 1):
+            with wave.open(str(package / 'media' / f'{i:04}.wav'), 'rb') as copied:
+                assert copied.getnframes() == frames
+                assert copied.readframes(frames) == samples[44 + 2 * offset:44 + 2 * (offset + frames)]
+        trimmed, = read_aaf(package / 'edit.aaf', set()).tracks
+        assert [(item.offset, item.source.frames) for item in trimmed.items if item.source] == [(0, 2049), (0, 1)]
         # Reopen the emitted binary through pyaaf2 without the moved file present.
         moved.unlink()
         returned = read_aaf(output, set())
