@@ -1,5 +1,5 @@
 //! Run compound-file work off the UI thread. AAF locators never become paths.
-use crispaudio_aaf::{export, import, Edit};
+use crispaudio_aaf::{export, import, package, Edit};
 use std::path::Path;
 
 #[tauri::command]
@@ -23,4 +23,55 @@ pub async fn export_linked_aaf(
             std::io::ErrorKind::AlreadyExists => "otio.aafExists".into(),
             _ => "otio.aafWrite".into(),
         })
+}
+
+fn packages() -> &'static package::Queue {
+    static QUEUE: std::sync::OnceLock<package::Queue> = std::sync::OnceLock::new();
+    QUEUE.get_or_init(Default::default)
+}
+
+fn package_error(e: std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match e.kind() {
+        ErrorKind::AlreadyExists => "otio.aafExists",
+        ErrorKind::StorageFull => "otio.aafSpace",
+        ErrorKind::Interrupted => "otio.aafCancelled",
+        _ if e
+            .get_ref()
+            .is_some_and(|cause| cause.is::<package::SourceChanged>()) =>
+        {
+            "otio.aafChanged"
+        }
+        _ => "otio.aafWrite",
+    }
+    .into()
+}
+
+#[tauri::command]
+pub async fn preview_aaf_package(
+    edit: Edit,
+    selected: Vec<String>,
+    output: String,
+    handles: u32,
+) -> Result<package::Review, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let plan = package::preview(edit, &selected, Path::new(&output), handles)?;
+        packages().review(plan)
+    })
+    .await
+    .map_err(|_| "otio.aafWrite".to_string())?
+    .map_err(package_error)
+}
+
+#[tauri::command]
+pub async fn export_aaf_package(token: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || packages().export(&token))
+        .await
+        .map_err(|_| "otio.aafWrite".to_string())?
+        .map_err(package_error)
+}
+
+#[tauri::command]
+pub fn cancel_aaf_package(token: String) -> bool {
+    packages().cancel(&token)
 }

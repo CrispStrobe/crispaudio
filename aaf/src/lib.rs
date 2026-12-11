@@ -8,6 +8,7 @@ use std::{
     path::Path,
 };
 
+pub mod package;
 mod pcm;
 mod read;
 mod storage;
@@ -176,7 +177,10 @@ pub fn export(edit: Edit, selected: &[String], target: &Path) -> Result<()> {
             .and_then(|x| x.to_str())
             .is_some_and(|x| x.eq_ignore_ascii_case("aaf")),
     )?;
-    let summaries = pcm::approved(&edit, selected)?;
+    let summaries: Vec<_> = pcm::approved(&edit, selected)?
+        .into_iter()
+        .map(|p| p.summary)
+        .collect();
     let bytes = write::encode(&edit, &summaries)?;
     check(read::decode(bytes.clone())? == edit)?;
     let mut tmp = tempfile::NamedTempFile::new_in(target.parent().ok_or_else(invalid)?)?;

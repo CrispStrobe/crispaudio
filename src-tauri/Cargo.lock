@@ -885,11 +885,13 @@ name = "crispaudio-aaf"
 version = "0.1.0"
 dependencies = [
  "cfb",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
  "time",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

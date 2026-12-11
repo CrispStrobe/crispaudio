@@ -171,6 +171,12 @@ pub fn run() {
             commands::aaf::import_linked_aaf,
             #[cfg(desktop)]
             commands::aaf::export_linked_aaf,
+            #[cfg(desktop)]
+            commands::aaf::preview_aaf_package,
+            #[cfg(desktop)]
+            commands::aaf::export_aaf_package,
+            #[cfg(desktop)]
+            commands::aaf::cancel_aaf_package,
             commands::delivery::review_project_media,
             commands::delivery::resolve_project_media,
             commands::delivery::collect_project_media,

@@ -76,7 +76,7 @@ class IndependentAaf(unittest.TestCase):
     def setUpClass(cls):
         cls.probe = build_probe()
 
-    def check_composition(self, aaf, original, hz, handles, captured=None):
+    def check_composition(self, aaf, original, hz, handles, captured=None, media_dir=None):
         actual = json.loads(run(self.probe, 'read', aaf))
         self.assertEqual(actual['warnings'], [])
         self.assertEqual(actual['name'], 'Interview')
@@ -98,7 +98,7 @@ class IndependentAaf(unittest.TestCase):
             path = original
             if handles is not None:
                 left, right = min(left, handles * hz), min(right, handles * hz)
-                path = original.parent / 'delivery.media' / f'{index:04}.wav'
+                path = (media_dir or original.parent / 'delivery.media') / f'{index:04}.wav'
             self.assertEqual(Fraction(*cut['start']) * hz, start)
             self.assertEqual(Fraction(*cut['end']) * hz, start + duration)
             self.assertEqual(Fraction(*cut['offset']) * hz, left, 'source sample offset')
@@ -184,6 +184,33 @@ class IndependentAaf(unittest.TestCase):
                         dict(source=0, name='First', start=17, offset=1, length=hz + 1),
                         dict(source=0, name='Last', start=hz + 19, offset=3 * hz - 1, length=1),
                     ])
+
+    def test_native_packages_to_craft(self):
+        if not self.native:
+            self.skipTest('Supply --native PATH to compare native consolidation')
+        for (hz, channels), handles in product(CASES, (0, 1, 2, 5, 10)):
+            with self.subTest(hz=hz, channels=channels, handles=handles), TemporaryDirectory() as tmp:
+                folder = Path(tmp).absolute()
+                otio, wav = fixture(folder, hz, channels)
+                linked = folder / 'original.aaf'
+                convert(argparse.Namespace(action='export', input=otio, output=linked, media=[wav], handles=None))
+                package = folder / 'native'
+                edit = run(self.native, 'read', linked)
+                result = json.loads(run(self.native, 'package', package, str(handles), wav, data=edit))
+                wav.unlink()
+                files = {}
+                sizes = 0
+                for path in (package / 'media').glob('*.wav'):
+                    with wave.open(str(path), 'rb') as audio:
+                        self.assertEqual((audio.getnchannels(), audio.getsampwidth(), audio.getframerate()),
+                                         (channels, 3, hz))
+                        files[path.as_uri()] = audio.readframes(audio.getnframes())
+                    sizes += path.stat().st_size
+                    path.unlink()
+                self.assertEqual(len(files), 3)
+                self.assertEqual(sizes, result['copiedWavBytes'])
+                self.check_composition(package / 'edit.aaf', wav, hz, handles,
+                                       (channels, files), package / 'media')
 
     def test_native_to_craft(self):
         if not self.native:

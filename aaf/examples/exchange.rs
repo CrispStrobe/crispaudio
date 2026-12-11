@@ -10,7 +10,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &args.collect::<Vec<_>>(),
             &path,
         )?,
-        _ => return Err("expected read or write".into()),
+        "preview" | "package" => {
+            let handles = args.next().ok_or("missing handle length")?.parse()?;
+            let plan = crispaudio_aaf::package::preview(
+                serde_json::from_reader(std::io::stdin())?,
+                &args.collect::<Vec<_>>(),
+                &path,
+                handles,
+            )?;
+            let report = plan.report().clone();
+            if command == "package" {
+                plan.export()?;
+            }
+            serde_json::to_writer(std::io::stdout(), &report)?;
+        }
+        _ => return Err("expected read, write, preview or package".into()),
     }
     Ok(())
 }

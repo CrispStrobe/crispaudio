@@ -13,8 +13,10 @@ import wave
 
 import aaf2
 
-from aaf_exchange import Clock, Cut, Edit, Source, Track, read_aaf, write_aaf
-from aaf_pcm import read_pcm
+from aaf_exchange import (
+    HANDLES, Clock, Cut, Edit, Source, Track, audio_cuts, describe, plan_copies, read_aaf, write_aaf,
+)
+from aaf_pcm import read_pcm, trim_pcm
 
 
 class NativeAaf(unittest.TestCase):
@@ -85,6 +87,62 @@ class NativeAaf(unittest.TestCase):
         missing = self.folder / 'missing.aaf'
         self.invoke('write', missing, self.wav, self.aiff, edit=self.expected, reject=True)
         self.assertFalse(missing.exists())
+
+    def test_consolidation_matches_python_at_every_handle_length(self):
+        # The same source is used twice. The EOF clip is one sample long.
+        # A second track exercises 24-bit AIFF channel order and a different rate.
+        original = {p: p.read_bytes() for p in (self.wav, self.aiff)}
+        approved = {p.as_uri(): read_pcm(p) for p in original}
+        for handles in HANDLES:
+            with self.subTest(handles=handles):
+                directory = self.folder / f'Abgabe #ü {handles}'
+                target = directory / 'edit.aaf'
+                edit = deepcopy(self.edit)
+                copies = plan_copies(edit, approved, directory / 'media', handles, set())
+                args = (directory, str(handles), self.aiff, self.wav)
+                before = set(self.folder.iterdir())
+                plan = json.loads(self.invoke('preview', *args, edit=self.expected))
+                self.assertEqual(before, set(self.folder.iterdir()))
+                self.assertEqual(plan['output'], str(target))
+                self.assertEqual(plan['handles'], handles)
+                self.assertEqual(plan['copiedWavBytes'], sum(c[-1] for c in copies))
+                self.assertEqual(len(plan['media']), 3)
+                for item, cut in zip(plan['media'], audio_cuts(edit), strict=True):
+                    self.assertEqual(item['name'], cut.source.name)
+                    for key, value in describe(cut).items():
+                        if key not in ('url', 'start'):
+                            self.assertEqual(item[key], value, key)
+                self.assertEqual(json.loads(self.invoke('package', *args, edit=self.expected)), plan)
+                self.assertEqual(set(directory.iterdir()), {target, directory / 'media'})
+                self.assertEqual(len(list((directory / 'media').iterdir())), len(copies))
+                for pcm, offset, length, name, url, size in copies:
+                    wav = directory / 'media' / name
+                    reference = self.folder / f'ref-{handles}-{name}'
+                    trim_pcm(pcm, reference, offset, length, handles)
+                    self.assertEqual(wav.as_uri(), url)
+                    self.assertEqual(wav.stat().st_size, size)
+                    self.assertEqual(wav.read_bytes(), reference.read_bytes())
+                self.assertEqual(read_aaf(target, set()), edit)
+                self.assertEqual(set(self.folder.iterdir()) - before,
+                                 {directory} | {self.folder / f'ref-{handles}-{c[3]}' for c in copies})
+                # Existing packages must stay intact even if the same export is requested.
+                binary = target.read_bytes()
+                self.invoke('package', *args, edit=self.expected, reject=True)
+                self.assertEqual(target.read_bytes(), binary)
+                for path, data in original.items():
+                    self.assertEqual(path.read_bytes(), data)
+                # A moved AAF still parses without looking up its old absolute links.
+                moved = directory.rename(self.folder / f'relocated-{handles}')
+                self.assertEqual(read_aaf(moved / 'edit.aaf', set()), edit)
+                self.assertEqual(len(json.loads(self.invoke('read', moved / 'edit.aaf'))['sources']), 3)
+
+    def test_disallow_invalid_package_inputs_without_leaving_media(self):
+        before = set(self.folder.iterdir())
+        for args in [('3', self.wav, self.aiff), ('2', self.wav), ('1', self.wav, self.wav)]:
+            with self.subTest(args=args):
+                for command in ('preview', 'package'):
+                    self.invoke(command, self.folder / 'New', *args, edit=self.expected, reject=True)
+                    self.assertEqual(set(self.folder.iterdir()), before)
 
     def test_refuse_invalid_edits_or_media_without_publication(self):
         for issue in ('fractional', 'overlap', 'past end', 'wrong file', 'channels', 'length'):

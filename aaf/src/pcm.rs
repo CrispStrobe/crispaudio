@@ -1,8 +1,9 @@
-//! Compact WAV/AIFF format summaries. Export reads chunk headers only.
+//! Shared RIFF/AIFF header inspection. The linked writer and package preview never read audio samples.
 use super::*;
 use std::{
     collections::HashMap,
     io::{Seek, SeekFrom},
+    path::PathBuf,
 };
 use storage::{array, u16le, u32le};
 
@@ -68,11 +69,78 @@ pub fn channels(buf: &[u8], wav: bool, hz: u32, frames: u64) -> Result<u32> {
     }
 }
 
-fn inspect(path: &Path, src: &Source) -> Result<Vec<u8>> {
+/// A replacement file can have the same size and modification date.
+/// Record the identity from the open handle as well.
+#[derive(PartialEq)]
+struct Stamp {
+    size: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    inode: (u64, u64, i64, i64),
+    #[cfg(windows)]
+    file_id: (u32, u32, u32),
+}
+
+impl Stamp {
+    fn read(file: &File) -> Result<Self> {
+        let meta = file.metadata()?;
+        check(meta.is_file())?;
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        #[cfg(windows)]
+        let file_id = {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Storage::FileSystem::{
+                GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+            };
+            let mut info = BY_HANDLE_FILE_INFORMATION::default();
+            // SAFETY: the open file and stack-allocated output outlive this call.
+            if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            (
+                info.dwVolumeSerialNumber,
+                info.nFileIndexHigh,
+                info.nFileIndexLow,
+            )
+        };
+        Ok(Self {
+            size: meta.len(),
+            modified: meta.modified()?,
+            #[cfg(unix)]
+            inode: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+            #[cfg(windows)]
+            file_id,
+        })
+    }
+}
+
+pub struct Pcm {
+    path: PathBuf,
+    stamp: Stamp,
+    pub summary: Vec<u8>,
+    pub offset: u64,
+    pub stride: u16,
+}
+
+impl Pcm {
+    pub fn open_unchanged(&self) -> Result<File> {
+        check(self.path.symlink_metadata()?.is_file())?;
+        let file = File::open(&self.path)?;
+        self.verify(&file)?;
+        Ok(file)
+    }
+
+    pub fn verify(&self, file: &File) -> Result<()> {
+        check(Stamp::read(file)? == self.stamp)
+    }
+}
+
+pub fn inspect(path: &Path, src: &Source) -> Result<Pcm> {
+    check(path.metadata()?.is_file())?;
     let mut f = File::open(path)?;
-    let meta = f.metadata()?;
-    check(meta.is_file())?;
-    let size = meta.len();
+    let stamp = Stamp::read(&f)?;
+    let size = stamp.size;
     let mut head = [0u8; 12];
     f.read_exact(&mut head)?;
     let wav = &head[..4] == b"RIFF" && &head[8..] == b"WAVE";
@@ -103,7 +171,7 @@ fn inspect(path: &Path, src: &Source) -> Result<Vec<u8>> {
                 f.read_exact(&mut offsets)?;
                 check(n >= 8 && offsets == [0; 8])?;
             }
-            payload = Some(if wav { n } else { n - 8 });
+            payload = Some((f.stream_position()?, if wav { n } else { n - 8 }));
         }
         if pos != size {
             pos += n % 2;
@@ -115,13 +183,20 @@ fn inspect(path: &Path, src: &Source) -> Result<Vec<u8>> {
     } else {
         (be16(&summary[26..28])? / 8) * src.channels as u16
     };
-    check(payload == Some(src.frames * bytes as u64) && f.metadata()?.len() == size)?;
-    Ok(summary)
+    let (offset, len) = payload.ok_or_else(invalid)?;
+    check(len == src.frames * bytes as u64 && Stamp::read(&f)? == stamp)?;
+    Ok(Pcm {
+        path: path.to_owned(),
+        stamp,
+        summary,
+        offset,
+        stride: bytes,
+    })
 }
 
 // Match an absolute path from the native picker against an inert URL exactly
 // once. Keep literal %2F distinct from a path separator.
-fn local_url(path: &str) -> Result<String> {
+pub fn local_url(path: &str) -> Result<String> {
     check(
         Path::new(path).is_absolute()
             && !path.starts_with("//")
@@ -149,7 +224,7 @@ fn local_url(path: &str) -> Result<String> {
     Ok(out)
 }
 
-pub fn approved(edit: &Edit, paths: &[String]) -> Result<Vec<Vec<u8>>> {
+pub fn approved(edit: &Edit, paths: &[String]) -> Result<Vec<Pcm>> {
     check(!paths.is_empty() && paths.len() <= edit.sources.len())?;
     let mut selected = HashMap::new();
     for p in paths {
