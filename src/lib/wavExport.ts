@@ -120,3 +120,94 @@ export async function encodeSourceBufferWav(buffer:AudioBuffer,signal?:AbortSign
 export async function encodeSourceChannelsWav(channels:Float32Array[],sampleRate:number,signal?:AbortSignal):Promise<Blob>{
  return encodeWavWorker(channels,sampleRate,32,'ieee-float',signal);
 }
+
+/**
+ * Stream an immutable mono/stereo source through the existing float encoder.
+ * Each pull transfers one frame-aligned block. Include the 56-byte RIFF/fact
+ * header by default. Explicit RF64 uses 92 bytes including ds64. Borrowed
+ * blocks are valid only until the next pull.
+ */
+export async function* sourceWavBlocks(
+  buffer: AudioBuffer, signal: AbortSignal, ownership: 'owned' | 'borrowed' = 'owned',
+  container: 'riff' | 'rf64' = 'riff',
+): AsyncGenerator<Uint8Array<ArrayBuffer>> {
+  signal.throwIfAborted();
+  const { length, sampleRate, numberOfChannels } = buffer;
+  const rf64 = container === 'rf64';
+  const header = rf64 ? 92 : 56;
+  const stride = 4 * numberOfChannels;
+  const dataBytes = length * stride;
+  if ((numberOfChannels !== 1 && numberOfChannels !== 2) ||
+      !Number.isSafeInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000 ||
+      !Number.isSafeInteger(length) || length < 1 || !Number.isSafeInteger(header + dataBytes) ||
+      (!rf64 && dataBytes + header - 8 > 0xffffffff)) {
+    throw new Error('Invalid float WAV source or RIFF size');
+  }
+  const blockFrames = Math.floor((1024 * 1024 - header) / stride);
+  let reusable: ArrayBuffer | undefined;
+  for (let start = 0; start < length; start += blockFrames) {
+    signal.throwIfAborted();
+    const frames = Math.min(blockFrames, length - start);
+    const copy = (block: Float32Array<ArrayBuffer>, c: number) => {
+      if (buffer.copyFromChannel) buffer.copyFromChannel(block, c, start);
+      else {
+        const samples = buffer.getChannelData(c);
+        if (samples.length !== length) throw new Error('Truncated WAV channel');
+        block.set(samples.subarray(start, start + frames));
+      }
+    };
+    if (start) {
+      // No repeated RIFF header or slice. Pack both planes into a single
+      // transferable and reuse the returned bytes after the sink releases them.
+      const size = frames * stride;
+      const pcm: ArrayBuffer = reusable?.byteLength === size ? reusable : new ArrayBuffer(size);
+      for (let c = 0; c < numberOfChannels; c++) {
+        copy(new Float32Array(pcm, c * frames * 4, frames), c);
+      }
+      const result = await runCodec({type: 'float-block', pcm, channels: numberOfChannels}, [pcm], signal);
+      signal.throwIfAborted();
+      if (result.type !== 'encoded' || result.bytes.byteLength !== size) {
+        throw new Error('Unexpected WAV block response');
+      }
+      yield new Uint8Array(result.bytes);
+      if (ownership === 'borrowed') reusable = result.bytes;
+      continue;
+    }
+    const channelData = Array.from({ length: numberOfChannels }, (_, c) => {
+      const channel = new Float32Array(frames);
+      copy(channel, c);
+      return channel.buffer;
+    });
+    const result = await runCodec({
+      type: 'wav', mode: 'ieee-float', channelData, sampleRate, bitDepth: 32,
+    }, channelData, signal);
+    signal.throwIfAborted();
+    if (result.type !== 'encoded' || result.bytes.byteLength !== 56 + frames * stride) {
+      throw new Error('Unexpected WAV block response');
+    }
+    if (rf64) {
+      // Insert the ds64 extension before fmt. The worker still encodes
+      // just one small RIFF chunk. All subsequent PCM is unchanged.
+      const first = new Uint8Array(header + frames * stride);
+      first.set(new TextEncoder().encode('RF64'));
+      first.set(new TextEncoder().encode('WAVEds64'), 8);
+      first.set(new Uint8Array(result.bytes, 12), 48);
+      const view = new DataView(first.buffer);
+      view.setUint32(4, 0xffffffff, true);
+      view.setUint32(16, 28, true);
+      view.setBigUint64(20, BigInt(dataBytes + header - 8), true);
+      view.setBigUint64(28, BigInt(dataBytes), true);
+      view.setBigUint64(36, BigInt(length), true);
+      view.setUint32(80, 0xffffffff, true); // fact
+      view.setUint32(88, 0xffffffff, true); // data
+      yield first;
+      continue;
+    }
+    // Replace the first block's lengths with the preflighted totals.
+    const view = new DataView(result.bytes);
+    view.setUint32(4, dataBytes + header - 8, true);
+    view.setUint32(44, length, true);
+    view.setUint32(52, dataBytes, true);
+    yield new Uint8Array(result.bytes);
+  }
+}

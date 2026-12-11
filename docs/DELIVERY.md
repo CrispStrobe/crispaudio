@@ -656,6 +656,32 @@ files added to the folder are outside the manifest. Only packages created
 by **Collect originals** support this workflow. Trimmed AAF folders and
 OTIOZ archives have different layouts.
 
+### Use part of a long WAV or RF64 recording
+
+1. In **Import Audio**, choose the destination and **Browse WAV or RF64**.
+   Pick a local mono or stereo recording at 8–192 kHz in signed PCM16,
+   PCM24, PCM32 or Float32. In the browser, selecting or dropping a single
+   WAV over 256 MiB also opens this view. The normal desktop path picker
+   and multi-file imports still load complete files.
+2. Drag the selection to another part of the recording or enter the start
+   and end in seconds or `hh:mm:ss.ssssss`. The end is exclusive. Times
+   round to the nearest source frame. **Preview selection** plays directly
+   from the file. Cancel to stop. Preview can exceed the insertion limit.
+3. For a visual overview choose **Scan waveform and cache peaks**. This
+   optional scan reads the whole file and shows the first channel as it
+   progresses. The local cache stores peaks and block hashes. Reopening
+   checks the bytes again to avoid showing stale peaks.
+4. **Insert selection** places an independent copy at the playhead. Each
+   excerpt can occupy up to 32 MiB of decoded Float32 audio, about 87
+   seconds at 48 kHz stereo. Choose a shorter interval if necessary.
+   One Undo removes the insertion and any track created with it.
+
+Keep the original recording if you might want more material. An excerpt
+has no handles beyond its endpoints. Project saves, recovery and OTIOZ
+carry only the imported samples for this source. Other project recordings
+may still include their unused audio. The selection name includes the
+filename and time range. Check names before sharing a project.
+
 ### Single-file OTIOZ audio
 
 For a short audio-only edit, choose **Review cut exchange** and select
@@ -663,7 +689,11 @@ For a short audio-only edit, choose **Review cut exchange** and select
 lists the included recordings, WAV filenames, durations, byte counts
 and the complete archive size. You can save a JSON copy of this list.
 To proceed, enable **Include the complete recordings listed above** and
-choose **Save OTIOZ archive**. On desktop choose a new file name.
+choose **Save OTIOZ archive**. On desktop choose a new `.otioz` file name.
+CrispAudio writes a temporary file and checks the archive before making it
+visible at that name. You can cancel during preparation. Once the final
+save starts, Cancel is disabled. If another file appears at your chosen
+destination, it stays intact. Choose a different name and save again.
 
 **Every included recording is audible outside the edit.** A short cut can
 include a whole interview. Muting a clip, disabling a track or lowering
@@ -685,7 +715,7 @@ which other editors may ignore.
 #### Reopen a packed edit
 
 1. In **Delivery → Timeline exchange**, choose **Import OTIOZ audio**
-   and select the archive itself. CrispAudio checks the package in memory.
+   and select the archive itself. CrispAudio reads and checks the package in blocks.
    It never opens paths from the timeline or writes extracted WAV files.
 2. Review the recording names, channel counts, sample rates, frame counts
    per channel and number of cuts. Check the clock, mix settings and
@@ -708,9 +738,11 @@ exact name and every WAV must be used. Declared lengths, rates, channels
 and cut bounds must agree with the recordings.
 
 Use the regular OTIO dialog and separately supplied media for external
-references, picture edits or other file formats. ZIP64, compressed WAV
-members, nested directories and general-purpose ZIP layouts are outside
-this profile. See [archive limits](TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery).
+references, picture edits or other file formats. Small archives can use
+ZIP64 headers even for short recordings. CrispAudio accepts single-volume
+ZIP64 size and offset fields within the same 64 MiB budget and writes
+ZIP32. Compressed WAVs, nested directories, data descriptors and other
+ZIP extensions remain outside this profile. See [archive limits](TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery).
 
 ### Trimmed AAF packages
 

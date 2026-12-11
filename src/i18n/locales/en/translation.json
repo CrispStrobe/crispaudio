@@ -1,4 +1,23 @@
 {
+  "pcmRegion": {
+    "title": "Browse WAV or RF64",
+    "help": "Preview a long recording and insert just the part you need. Supports mono or stereo PCM and 32-bit float.",
+    "whole": "Load entire file into memory",
+    "back": "Back to import options",
+    "move": "Move selection",
+    "scan": "Scan waveform and cache peaks",
+    "hint": "Drag to move the selection or enter seconds or hours, minutes and seconds. The optional waveform scan reads the whole file and saves peaks locally.",
+    "to": "End (exclusive)",
+    "summary": "{{frames}} frames · {{mib}} MiB in the editor",
+    "invalid": "Enter a start and a later end within the recording.",
+    "limit": "You can preview this range. Shorten it to {{seconds}} seconds or less to insert it ({{mib}} MiB per excerpt).",
+    "preview": "Preview selection",
+    "insert": "Insert selection",
+    "unreadable": "Cannot read this recording. Check that the file is still available and contains mono or stereo PCM16, PCM24, PCM32 or Float32 audio at 8–192 kHz.",
+    "underrun": "Playback stopped because the next section was not ready. Try again from a local drive.",
+    "destination": "Select an unlocked audio track that is not frozen, or create a new track.",
+    "from": "Start"
+  },
   "premiereInspector": {
     "title": "Inspect a Premiere project (.prproj)",
     "note": "Read a local plain or gzip project without opening its media or changing the timeline. The file and the expanded XML must each fit within 8 MiB.",
@@ -1877,6 +1896,7 @@
     "otiozSave": "Save OTIOZ archive",
     "otiozSaved": "OTIOZ archive saved.",
     "otiozDownload": "OTIOZ download requested.",
+    "otiozSpace": "There is not enough free space for this archive. Choose another destination.",
     "otiozSaveError": "Cannot save the archive. Choose a new filename and check write access and free space.",
     "speedSaving": "Saving WAV…",
     "title": "Timeline exchange",

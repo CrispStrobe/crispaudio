@@ -14,8 +14,25 @@ export interface PackedAudioReview {
 export async function readOtioz(blob: Blob, language: 'en' | 'de', signal: AbortSignal) {
   const {text, wavs} = await readOtiozZip(blob, signal);
   signal.throwIfAborted();
-  const recordings = new Map<string, ReturnType<typeof inspectOtiozWav>>();
-  for (const [name, bytes] of wavs) recordings.set(name, inspectOtiozWav(bytes));
+  const recordings = new Map<string, Awaited<ReturnType<typeof inspectOtiozWav>>>();
+  // Many short recordings can finish below each decoder's yield threshold.
+  let last = performance.now();
+  async function checkpoint() {
+    if (performance.now() - last >= 8) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      last = performance.now();
+    }
+    signal.throwIfAborted();
+  }
+  let decodedBytes = 0;
+  for (const [name, wav] of wavs) {
+    await checkpoint();
+    const info = await inspectOtiozWav(wav, signal);
+    decodedBytes += info.frames * info.channels * Float32Array.BYTES_PER_ELEMENT;
+    if (decodedBytes > 128 * 1024 * 1024) throw new Error('otio.otiozLimit');
+    recordings.set(name, info);
+  }
+  signal.throwIfAborted();
   const cuts = readOtio(text, language, recordings);
   const names = new Map(cuts.media.map(m => [m.key, m.url!]));
   const counts = new Map<string, number>();
@@ -31,22 +48,15 @@ export async function readOtioz(blob: Blob, language: 'en' | 'de', signal: Abort
   }
   if (counts.size !== recordings.size) throw new Error('otio.otiozReferences');
 
-  // The ZIP budget and supported PCM widths bound the decoded data to
-  // 128 MiB. One recording may supply several distinct timecode origins.
+  // One recording may supply several distinct timecode origins.
   const archive: PackedAudioReview = {bytes: blob.size, files: []};
   const byName = new Map<string, StagedMedia>();
-  let last = performance.now();
   for (const [name, {frames, sampleRate, channels, decode}] of recordings) {
-    // Many short recordings can finish below each decoder's yield threshold.
-    if (performance.now() - last >= 8) {
-      await new Promise(resolve => setTimeout(resolve, 0));
-      last = performance.now();
-    }
-    signal.throwIfAborted();
+    await checkpoint();
     const buffer = await decode(signal);
     const source = await prepareDecodedAudio(buffer, {name: name.slice('media/'.length)}, signal);
     byName.set(name, {kind: 'Audio', source});
-    archive.files.push({name, frames, channels, sampleRate, bytes: wavs.get(name)!.byteLength, clips: counts.get(name)!});
+    archive.files.push({name, frames, channels, sampleRate, bytes: wavs.get(name)!.size, clips: counts.get(name)!});
   }
   signal.throwIfAborted();
   const staged = new Map(cuts.media.map(m => [m.key, byName.get(m.url!)!]));

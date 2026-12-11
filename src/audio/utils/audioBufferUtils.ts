@@ -121,6 +121,18 @@ export function encodeWav(
   return buffer;
 }
 
+/** Shared by complete float WAVs and their headerless continuation blocks. */
+export function writeFloatPcm(view: DataView, offset: number, channels: Float32Array[], frames: number) {
+  for (let i = 0; i < frames; i++) {
+    for (let c = 0; c < channels.length; c++) {
+      const value = channels[c][i];
+      if (!Number.isFinite(value)) throw new Error('Non-finite source PCM');
+      view.setFloat32(offset, value, true);
+      offset += 4;
+    }
+  }
+}
+
 /**
  * Encode a (possibly multi-channel) AudioBuffer to an interleaved PCM WAV.
  * Channels are interleaved frame-by-frame. Supports 8/16/24/32-bit depth.
@@ -167,11 +179,14 @@ export function encodeAudioBufferToWav(
 
   const channels: Float32Array[] = [];
   for (let c = 0; c < numChannels; c++) channels.push(buffer.getChannelData(c));
+  if (float32) {
+    writeFloatPcm(view, headerLength, channels, numFrames);
+    return out;
+  }
 
   let offset = headerLength;
   for (let i = 0; i < numFrames; i++) {
     for (let c = 0; c < numChannels; c++) {
-      if(float32){const value=channels[c][i];if(!Number.isFinite(value))throw new Error('Non-finite source PCM');view.setFloat32(offset,value,true);offset+=4;continue;}
       const s = Math.max(-1, Math.min(1, channels[c][i]));
       switch (bitDepth) {
         case 8:
