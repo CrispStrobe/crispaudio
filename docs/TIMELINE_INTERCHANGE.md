@@ -96,16 +96,19 @@ user-invoked tools. Neither adds a Python runtime to the PWA or desktop app.
 Their [checks](#edl-aaf-and-container-checks) are distinct from commercial
 application acceptance.
 
-**IX-05b and IX-06b/d** — Desktop Delivery imports and exports
+**IX-05b and IX-06b/c/d** — Desktop Delivery imports and exports
 [linked PCM AAF](DELIVERY.md#desktop-import-and-export) directly. Choose
-original links or [native trimmed packages](DELIVERY.md#trimmed-aaf-packages).
+original links, [native trimmed packages](DELIVERY.md#trimmed-aaf-packages)
+or [embedded PCM](DELIVERY.md#embedded-pcm-and-split-mono).
+Both trimmed modes support explicit stereo channel selection and split mono.
 The optional converter remains an independent check on the sample windows.
 [ALE](DELIVERY.md#avid-ale-media-logs) stays a separate editable media log.
 
-**IX-07a/b** — [Premiere inspection](DELIVERY.md#inspect-a-premiere-project)
+**IX-07a/b/c** — [Premiere inspection](DELIVERY.md#inspect-a-premiere-project)
 can hand a selected sequence to [cut review](DELIVERY.md#review-premiere-cuts).
 Review shows supported source and timeline intervals before any media
-assignment. Only Apply adds tracks.
+assignment. Optionally expand matching child timelines or supply renders.
+Only Apply adds tracks.
 
 ## Verification matrix
 
@@ -204,11 +207,13 @@ Premiere timing comparisons to the interchange job.
 | Path | Verified | Remaining |
 | --- | --- | --- |
 | Desktop AAF | [Rust](../aaf/src/lib.rs) and the [Python tests](../scripts/test-native-aaf.py) read each other's mono WAV and stereo AIFF, including mixed track rates, file clocks, reels and one-sample gaps. Missing media, mismatched lengths, broken chains, fades and overwrites fail. [Independent evidence](AAF_LIBRARY_EVALUATION.md) covers 12 Python exports, 12 Rust relinks, 20 Rust packages, four Craft-authored AAFs and one deliberately shifted edit. | Open linked AAFs on each desktop OS, test real picker permissions, then check audible output, channel order and slip limits in a DAW. |
-| Native AAF handles | [Rust package](../aaf/src/package.rs), [filesystem tests](../aaf/src/package/tests.rs) and [job tests](../aaf/src/package/queue.rs) cover all five handle lengths, byte counts, odd padding, fractional clocks, changed sources, cancellation during copying and after readback, space and destination collisions. 12 crate tests passed on Linux. Standalone cross-checks compiled for Windows x64 and Apple silicon. [Python comparisons](../scripts/test-native-aaf.py) matched complete WAV bytes, AIFF channel order, mixed rates and rebased offsets. | Run real desktop dialogs on each OS, stress large media, disconnects and low space. Absolute links require relinking after relocation. No automatic path remapping. |
-| Delivery interaction | [Chromium 149](../scripts/browser_aaf.py) drove the built English and German UI with simulated Tauri dialogs and IPC. It relinked a moved 48 kHz recording, applied cuts, selected the original and wrote via the real Rust example. pyaaf2 reopened the linked result after removal of the WAV. At 375 px the same test also previewed a zero-handle package without publishing, then saved, opened and checked both trimmed WAVs. [Component tests](../tests/unit/components/CutExchangeControls.test.tsx) also exercise Undo and stale reads. | Webview, Tauri command dispatch and physical file grants need separate checks. |
+| Native AAF handles | [Rust package](../aaf/src/package.rs), [filesystem tests](../aaf/src/package/tests.rs) and [job tests](../aaf/src/package/queue.rs) cover all five handle lengths, byte counts, odd padding, fractional clocks, changed sources, cancellation during copying and after readback, space and destination collisions. 16 crate tests passed on Linux. Standalone cross-checks compiled for Windows x64 and Apple silicon. [Python comparisons](../scripts/test-native-aaf.py) matched complete WAV bytes, AIFF channel order, mixed rates and rebased offsets. | Run real desktop dialogs on each OS, stress large media, disconnects and low space. Absolute links require relinking after relocation. No automatic path remapping. |
+| Embedded AAF and split mono | [Native extractor](../aaf/src/package/extract.rs), [pyaaf2 cases](../scripts/test-embedded-aaf.py) and [Craft](AAF_LIBRARY_EVALUATION.md) verify both directions. The 54 embedded Craft cases add all five handle choices, split and single-channel selection, 24-bit signed ramps, raw windows and exact cut ranges. The independent Python suite detects a changed right-channel sample. | 48 MiB of raw PCM, 64 MiB total AAF. Verify real DAW acceptance, panning, large sessions and file grants. |
+| Delivery interaction | [Chromium 141](../scripts/browser_aaf.py) drove the built English and German UI with simulated Tauri dialogs and IPC. It relinked a moved 48 kHz recording, applied cuts, selected the original and wrote via the real Rust example. pyaaf2 reopened the linked result after removal of the WAV. At 375 px it checked both trimmed WAVs, exported split embedded audio, deleted the source, extracted four WAVs, compared every sample, selected the WAVs in reverse order and applied the edit. [Component tests](../tests/unit/components/CutExchangeControls.test.tsx) also exercise Undo and stale reads. | Webview, Tauri command dispatch and physical file grants need separate checks. |
 | ALE | [OTIO ALE 1.1.0](../scripts/verify-ale.py) read Delivery output and supplied the reverse case. [Browser tests](../scripts/browser_ale.py) at 375 px remapped three columns, changed a take and verified Unicode, duplicate reel labels and 29.97 DF intervals in both languages. | Actual bin import and export in Media Composer. |
 | Premiere | [Inspector](../src/lib/interchange/inspectPremiere.ts) read 80 public projects with 201 media records. For 66 paired ExtendScript dumps, [external comparisons](../scripts/verify-premiere.mjs) matched 117 sequences and 143 path labels. [Browser checks](../scripts/browser_premiere.py) exercised direct-media filtering, malformed replacement and complete JSON reports in both languages at 375 px. | Stored paths do not establish file availability. |
-| Premiere cuts | [Native reader](../src/lib/interchange/readPremiere.ts) matched 102 of the 117 paired sequences. The test also confirmed 15 expected rejections. The [comparison](../scripts/verify-premiere.mjs) covered 239 placements and 189 markers. [Independent synthetic cases](../scripts/verify-premiere-cuts.py) compare 25 and 30000/1001 fps, linked A/V, sequence origins, a region and a one-sample sound slip with hand-written FCP 7 XML and the official OTIO library. Moving the trim by another sample failed comparison as expected. Both languages completed selection, relinking, Apply and OTIO re-export in Chromium. | Only 51 of the public placements are file trims. The other 111 nested trims and 77 still placements need separately supplied renders. Test current camera projects and their own Premiere XML and OTIO returns. The public dumps and synthetic comparisons do not prove playback or rendering. |
+| Premiere cuts | [Native reader](../src/lib/interchange/readPremiere.ts) matched 102 of the 117 paired sequences. The test also confirmed 15 expected rejections. The [comparison](../scripts/verify-premiere.mjs) covered 239 placements and 189 markers. [Independent synthetic cases](../scripts/verify-premiere-cuts.py) compare 25 and 30000/1001 fps, linked A/V, sequence origins, a region and a one-sample sound slip with hand-written FCP 7 XML and the official OTIO library. Moving the trim by another sample failed comparison as expected. Both languages completed selection, relinking, Apply and OTIO re-export in Chromium. | Only 51 of the public placements are file trims. This default path treats 111 nested trims and 77 still placements as render references. Test current camera projects and their own Premiere XML and OTIO returns. The public dumps and synthetic comparisons do not prove playback or rendering. |
+| Premiere expansion | [Opt-in placement](../src/lib/interchange/expandPremiere.ts) matched 40 of 56 nested parent sequences in the same paired dumps. The 86 placements include 84 from child tracks and 46 held stills. The remaining 16 parents produced expected refusals. [Synthetic tests](../tests/unit/lib/readPremiere.test.ts) cover two levels, repeated instances, split A/V, rate mismatches and the depth limit. XML and OTIO checks compare both flat and expanded trims at both rates. Chromium exercised a child trim starting 12,001 samples into the recording, Apply and OTIO export in both languages. | Only root markers transfer. Compare actual multicam and mixed-rate projects using separate renders. |
 
 Reproduce after the packages above and `npm ci`. Use Rust stable. The
 standalone AAF crate declares 1.88, consistent with the locked time crate.
@@ -221,6 +226,7 @@ python3 scripts/verify-premiere-cuts.py
 cargo test --locked --manifest-path aaf/Cargo.toml
 cargo build --locked --manifest-path aaf/Cargo.toml --example exchange
 python3 scripts/test-native-aaf.py aaf/target/debug/examples/exchange
+python3 scripts/test-embedded-aaf.py aaf/target/debug/examples/exchange
 python3 scripts/verify-craft-aaf.py --native aaf/target/debug/examples/exchange
 npx vite build
 python3 -m playwright install chromium --only-shell
@@ -420,9 +426,13 @@ stable. Run IX-12 for each format as it becomes available.
   embedded essence, split channels, processing, OMF and Edit Protocol
   compliance separately.
 
-- **IX-06c · Embedded audio and OMF** — Pending. Qualify embedded
-  essence independently of external WAVs. Check split-mono selection,
-  channel order and loss reports. Treat OMF 2 separately.
+- **IX-06c · Embedded PCM and split mono** — [Desktop read and write](DELIVERY.md#embedded-pcm-and-split-mono)
+  use a PCMDescriptor and one EssenceData stream per output cut.
+  The extractor matches file source IDs before materializing numbered
+  WAVs. Selection of left, right or both channels in separate tracks
+  also works for trimmed external WAVs. The publication check compares
+  the reopened composition and every PCM byte. The comparison matrix
+  above covers the supported profile. OMF 2 remains separate and open.
 - **IX-06d · Native consolidation** — [Desktop package workflow](DELIVERY.md#trimmed-aaf-packages)
   writes a linked AAF and one integer PCM WAV per cut. The preview
   freezes the explicit source selections, destination and handle windows.
@@ -440,8 +450,13 @@ stable. Run IX-12 for each format as it becomes available.
   use integer tick arithmetic, direct object references, explicit link
   groups, static lane mute, marker ranges and separately identified nested
   renders. Preserve the inventory and report rejected edits. Extend to
-  bin mapping, nested expansion and selected motion and audio controls
-  after testing against more projects. Leave the native project untouched.
+  bin mapping and selected motion and audio controls after testing
+  against more projects. Leave the native project untouched.
+- **IX-07c · Nested expansion** — Intersect each child interval with
+  the parent trim in integer ticks before converting to seconds.
+  Preserve the requested media kind, static track mute and links local
+  to each placement. Enforce depth, visit and output budgets. Render
+  mode remains available for incompatible sequences.
 - **Done when** a versioned set of own projects matches their reviewed OTIO/XML
   equivalents and imported media can be relinked. Return edits via interchange.
 
@@ -449,7 +464,8 @@ stable. Run IX-12 for each format as it becomes available.
 
 The native AAF package implements the trimmed WAV path. It duplicates
 repeated uses intentionally so each delivered file exposes only its own
-window. Shared collection across formats and automatic relocation remain open.
+window. Embedded PCM is independently movable within its size limit.
+Shared collection across formats and automatic relocation remain open.
 
 - Offer reference-only, collected originals, trimmed handles, selected processed
   derivatives and full OTIOZ bundles. Reuse current collection, file ownership,

@@ -141,13 +141,15 @@ slate and stereo reference.
 rates, reel mapping and a single picture lane. Selected nested FCPXML
 containers flatten to cuts. [Linked PCM AAF](DELIVERY.md#linked-pcm-aaf)
 supports whole-file links and [native handle consolidation](DELIVERY.md#trimmed-aaf-packages)
-with preview, cancellation and verified publication.
+with preview, cancellation and verified publication. [Embedded PCM](DELIVERY.md#embedded-pcm-and-split-mono)
+adds portable AAFs, extraction to numbered WAVs, stereo selection and
+split mono. Both trimmed modes preserve sample-based file origins.
 [Independent AAF checks](AAF_LIBRARY_EVALUATION.md) cover three binary
 implementations. Delivery also includes [ALE logging](DELIVERY.md#avid-ale-media-logs)
-and [Premiere cut review](DELIVERY.md#review-premiere-cuts) with separate
-render references for nests and stills. Keep real DAW and editor returns,
-desktop picker and relocation checks, embedded AAF, split mono, OMF 2,
-nested timeline expansion and selective rendering open.
+and [Premiere cut review](DELIVERY.md#review-premiere-cuts) with optional
+recursive expansion of eligible child timelines. Render references remain
+available for nests and stills. Keep real DAW and editor returns, desktop
+picker and relocation checks, OMF 2, pan mapping and selective rendering open.
 
 - Searchable local file/region browser with cancellable audition; portable session
   templates; project snapshots/version comparison and useful navigation.

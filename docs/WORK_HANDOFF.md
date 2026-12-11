@@ -1,6 +1,26 @@
 # Engineering checkpoint and remaining work
 
-Delivery checkpoint, 11 December 2026. Start with
+### 11 December 2026 · Embedded AAF and nested Premiere edits
+
+Start with [embedded PCM and split mono](DELIVERY.md#embedded-pcm-and-split-mono),
+[Premiere review](DELIVERY.md#review-premiere-cuts) and the
+[verification commands](TIMELINE_INTERCHANGE.md#desktop-aaf-ale-and-premiere-inspection).
+
+- IX-06c uses the native preview token and the same clamped copy windows
+  as IX-06d. Keep raw stream bytes separate from RIFF padding. Extraction
+  uses a fresh directory, numbered files, then explicit user selection.
+  Preserve the linked-only reader and reject mixed graphs. Check the
+  [102-case comparison](AAF_LIBRARY_EVALUATION.md) after codec changes.
+- IX-07c is opt-in. The original render path and inventory remain usable.
+  Recheck both render and expanded expectations against the pinned corpus
+  after changes to source intervals, link groups or static track mute.
+- Next, test physical desktop grants and a round trip through a DAW.
+  Check split panning, one-sample slips, handle limits, clock labels and
+  imported media after moving only the AAF. Record the application build
+  and settings. For longer material, plan a file-backed codec and a shared
+  relocation workflow for linked AAF, OTIO and FCPXML. OMF 2 remains open.
+
+Earlier delivery checkpoint, 11 December 2026. Start with
 [trimmed AAF packages](DELIVERY.md#trimmed-aaf-packages),
 [Premiere cut review](DELIVERY.md#review-premiere-cuts) and the
 [verification matrix](TIMELINE_INTERCHANGE.md#desktop-aaf-ale-and-premiere-inspection).

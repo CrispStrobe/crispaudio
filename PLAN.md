@@ -40,21 +40,24 @@ media logs with editable mappings. [IX-06](docs/DELIVERY.md#linked-pcm-aaf)
 reads and writes linked PCM AAF directly on desktop.
 [IX-06d](docs/DELIVERY.md#trimmed-aaf-packages) adds cancellable native
 consolidation, preview and lossless WAVs with actual head and tail counts.
+[IX-06c](docs/DELIVERY.md#embedded-pcm-and-split-mono) adds self-contained
+trimmed PCM, extraction and optional split, left-only and right-only delivery.
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
-implementations and a deliberate one-sample mismatch.
+implementations, 102 exchange cases and a deliberate one-sample mismatch.
 [IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain
 and compressed .prproj files. [IX-07b](docs/DELIVERY.md#review-premiere-cuts)
 imports selected normal-speed A/V cuts, explicit links and sequence markers.
-Nested sequences and stills need separately rendered replacements.
+IX-07c optionally expands compatible child sequences, preserving parent trims
+and mute. Stills and unsupported nests need rendered replacements.
 See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 for exact coverage and omissions.
 
 **Next** — Run the [slate and stereo return exercise](docs/TIMELINE_INTERCHANGE.md#editor-return-exercise)
 in Premiere, Resolve and Final Cut. Check real dissolves and ticks independently.
-Open the linked and consolidated AAF fixtures in actual DAWs. Check both
-channels, slip by one sample and measure the available handles. Follow with
-split channels, embedded AAF and OMF 2. Check moved packages and long
-recordings on each desktop filesystem. For IX-07b compare more native
+Open linked, consolidated and embedded AAFs in actual DAWs. Check both
+channels, split panning, one-sample slips and actual handles. Test the
+extraction picker, moved packages and long recordings on each desktop OS.
+Keep OMF 2 separate. For IX-07b/c compare more native
 Premiere projects with matching editor-exported XML and OTIO files,
 especially mixed camera audio and nested timelines. Verify ALE in Media Composer. Desktop
 picker tests on each OS and full rendered sync qualification remain open.

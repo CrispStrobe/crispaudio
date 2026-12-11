@@ -17,6 +17,7 @@ speech-free media and removes it before the independent Craft reader runs.
 ```sh
 python3 -m pip install pyaaf2==1.7.1
 cargo build --locked --manifest-path aaf/Cargo.toml --example exchange
+python3 scripts/test-embedded-aaf.py aaf/target/debug/examples/exchange
 python3 scripts/verify-craft-aaf.py --native aaf/target/debug/examples/exchange
 ```
 
@@ -33,15 +34,38 @@ path accordingly. No DAW, user project or original media is needed.
 | Desktop Rust → Craft and Python | The same 12 cases pass after the native reader loads the Python composition and the native writer links explicitly selected media. Python generates the handle copies. Craft checks the rewritten timing and locators. Python reopens both AAFs offline and compares complete edit models, including file clocks, fractional frame tags, reel, clip names, bit depth and channel counts. |
 | Native Rust packages → Craft | 20 additional cases cross 44.1 and 48 kHz, 24-bit mono and stereo and all five handle settings. Rust copies the PCM and writes the AAF. After the WAVs are removed, Craft resolves the recorded references within the composition. The test compares each complete captured sample window with the original ramp, checks offsets, file extents, gaps and ordered tracks, and matches the preview byte count. |
 | Craft → Python and desktop Rust | Four independently authored linked PCMDescriptor files use 512-byte sectors for mono and 4096-byte sectors for stereo. Both offline readers match the expected names, drop-frame start, edit sample positions, durations, channels, sample rate and URL. Python also checks the 24-bit depth. The Craft writer reports rounding to whole edit units. The sound edits match exactly. |
+| Native embedded → Craft Preview | 50 cases cover 44.1 and 48 kHz, each at all five handle lengths. At each rate the input is mono or stereo. Stereo uses keep, split, left-only and right-only modes. After removal of the originals, Craft reads each full PCM stream and separately requests its edit range. Both byte sequences match independent signed ramps. The comparison includes the two-hour gap, source offsets, one-sample cuts, silence, track order, rates, drop-frame clock and absent locator paths. |
+| Craft embedded → native | Four files cover both rates and channel counts with 512-byte or 4096-byte sectors. The Rust extractor recreates WAVs whose complete PCM matches the ramp and returns the expected two source trims, original timing and clip names. |
 
-The three directions above plus native packages cover **48 exchange
-cases** and a separate deliberate one-sample mismatch. The
+The matrix covers **102 exchange cases** (48 linked and 54 embedded)
+and a separate deliberate one-sample timing mismatch. The
 [native fixture suite](../scripts/test-native-aaf.py) additionally compares
 the Rust preview and files against the Python handle planner and copier.
 At every handle setting it checks mixed 16-bit mono WAV and 24-bit stereo
 AIFF, repeated uses, a one-sample EOF cut, both channels, fractional file
 clocks, and reopens the composition after moving the folder. Parsing a
 moved AAF does not establish successful media relinking in a DAW.
+
+### Embedded PCM cross-checks
+
+The [separate pyaaf2 suite](../scripts/test-embedded-aaf.py) verifies eight
+embedded combinations of channels and handles, linked split WAVs, 24-bit
+big-endian stereo crossing a 65,536-frame copy boundary and 32-bit mono.
+It checks file origins, gaps, descriptor properties, raw bytes, RIFF padding
+and extraction after removing originals. Deliberately altering one sample
+on the right fails the independent byte comparison. A pyaaf2-authored
+16-bit AAF reorders two identically named sources and repeats a cut source.
+The native reader matches file IDs and generates numbered filenames.
+Seven malformed cases fail before publication. Preview accepts exactly
+48 MiB of audio and rejects one extra 32-bit sample.
+
+Craft's seekable Preview provides embedded PCM ranges. Its strict turnover
+reader remains the linked-file comparison. The pinned Craft writer uses
+the explicit little-endian stream marker `L`, while pyaaf2 uses `U`.
+CrispAudio reads both and writes `U`. Both independent readers accepted
+CrispAudio output. Direct pyaaf2 1.7.1 access to a Craft-authored stream
+failed on the marker, so the four embedded return cases use the native
+extractor. No commercial DAW or OMF result follows from these checks.
 
 ## Library choice
 
@@ -79,7 +103,7 @@ by [a maintainer script](../scripts/aaf-dictionary.py) using pyaaf2 1.7.1
 with extensions disabled. It contains standard definitions and identification
 metadata, no compositions or essence. CI regenerates it and compares its
 bytes with the committed file. The native writer creates the composition,
-masters, sources, descriptors, locators, slots, edit items and generation
+masters, sources, descriptors, locators or essence streams, slots, edit items and generation
 identifiers at export time. It uses no Python at runtime. The checkout includes
 the [pyaaf2 notice](../aaf/LICENSE-pyaaf2) and [cfb notice](../aaf/LICENSE-cfb)
 under `aaf/`. Craft stays in the separate test program.

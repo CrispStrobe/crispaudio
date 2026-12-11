@@ -354,15 +354,29 @@ allows up to 512 sequences, 10,000 media records, 4,096 track visits and
 2. Match the listed sources or select **Audio only** for a mixed sequence.
    Unique absolute paths can match already loaded sources. No media is
    fetched from project paths. Offline, proxy or conflicting references
-   need manual assignment. For a nested edit supply a render of the complete
-   child sequence from zero, separately for each required kind of media.
-   For a still supply a held video long enough for its longest use. Every
-   use starts at zero. Child timelines and still images remain external.
+   need manual assignment. By default each nested sequence needs a full
+   render from zero, separately for picture and sound. For a still supply
+   a held video long enough for its longest use. Every still starts at zero.
 3. **Save review report** records the selected sequence ID, direct nested
    IDs, reviewed tracks, cuts, link groups, marker names and ranges, plus
    warnings. Check names before sharing. **Add as new tracks** applies
    everything in one undoable step after the media checks. Selecting a
    different sequence discards pending assignments.
+
+**Expand nested sequences into editable cuts** is optional. Select it before
+review to replace each eligible sequence reference with the child clips
+inside its source interval. Picture references place only video. Audio
+references place only sound. Parent and child track mute both apply. The
+child's display timecode does not shift the edit. Each placement has its
+own links. Only explicitly paired uses of the same child preserve its A/V
+links across tracks. Check the track order and solo each side of a split edit.
+
+Expansion requires matching picture rates and compatible known dimensions
+for video, or matching sample rates for sound. The main sequence keeps its
+markers. Children can be nested eight levels deep, with a 50,000-visit
+budget across repeated rows and clips. A multicam warning, unsupported
+child or out-of-bounds trim can block expansion. Clear the option and
+review renders in that case. The separate inspection filter stays direct.
 
 The reader accepts normal-speed cuts and gaps, static track mute,
 explicit links (including split edits), sequence markers and regions.
@@ -381,15 +395,15 @@ tracks, 10,000 cuts, 512 media references and 2,000 sequence markers.
 
 ### Desktop import and export
 
-The desktop **Timeline exchange** panel reads and writes a limited linked
-PCM profile in Rust. It needs no Python installation. Use trusted AAFs.
+The desktop **Timeline exchange** panel reads and writes linked and
+[embedded PCM](#embedded-pcm-and-split-mono) in Rust. It needs no Python installation. Use trusted AAFs.
 The web and mobile apps retain OTIO exchange.
 
 1. Choose **Import linked AAF**. Review the sequence clock, tracks, source
    paths and channels. Incoming paths are labels. Only unambiguous matches
    to loaded local sources are preselected. Choose any remaining recordings
    yourself. **Add as new tracks** applies the reviewed edit in one Undo step.
-2. To export, choose **Review cut exchange → Linked AAF audio · PCM**.
+2. To export, choose **Review cut exchange → AAF audio · PCM**.
    Review omitted processing and the complete recording paths. Use
    **Select original recordings** to authorize the listed WAV or AIFF files.
    Repeat for additional directories. Changing the project invalidates review.
@@ -411,7 +425,7 @@ slip in the receiving application before relying on the result.
 
 The native reader accepts a single flat audio composition with sample-based
 sound slots, filler and simple master-to-file links. It reads compact WAVE,
-AIFF and PCM descriptors. The writer emits WAVE or AIFF descriptors.
+AIFF and PCM descriptors. Linked exports use WAVE or AIFF descriptors.
 Use mono or interleaved stereo integer PCM at 16, 24 or 32 bits and
 8–384 kHz. Each track has one sample rate. The reader limits AAF size
 to 64 MiB, the edit model to 8 MiB, and the project to 128 tracks, 512
@@ -433,7 +447,7 @@ use the same recording. This mode accepts up to 512 cuts.
    space for the AAF and filesystem overhead. Preview writes no files.
 2. **Save AAF and WAVs** copies the reviewed sample ranges without
    resampling or mixing. AIFF integer samples change byte order for WAV.
-   Channel order and bit depth stay fixed. Ancillary file metadata is
+   The default preserves interleaving. All modes preserve bit depth. Ancillary file metadata is
    omitted. File timecode advances to the first copied sample, which can
    fall between picture frames.
 3. **Cancel copy** requests cancellation until publication. Wait for the
@@ -447,6 +461,51 @@ use the same recording. This mode accepts up to 512 cuts.
    copies by absolute path. Relink them to the new folder after moving if
    required. **Save review report** includes the preview in `aafDelivery`.
    Its `handles` field is null for original links and zero for an exact trim.
+
+### Embedded PCM and split mono
+
+Use **Embed trimmed PCM with handles** for a single portable AAF. Pick the
+recordings and handle duration as for trimmed WAVs. Review the sample
+counts, channel choices and PCM bytes, then choose **Save embedded AAF**.
+The new folder contains only `edit.aaf`. Move that file on its own.
+There are no external recording paths in its descriptors. Clip names,
+track labels and reel tags still travel with it. Keep the review report
+private if it contains original paths. Choose zero handles to exclude
+unused samples outside the cuts.
+
+Both trimmed modes offer the following choices under **Stereo recordings**.
+
+| Choice | Result |
+| --- | --- |
+| Keep stereo | One interleaved source per stereo cut. |
+| Split into two mono tracks | Each track containing stereo becomes adjacent L and R tracks. Check panning in the receiving editor. Mono clips occur once on the first track, with a gap on the second. |
+| Left channel only or Right channel only | One mono source per cut. The other stereo channel is discarded. Mono clips retain their original samples. |
+
+The limit is 128 tracks and 512 cuts **after** splitting. All five handle
+settings use the same clamped integer sample windows. Embedded export
+and extraction allow 48 MiB of raw PCM in a 64 MiB AAF. A minute of
+48 kHz, 24-bit stereo takes 17,280,000 bytes before handles. Count every
+use of repeated media. Use trimmed WAVs for larger deliveries.
+
+1. Choose **Import embedded AAF**, select a trusted file, enter a new
+   folder name and choose **Choose destination and extract WAVs**.
+   The reader checks the composition, descriptor and stream lengths.
+   It publishes numbered WAVs in a new folder without overwriting files.
+   An existing destination stops extraction.
+2. Choose **Select all extracted WAVs** and select the entire set in the
+   new folder. The app matches the exact paths regardless of picker order.
+   A failed batch leaves current assignments intact. Individual selection
+   is also available. Check rates, channels and assignments before Apply.
+3. Choose **Add as new tracks**. Undo reverses the timeline change.
+   The extracted files remain on disk after Undo or cancellation of review.
+   Keep them with the project.
+
+Embedded import expects a single flat audio composition with sample-rate
+tracks, a master and a file source per recording, packed little-endian
+integer PCM and no external locators. An edit can reuse a recording.
+Mixed linked and embedded graphs, compressed audio, external channel maps,
+effects, gain, fades, pan automation and OMF are outside this profile.
+See [verified cases and limits](AAF_LIBRARY_EVALUATION.md).
 
 ### Optional OTIO converter and handles
 
