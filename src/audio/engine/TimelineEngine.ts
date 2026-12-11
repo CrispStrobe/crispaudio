@@ -311,7 +311,7 @@ export class TimelineEngine {
    * A seek, stop or new graph cancels pending reads as well as scheduled nodes.
    * Resolve false on supersession, with no late start or stale error. */
   async playStreaming(project: TimelineProject, start: number, end: number,
-    onFault: (error: unknown) => void): Promise<boolean> {
+    onFault: (error: unknown) => void, onEnd?: () => void): Promise<boolean> {
     this.stop();
     if (hasNativeEffects(project)) throw new Error('pcmRegion.residentOnly');
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start ||
@@ -330,6 +330,22 @@ export class TimelineEngine {
       const origin = Math.ceil((ctx.currentTime + 0.1) * ctx.sampleRate / 128) * 128;
       this.buildPlayback(project, start, end, undefined, sources, true, origin / ctx.sampleRate, stream);
       stream.start(origin);
+      if (onEnd) {
+        // Trailing silence and resident clips can outlast every streamed voice.
+        // A single silent frame keeps the range boundary on the audio clock.
+        const boundary = ctx.createBufferSource();
+        boundary.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+        boundary.connect(this.masterGain);
+        this.activeSources.push(boundary);
+        boundary.onended = () => {
+          boundary.onended = null;
+          if (this.stream !== stream) return;
+          this.stop();
+          onEnd();
+        };
+        const length = Math.round(end * ctx.sampleRate) - Math.round(start * ctx.sampleRate);
+        boundary.start((origin + length) / ctx.sampleRate);
+      }
       if (ctx.currentTime > origin / ctx.sampleRate) throw new Error('pcmRegion.missed');
       return true;
     } catch (error) {

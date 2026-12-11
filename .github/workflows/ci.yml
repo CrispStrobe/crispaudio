@@ -62,6 +62,7 @@ jobs:
       - run: python3 scripts/verify-fade-curves.py
       - run: node scripts/verify-linked-playback.mjs
       - run: python3 scripts/verify-linked-timeline.py
+      - run: python3 scripts/verify-linked-transport.py
       - run: python3 scripts/verify-streaming-effects.py
       - run: node scripts/measure-streaming-effects.mjs
       - run: python3 scripts/verify-streaming-mixdown.py --native aaf/target/debug/examples/otioz

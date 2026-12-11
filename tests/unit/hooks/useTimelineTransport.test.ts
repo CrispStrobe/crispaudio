@@ -133,24 +133,31 @@ it.each([false,true])('joins source cleanup before compatible arrangement, respe
  await act(async()=>release());expect(resume).toHaveBeenCalledTimes(cancel?0:1);expect(engine.play).toHaveBeenCalledTimes(cancel?0:1);hook.unmount();
 });
 
-it('holds position during initial file reads, reschedules seeks and ignores a superseded failure', async () => {
-  const first = Promise.withResolvers<boolean>(), second = Promise.withResolvers<boolean>();
-  const playStreaming = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-  const streaming = {...engine, playStreaming, playbackAnchor: () => ({frame: 105 * 48000, timeline: 12})};
-  const ref = {current: streaming as unknown as TimelineEngine};
+function linkedSession() {
   const state = useProjectStore.getState();
   const clip = {id: 'c', trackId: 't', sourceId: 'a', startTime: 0, duration: 20, effects: []};
   const track = {id: 't', segments: [clip], volume: 1, muted: false, solo: false, pan: 0};
   useProjectStore.setState({project: {...state.project, tracks: [track]} as typeof state.project,
     sources: new Map([['a', {regions: {}}]]) as typeof state.sources});
+  return state;
+}
+
+it('holds position during initial file reads, reschedules seeks and ignores a superseded failure', async () => {
+  const first = Promise.withResolvers<boolean>(), second = Promise.withResolvers<boolean>();
+  const playStreaming = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const streaming = {...engine, playStreaming, playbackAnchor: () => ({frame: 105 * 48000, timeline: 12})};
+  const ref = {current: streaming as unknown as TimelineEngine};
+  const state = linkedSession();
   const hook = renderHook(() => useTimelineTransport(ref, audio));
   await act(async () => { state.setIsPlaying(true); });
-  expect(playStreaming).toHaveBeenCalledWith(expect.anything(), 2, 20, expect.any(Function));
+  expect(playStreaming).toHaveBeenCalledWith(expect.anything(), 2, 20, expect.any(Function), expect.any(Function));
   currentTime = 103;
   tick();
   expect(useProjectStore.getState().playheadPosition).toBe(2);
   act(() => state.setPlayheadPosition(12));
-  expect(playStreaming).toHaveBeenLastCalledWith(expect.anything(), 12, 20, expect.any(Function));
+  expect(playStreaming).toHaveBeenLastCalledWith(expect.anything(), 12, 20, expect.any(Function), expect.any(Function));
+  act(() => playStreaming.mock.calls[0][4]());
+  expect(useProjectStore.getState().isPlaying).toBe(true);
   await act(async () => { first.reject(new Error('stale')); second.resolve(true); });
   tick();
   expect(useProjectStore.getState().playheadPosition).toBe(12);
@@ -160,5 +167,31 @@ it('holds position during initial file reads, reschedules seeks and ignores a su
   expect(engine.play).not.toHaveBeenCalled();
   act(() => playStreaming.mock.calls[1][3](new Error('ejected')));
   expect(useProjectStore.getState().isPlaying).toBe(false);
+  hook.unmount();
+});
+
+it('loops linked ranges from the exact cut and stops without a display tick', async () => {
+  const state = linkedSession();
+  const playStreaming = vi.fn().mockResolvedValue(true);
+  const ref = {current: {...engine, playStreaming} as unknown as TimelineEngine};
+  state.setEditRange(3, 5);
+  state.setLoopEnabled(true);
+  const hook = renderHook(() => useTimelineTransport(ref, audio));
+  await act(async () => state.playEditRange());
+  currentTime = 102.25;
+  tick(); // The animation frame wins the race, but cannot restart the graph.
+  expect(playStreaming).toHaveBeenCalledOnce();
+  expect(useProjectStore.getState().playheadPosition).toBe(5);
+  for (let pass = 0; pass < 3; pass++) {
+    currentTime += 2.123;
+    await act(async () => playStreaming.mock.calls[pass][4]());
+    expect(playStreaming).toHaveBeenCalledTimes(pass + 2);
+    expect(playStreaming.mock.calls[pass + 1].slice(1, 3)).toEqual([3, 5]);
+    expect(useProjectStore.getState()).toMatchObject({playheadPosition: 3, isPlaying: true, rangePlayback: true});
+  }
+  act(() => state.setLoopEnabled(false));
+  act(() => playStreaming.mock.calls[3][4]());
+  expect(useProjectStore.getState()).toMatchObject({playheadPosition: 5, isPlaying: false, rangePlayback: false});
+  expect(callbacks.size).toBe(0);
   hook.unmount();
 });

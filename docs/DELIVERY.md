@@ -702,6 +702,11 @@ responding or playback falls behind, check the recording and restart
 from the desired position. For sample editing, freezing, native plug-ins
 or recording against the mix, work with independent excerpts.
 
+When looping a linked project or selection, each repeat starts at the
+first frame of the chosen range. Allow a short pause while the editor
+buffers the next pass. Playback can continue without screen updates as
+long as the browser keeps audio and file access active.
+
 **Save project** keeps a reference for each linked recording. Back up
 the recordings alongside the project. The project alone cannot restore
 them. Opening a saved project or recovering the arrangement asks you to

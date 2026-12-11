@@ -81,10 +81,11 @@ and recovery v5.
   use transactional publication up to 64 GiB with automatic ZIP64 and
   RF64. Verify large writes and independent readback in Linux CI.
 - **IX-08f.20a–c** · Four-hour signal checks cover generated inputs.
-  Record and play four independent microphones on physical hardware.
-  Repeat under storage pressure, background playback, seeks, loops
-  and drive removal before setting device-specific limits. Test the
-  real native picker and large-file support on each destination volume.
+  [Linked transport tests](scripts/verify-linked-transport.py) cover
+  loop restarts without display updates, competing seeks and file loss.
+  Repeat with four physical microphones, background playback, storage
+  pressure and drive removal before setting device-specific limits.
+  Verify the native picker and large files on each destination volume.
 - **IX-08f.21** · Compare a band-limited converter against the continuous
   linear reader with off-grid trims, spectral tests and long clocks.
   Follow with IX-09d selective interchange renders and IX-06f large AAF.

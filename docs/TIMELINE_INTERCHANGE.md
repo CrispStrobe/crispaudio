@@ -834,7 +834,7 @@ and the archive limit still apply to their original operations.
 | Package | Implementation | Boundary |
 | --- | --- | --- |
 | .14 | [Frame reads](../src/lib/timelineSource.ts) for resident or file PCM | Mono or stereo WAV and RF64 for links |
-| .15 | [Rolling queue](../src/audio/engine/TimelineStream.ts) with seek cancellation | No gapless loop guarantee |
+| .15 | [Rolling queue](../src/audio/engine/TimelineStream.ts) with seek cancellation | Each loop buffers again before restarting |
 | .16 | [Continuous mixer graph](../src/audio/engine/TimelineEngine.ts) | Web Audio playback, excluding native inserts |
 | .17 | [Block mixdown](../src/lib/streamingMixdown.ts) for project or range | Built-in effects and routing with retained state. Native inserts excluded |
 | .18 | [Verified links](../src/lib/pcmLinks.ts) for save, reopen and recovery | User supplies missing files before the arrangement is installed |
@@ -851,6 +851,15 @@ voice disconnects and leaves the queue. One-frame silent wakeups drive
 refills from the audio clock and skip long gaps. A missed deadline or a
 read error stops the graph. A new generation invalidates outstanding
 reads, including reads that finish after a stop.
+
+**.20b · Range endings and loops.** A one-frame silent source marks the
+end of the transport range on the audio clock, including any trailing
+silence. The transport ignores events from superseded graphs. Display
+refresh only updates the cursor. The current loop switch determines
+whether the boundary stops playback or primes a fresh graph from the
+range start. This preserves the opening samples when a display update
+arrives late. Repeated passes have a gap for priming and scheduling.
+The browser can still suspend audio, file access or event delivery.
 
 The source offset and absolute output frame determine every read. Linear
 interpolation supports unequal rates and fractional offsets without a
@@ -943,6 +952,7 @@ npm run build
 npm test -- TimelineStream useTimelineTransport PcmRegionImport pcmDetail pcmLinks recovery streamingMixdown
 node scripts/verify-linked-playback.mjs
 python3 scripts/verify-linked-timeline.py
+python3 scripts/verify-linked-transport.py
 python3 scripts/verify-streaming-effects.py
 node scripts/measure-streaming-effects.mjs
 cargo build --locked --release --manifest-path aaf/Cargo.toml --example otioz
@@ -964,6 +974,15 @@ six positions per channel per block. The expected 57,600 blocks contain
 2,764,800,000 source frames. With three seconds of lookahead the four
 queues together use at most 4,608,000 bytes of scheduled output. This
 excludes source caches and browser overhead.
+
+The [transport check](../scripts/verify-linked-transport.py) runs the
+React hook in Chromium with display callbacks suppressed. It checks
+7,201-frame range passes, switching loop off and ending a single pass.
+It then issues 25 pairs of competing seeks across four sparse four-hour
+RF64 files and verifies 100 stereo starts on a shared clock. Deleting
+one file after priming must stop the graph on a subsequent read. This
+simulates a missing file. Drive ejection, operating-system suspension
+and sustained recording still need a physical test.
 
 The Chromium playback test captures 228,000 stereo frames from a real-time
 AudioWorklet and compares them with a resident graph, including a delay

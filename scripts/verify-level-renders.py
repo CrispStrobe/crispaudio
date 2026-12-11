@@ -25,7 +25,8 @@ SCALE = 1 << 23
 SERVER = """
 import {createServer} from 'vite';
 const server = await createServer({configFile:false, logLevel:'error',
-  server:{host:'127.0.0.1',port:0,hmr:false,watch:null},optimizeDeps:{noDiscovery:true}});
+  server:{host:'127.0.0.1',port:0,hmr:false,watch:null},
+  optimizeDeps:{noDiscovery:true,include:JSON.parse(process.argv[1] ?? '[]')}});
 await server.listen();
 console.log(server.resolvedUrls.local[0]);
 process.stdin.resume();
@@ -34,8 +35,8 @@ process.stdin.on('end', async () => {await server.close();process.exit(0)});
 
 
 @contextmanager
-def vite():
-    with subprocess.Popen(['node', '--input-type=module', '-e', SERVER], cwd=ROOT,
+def vite(*, include=()):
+    with subprocess.Popen(['node', '--input-type=module', '-e', SERVER, json.dumps(include)], cwd=ROOT,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
         try:
             url = process.stdout.readline().strip()
