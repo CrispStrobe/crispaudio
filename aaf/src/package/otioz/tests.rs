@@ -271,3 +271,109 @@ fn rejects_bad_offsets_local_headers_payload_crcs_and_directory_records() {
     short[last].2.pop();
     reject(&short, size - 1);
 }
+
+fn wide_header(mut header: Vec<u8>, size: u64) -> Vec<u8> {
+    header[4] = 45;
+    header[18..26].fill(0xff);
+    header[28] = 20;
+    header.extend([1, 0, 16, 0]);
+    header.extend(size.to_le_bytes());
+    header.extend(size.to_le_bytes());
+    header
+}
+
+#[test]
+fn zip64_rejects_bad_fields_oversize_and_overflow_before_accepting_data() {
+    let (_, parts) = fixture();
+    let header = wide_header(parts[0].2.clone(), 5);
+    assert_eq!(local_size(&header, 0).unwrap(), 5);
+    for i in 0..header.len() {
+        assert!(local_size(&header[..i], 0).is_err());
+    }
+    for i in [4, 18, 22, 28, 41, 43, 45, 49, 53, 57] {
+        let mut bad = header.clone();
+        bad[i] ^= 1;
+        assert!(local_size(&bad, 0).is_err());
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let queue = Queue::default();
+    for size in [0, 1 << 32, u64::MAX] {
+        let output = dir.path().join("wide.otioz");
+        let token = queue.begin(OWNER, output, 1024, false).unwrap();
+        let bad = wide_header(parts[0].2.clone(), size);
+        assert!(queue.write(OWNER, &token, "header", 0, &bad).is_err());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn zip64_checks_size_only_offset_only_and_combined_fields_above_four_gib() {
+    // Synthesize the metadata after CRC acknowledgement. Never raise the
+    // queue limit, create large files or allocate the declared payloads.
+    let (_, parts) = fixture();
+    let mut entries = vec![];
+    let mut index = vec![];
+    let mut offset = 0u64;
+    for n in 0..5 {
+        let mut local = parts[4 * n.min(2)].2.clone();
+        if n >= 2 {
+            local[39] = b'1' + (n - 2) as u8;
+        }
+        if matches!(n, 2 | 4) {
+            local = wide_header(local, (1 << 32) + 4);
+        }
+        let length = local_size(&local, n).unwrap();
+        let mut central = [0; 46];
+        put(&mut central, 0, 0x02014b50);
+        central[4] = if n < 2 { 10 } else { 45 };
+        central[6..32].copy_from_slice(&local[4..30]);
+        central[6] = central[4];
+        central[30] = [0, 0, 20, 12, 28][n];
+        central[38] = 32;
+        put(&mut central, 42, u32::try_from(offset).unwrap_or(u32::MAX));
+        index.extend(central);
+        index.extend(&local[30..30 + local[26] as usize]);
+        if n >= 2 {
+            index.extend([1, 0, central[30] - 4, 0]);
+            if n != 3 {
+                index.extend(length.to_le_bytes().repeat(2));
+            }
+            if n != 2 {
+                index.extend(offset.to_le_bytes());
+            }
+        }
+        let end = offset + local.len() as u64 + length;
+        entries.push(Member {
+            start: offset,
+            end,
+            header: local,
+            crc: 0,
+        });
+        offset = end;
+    }
+    let size = index.len() as u64;
+    let mut tail = [0; 98];
+    put(&mut tail, 0, 0x06064b50);
+    tail[4] = 44;
+    tail[12] = 45;
+    tail[14] = 45;
+    tail[24] = 5;
+    tail[32] = 5;
+    tail[40..48].copy_from_slice(&size.to_le_bytes());
+    tail[48..56].copy_from_slice(&offset.to_le_bytes());
+    put(&mut tail, 56, 0x07064b50);
+    tail[64..72].copy_from_slice(&(offset + size).to_le_bytes());
+    tail[72] = 1;
+    put(&mut tail, 76, 0x06054b50);
+    tail[84] = 5;
+    tail[86] = 5;
+    put(&mut tail, 88, size as u32);
+    put(&mut tail, 92, u32::MAX);
+    index.extend(tail);
+    verify_index(&entries, offset, &index).unwrap();
+    for i in 0..index.len() {
+        index[i] ^= 1;
+        assert!(verify_index(&entries, offset, &index).is_err(), "byte {i}");
+        index[i] ^= 1;
+    }
+}

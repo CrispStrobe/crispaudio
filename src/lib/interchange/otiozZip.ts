@@ -1,6 +1,6 @@
 import {OTIO_MAX_BYTES} from './readOtio';
 
-// Write ZIP32. Read single-disk ZIP32 and ZIP64 without descriptors or comments.
+// Single-disk ZIP32 and ZIP64 without descriptors or comments.
 const maxBytes = 64 * 1024 * 1024;
 const localHeader = 30, directoryHeader = 46, endRecord = 22;
 const crcTable = Uint32Array.from({length: 256}, (_, i) => {
@@ -12,20 +12,42 @@ function check(ok: boolean) {
   if (!ok) throw new Error('otio.otiozLimit');
 }
 
-// The writer uses STORE and fixed ASCII names for all members.
-export function otiozSize(members: {name: string; size: number}[]): number {
+const sentinel = 0xffffffff;
+const zip64End = 56, zip64Locator = 20;
+type Entry = {name: string; size: number};
+type Placement = Entry & {offset: number; localExtra: number; centralExtra: number; wideOffset: boolean};
+
+// STORE with fixed ASCII names. Compute both sets of fields before touching
+// the sink. ZIP64 values are required *at* the reserved 32-bit sentinel.
+// The count and directory size always fit their classic fields (514 entries).
+function layout(members: Entry[], force: boolean) {
   check(members.length >= 3 && members.length <= 514);
-  let total = endRecord;
+  let offset = 0, directorySize = 0;
+  const entries: Placement[] = [];
   for (let i = 0; i < members.length; i++) {
     const expected = i === 0 ? 'version.txt' : i === 1 ? 'content.otio' :
       'media/' + String(i - 1).padStart(4, '0') + '.wav';
     check(members[i]?.name === expected);
     const {name, size} = members[i];
     check(Number.isSafeInteger(size) && size >= 0);
-    total += localHeader + directoryHeader + 2 * name.length + size;
-    check(total <= maxBytes);
+    const wideSize = force || size >= sentinel, wideOffset = force || offset >= sentinel;
+    const localExtra = wideSize ? 20 : 0;
+    const centralExtra = wideOffset ? (wideSize ? 28 : 12) : localExtra;
+    entries.push({name, size, offset, localExtra, centralExtra, wideOffset});
+    offset += localHeader + name.length + localExtra + size;
+    directorySize += directoryHeader + name.length + centralExtra;
   }
-  return total;
+  const wide = force || offset >= sentinel;
+  const trailer = endRecord + (wide ? zip64End + zip64Locator : 0);
+  const size = offset + directorySize + trailer;
+  check(Number.isSafeInteger(size));
+  return {size, entries, directorySize, trailer, wide};
+}
+
+export function otiozSize(members: Entry[]): number {
+  const {size} = layout(members, false);
+  check(size <= maxBytes);
+  return size;
 }
 
 // The Blob boundary provides an immutable snapshot. Read it in bounded slices
@@ -80,7 +102,7 @@ function makeChecksum(signal: AbortSignal) {
       const bytes = ArrayBuffer.isView(source)
         ? source.subarray(offset, offset + length)
         : await range(source, offset, length, signal);
-      for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
+      for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 255];
       offset += length;
       budget -= length;
       if (!budget) {
@@ -94,40 +116,78 @@ function makeChecksum(signal: AbortSignal) {
 }
 
 type Block = Uint8Array<ArrayBuffer>;
-type StreamMember = {name: string; size: number; blocks: AsyncIterable<Block>};
+type StreamMember = Entry & {blocks: AsyncIterable<Block>};
 /** Consume or copy data before resolving. WAV storage can be reused on the next pull. */
 export type OtiozSink = (kind: 'header' | 'data' | 'crc' | 'index', offset: number, bytes: Block) => Promise<void>;
 
-/** STORE requires a checksum before the payload. Fill it in once per member
- * after consuming its blocks. Never re-encode a source to compute its CRC. */
+/** Low-level seekable writer for native staging and large-file qualification.
+ * The wire size is independent of admission. The editor, Blob builder and
+ * desktop queue retain their caps. Force all fields wide to
+ * exercise the full native protocol on small recordings. */
+export function planOtiozStream(members: StreamMember[], mode: 'auto' | 'zip64' = 'auto') {
+  const plan = layout(members, mode === 'zip64');
+  const blocks = members.map(m => m.blocks);
+  return {
+    size: plan.size,
+    stream: (signal: AbortSignal, write: OtiozSink) => writeZip(plan, blocks, signal, write),
+  };
+}
+
 export async function streamOtiozZip(members: StreamMember[], signal: AbortSignal, write: OtiozSink) {
   signal.throwIfAborted();
-  const size = otiozSize(members);
+  const plan = planOtiozStream(members);
+  check(plan.size <= maxBytes);
+  await plan.stream(signal, write);
+}
+
+function zip64Extra(view: DataView, at: number, length: number, size?: number, offset?: number) {
+  if (!length) return;
+  view.setUint16(at, 1, true);
+  view.setUint16(at + 2, length - 4, true);
+  if (size !== undefined) {
+    view.setBigUint64(at + 4, BigInt(size), true);
+    view.setBigUint64(at + 12, BigInt(size), true);
+  }
+  if (offset !== undefined) view.setBigUint64(at + length - 8, BigInt(offset), true);
+}
+
+/** STORE requires a checksum before the payload. Fill it in once per member
+ * after consuming its blocks. Never re-encode a source to compute its CRC. */
+async function writeZip(
+  {size, entries, directorySize, trailer, wide}: ReturnType<typeof layout>,
+  blocks: AsyncIterable<Block>[], signal: AbortSignal, write: OtiozSink,
+) {
+  signal.throwIfAborted();
   const encoder = new TextEncoder();
   const checksum = makeChecksum(signal);
-  const directorySize = members.reduce((sum, f) => sum + directoryHeader + f.name.length, 0);
-  const directory = new Uint8Array(directorySize + endRecord);
+  const directory = new Uint8Array(directorySize + trailer);
   const c = new DataView(directory.buffer);
   let offset = 0, pos = 0;
-  for (const entry of members) {
+  for (const [i, entry] of entries.entries()) {
     signal.throwIfAborted();
+    const {localExtra, centralExtra, wideOffset} = entry;
+    check(offset === entry.offset);
     const filename = encoder.encode(entry.name);
-    const local = new Uint8Array(localHeader + filename.length);
+    const local = new Uint8Array(localHeader + filename.length + localExtra);
     const l = new DataView(local.buffer);
     l.setUint32(0, 0x04034b50, true);
     c.setUint32(pos, 0x02014b50, true);
-    c.setUint16(pos + 4, 10, true);
+    c.setUint16(pos + 4, centralExtra ? 45 : 10, true);
     c.setUint32(pos + 38, 32, true);
-    c.setUint32(pos + 42, offset, true);
-    for (const [view, start] of [[l, 4], [c, pos + 6]] as const) {
-      view.setUint16(start, 10, true);
+    c.setUint32(pos + 42, wideOffset ? sentinel : offset, true);
+    for (const [view, start, length] of [[l, 4, localExtra], [c, pos + 6, centralExtra]] as const) {
+      view.setUint16(start, length ? 45 : 10, true);
       view.setUint16(start + 8, 33, true);
-      view.setUint32(start + 14, entry.size, true);
-      view.setUint32(start + 18, entry.size, true);
+      view.setUint32(start + 14, localExtra ? sentinel : entry.size, true);
+      view.setUint32(start + 18, localExtra ? sentinel : entry.size, true);
       view.setUint16(start + 22, filename.length, true);
+      view.setUint16(start + 24, length, true);
     }
     local.set(filename, localHeader);
     directory.set(filename, pos + directoryHeader);
+    zip64Extra(l, localHeader + filename.length, localExtra, entry.size);
+    zip64Extra(c, pos + directoryHeader + filename.length, centralExtra,
+      localExtra ? entry.size : undefined, wideOffset ? offset : undefined);
     const patch = offset + 14;
     const start = offset;
     offset += local.length;
@@ -135,7 +195,7 @@ export async function streamOtiozZip(members: StreamMember[], signal: AbortSigna
     signal.throwIfAborted();
     const end = offset + entry.size;
     let crc = 0;
-    for await (const bytes of entry.blocks) {
+    for await (const bytes of blocks[i]) {
       signal.throwIfAborted();
       check(bytes.length > 0 && bytes.length <= ioChunk && offset + bytes.length <= end);
       crc = await checksum(bytes, crc);
@@ -149,14 +209,29 @@ export async function streamOtiozZip(members: StreamMember[], signal: AbortSigna
     check(offset === end);
     c.setUint32(pos + 16, crc, true);
     await write('crc', patch, directory.slice(pos + 16, pos + 20));
-    pos += directoryHeader + filename.length;
+    pos += directoryHeader + filename.length + centralExtra;
   }
   check(pos === directorySize && offset + directory.length === size);
+  if (wide) {
+    c.setUint32(pos, 0x06064b50, true);
+    c.setBigUint64(pos + 4, 44n, true);
+    c.setUint16(pos + 12, 45, true);
+    c.setUint16(pos + 14, 45, true);
+    c.setBigUint64(pos + 24, BigInt(entries.length), true);
+    c.setBigUint64(pos + 32, BigInt(entries.length), true);
+    c.setBigUint64(pos + 40, BigInt(directorySize), true);
+    c.setBigUint64(pos + 48, BigInt(offset), true);
+    pos += zip64End;
+    c.setUint32(pos, 0x07064b50, true);
+    c.setBigUint64(pos + 8, BigInt(offset + directorySize), true);
+    c.setUint32(pos + 16, 1, true);
+    pos += zip64Locator;
+  }
   c.setUint32(pos, 0x06054b50, true);
-  c.setUint16(pos + 8, members.length, true);
-  c.setUint16(pos + 10, members.length, true);
+  c.setUint16(pos + 8, entries.length, true);
+  c.setUint16(pos + 10, entries.length, true);
   c.setUint32(pos + 12, directorySize, true);
-  c.setUint32(pos + 16, offset, true);
+  c.setUint32(pos + 16, wide ? sentinel : offset, true);
   signal.throwIfAborted();
   await write('index', offset, directory);
   signal.throwIfAborted();
@@ -207,8 +282,6 @@ export async function otiozZip(members: Member[], signal: AbortSignal): Promise<
 function valid(ok: boolean) {
   if (!ok) throw new Error('otio.otiozInvalid');
 }
-
-const sentinel = 0xffffffff;
 
 // No accepted size, offset or count can exceed the archive admission cap.
 // Narrow to Number only after the exact unsigned 64-bit comparison.

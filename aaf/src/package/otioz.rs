@@ -52,6 +52,112 @@ struct Member {
     crc: u32,
 }
 
+// ZIP64 does not change the transfer cap. The first member is version.txt,
+// so its ZIP64 header identifies the explicitly forced small-file profile.
+// Automatic output extends only fields at or beyond the reserved sentinel.
+const SENTINEL: u64 = u32::MAX as u64;
+
+fn local_size(bytes: &[u8], n: usize) -> Result<u64> {
+    let name = match n {
+        0 => "version.txt".to_owned(),
+        1 => "content.otio".to_owned(),
+        _ => format!("media/{:04}.wav", n - 1),
+    };
+    let at = 30 + name.len();
+    require(
+        bytes.len() >= at
+            && bytes[30..at] == *name.as_bytes()
+            && number(bytes, 0) == 0x04034b50
+            && number(bytes, 6) == 0
+            && number(bytes, 14) == 0
+            && number(bytes, 18) == number(bytes, 22)
+            && word(bytes, 26) as usize == name.len(),
+    )?;
+    let length = number(bytes, 18);
+    if length != u32::MAX {
+        require(bytes.len() == at && word(bytes, 4) == 10 && word(bytes, 28) == 0)?;
+        return Ok(length.into());
+    }
+    require(
+        bytes.len() == at + 20
+            && word(bytes, 4) == 45
+            && word(bytes, 28) == 20
+            && word(bytes, at) == 1
+            && word(bytes, at + 2) == 16
+            && bytes[at + 4..at + 12] == bytes[at + 12..],
+    )?;
+    Ok(u64::from_le_bytes(
+        bytes[at + 4..at + 12].try_into().unwrap(),
+    ))
+}
+
+// Rebuild the only valid index from acknowledged offsets, checked headers
+// and independently calculated CRCs. Never follow offsets from the webview.
+fn verify_index(entries: &[Member], offset: u64, bytes: &[u8]) -> Result<()> {
+    let force = word(&entries[0].header, 28) != 0;
+    let mut expected = Vec::new();
+    for entry in entries {
+        let local = &entry.header;
+        let wide_size = word(local, 28) != 0;
+        let wide_offset = force || entry.start >= SENTINEL;
+        let size = entry.end - entry.start - local.len() as u64;
+        require(wide_size == (force || size >= SENTINEL))?;
+        let fields = 16 * u16::from(wide_size) + 8 * u16::from(wide_offset);
+        let version = if fields > 0 { 45u16 } else { 10 };
+        let extra = if fields > 0 { fields + 4 } else { 0 };
+        let start = if wide_offset {
+            u32::MAX
+        } else {
+            entry.start as u32
+        };
+        expected.extend(0x02014b50u32.to_le_bytes());
+        expected.extend(version.to_le_bytes());
+        expected.extend(version.to_le_bytes());
+        expected.extend(&local[6..28]);
+        expected.extend(extra.to_le_bytes());
+        expected.extend([0; 6]); // No comment, other disks or internal attributes.
+        expected.extend(32u32.to_le_bytes());
+        expected.extend(start.to_le_bytes());
+        expected.extend(&local[30..30 + word(local, 26) as usize]);
+        if fields > 0 {
+            expected.extend(1u16.to_le_bytes());
+            expected.extend(fields.to_le_bytes());
+            if wide_size {
+                expected.extend(size.to_le_bytes());
+                expected.extend(size.to_le_bytes());
+            }
+            if wide_offset {
+                expected.extend(entry.start.to_le_bytes());
+            }
+        }
+    }
+    let size = expected.len() as u64;
+    let count = entries.len() as u64;
+    let wide = force || offset >= SENTINEL;
+    if wide {
+        expected.extend(0x06064b50u32.to_le_bytes());
+        expected.extend(44u64.to_le_bytes());
+        expected.extend([45, 0, 45, 0]); // ZIP 4.5, created and required.
+        expected.extend([0; 8]);
+        for value in [count, count, size, offset] {
+            expected.extend(value.to_le_bytes());
+        }
+        expected.extend(0x07064b50u32.to_le_bytes());
+        expected.extend([0; 4]);
+        expected.extend((offset + size).to_le_bytes());
+        expected.extend(1u32.to_le_bytes());
+    }
+    expected.extend(0x06054b50u32.to_le_bytes());
+    expected.extend([0; 4]);
+    expected.extend((count as u16).to_le_bytes());
+    expected.extend((count as u16).to_le_bytes());
+    expected.extend((size as u32).to_le_bytes());
+    let start = if wide { u32::MAX } else { offset as u32 };
+    expected.extend(start.to_le_bytes());
+    expected.extend([0; 2]);
+    require(bytes == expected)
+}
+
 struct Stage {
     // Close the file before removing the directory, including on Windows.
     file: File,
@@ -127,23 +233,9 @@ impl Stage {
             "header" => {
                 let n = self.complete.len();
                 require(self.pending.is_none() && n < 514)?;
-                let name = match n {
-                    0 => "version.txt".to_owned(),
-                    1 => "content.otio".to_owned(),
-                    _ => format!("media/{:04}.wav", n - 1),
-                };
-                require(
-                    bytes.len() == 30 + name.len()
-                        && bytes[30..] == *name.as_bytes()
-                        && number(bytes, 0) == 0x04034b50
-                        && word(bytes, 4) == 10
-                        && number(bytes, 6) == 0
-                        && number(bytes, 14) == 0
-                        && number(bytes, 26) as usize == name.len(),
-                )?;
-                let length = number(bytes, 18);
-                let end = next + u64::from(length);
-                require(length > 0 && length == number(bytes, 22) && end < self.expected)?;
+                let length = local_size(bytes, n)?;
+                let end = next.checked_add(length).ok_or_else(bad)?;
+                require(length > 0 && end < self.expected)?;
                 self.pending = Some(Member {
                     start: offset,
                     end,
@@ -162,7 +254,7 @@ impl Stage {
                 require(
                     next == self.expected && self.pending.is_none() && self.complete.len() >= 3,
                 )?;
-                self.verify_index(bytes)?;
+                verify_index(&self.complete, self.offset, bytes)?;
             }
             _ => return Err(bad()),
         }
@@ -174,33 +266,6 @@ impl Stage {
             self.sealed = true;
         }
         Ok(())
-    }
-
-    fn verify_index(&self, mut bytes: &[u8]) -> Result<()> {
-        let mut size = 0;
-        for entry in &self.complete {
-            let length = entry.header.len() + 16;
-            require(
-                bytes.len() >= length
-                    && number(bytes, 0) == 0x02014b50
-                    && bytes[6..32] == entry.header[4..30]
-                    && number(bytes, 32) == 0
-                    && u64::from(number(bytes, 42)) == entry.start
-                    && bytes[46..length] == entry.header[30..],
-            )?;
-            size += length;
-            bytes = &bytes[length..];
-        }
-        require(
-            bytes.len() == 22
-                && number(bytes, 0) == 0x06054b50
-                && number(bytes, 4) == 0
-                && word(bytes, 8) as usize == self.complete.len()
-                && word(bytes, 10) == word(bytes, 8)
-                && number(bytes, 12) as usize == size
-                && u64::from(number(bytes, 16)) == self.offset
-                && word(bytes, 20) == 0,
-        )
     }
 
     fn publish(self) -> Result<()> {
