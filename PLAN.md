@@ -83,6 +83,8 @@ and recovery v5.
 - **IX-08f.20a–c** · Four-hour signal checks cover generated inputs.
   [Linked transport tests](scripts/verify-linked-transport.py) cover
   loop restarts without display updates, competing seeks and file loss.
+  [Linux write tests](scripts/verify-native-pressure.py) check cleanup
+  and retry after the file system refuses a complete or partial write.
   Repeat with four physical microphones, background playback, storage
   pressure and drive removal before setting device-specific limits.
   Verify the native picker and large files on each destination volume.

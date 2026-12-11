@@ -956,6 +956,8 @@ python3 scripts/verify-linked-transport.py
 python3 scripts/verify-streaming-effects.py
 node scripts/measure-streaming-effects.mjs
 cargo build --locked --release --manifest-path aaf/Cargo.toml --example otioz
+# Linux process file-size limits
+python3 scripts/verify-native-pressure.py aaf/target/release/examples/otioz
 python3 scripts/verify-streaming-mixdown.py --native aaf/target/release/examples/otioz
 python3 scripts/verify-linked-otioz.py --native aaf/target/release/examples/otioz
 # Large native writes need more than 4 GiB free per run. Run sequentially.
@@ -983,6 +985,15 @@ RF64 files and verifies 100 stereo starts on a shared clock. Deleting
 one file after priming must stop the graph on a subsequent read. This
 simulates a missing file. Drive ejection, operating-system suspension
 and sustained recording still need a physical test.
+
+**.20c · Partial writes.** The [Linux check](../scripts/verify-native-pressure.py)
+sets a file-size limit in a child process running the native writer.
+It requires a file-too-large error at zero bytes, inside the header,
+halfway through the output and one byte from completion. For RIFF, RF64
+and OTIOZ it checks that each failure removes the stage, retry succeeds
+byte for byte and a second publication cannot overwrite the first.
+These tests leave disk exhaustion, sync failures and drive ejection
+for physical acceptance.
 
 The Chromium playback test captures 228,000 stereo frames from a real-time
 AudioWorklet and compares them with a resident graph, including a delay

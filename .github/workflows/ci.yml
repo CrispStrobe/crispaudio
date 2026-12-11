@@ -50,6 +50,7 @@ jobs:
       - run: python3 -m playwright install chromium --only-shell
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --locked --manifest-path aaf/Cargo.toml --example exchange --example portable --example otioz
+      - run: python3 scripts/verify-native-pressure.py aaf/target/debug/examples/otioz
       - run: python3 scripts/test-portable.py aaf/target/debug/examples/portable
       - run: python3 scripts/test-aaf-levels.py aaf/target/debug/examples/exchange --otio
       - run: python3 scripts/verify-level-renders.py --native aaf/target/debug/examples/exchange
