@@ -543,7 +543,8 @@ pub fn export_edit(
     } else {
         fps.parse::<f64>().unwrap()
     };
-    let quantize = |time: f64| (time * numeric_fps).round() / numeric_fps;
+    let frames = |time: f64| (time * numeric_fps).round();
+    let quantize = |time: f64| frames(time) / numeric_fps;
     // Quantize absolute boundaries, not each clip length, so repeated cuts do not drift.
     for clip in &mut clips {
         let stop = quantize(clip.start_time + clip.duration);
@@ -595,7 +596,10 @@ pub fn export_edit(
                 ),
             ]));
             let label = format!("p{input}");
-            nodes.push(format!("[{input}:v]settb=AVTB,format=yuv420p[{label}]"));
+            nodes.push(format!(
+                "[{input}:v]trim=end_frame={},settb=AVTB,format=yuv420p[{label}]",
+                frames(gap)
+            ));
             pieces.push((label, gap, None));
             input += 1;
         }
@@ -614,11 +618,15 @@ pub fn export_edit(
                 .unwrap_or(&edit.path),
         ]));
         let label = format!("p{input}");
+        // FFmpeg 7.1 clears the frame rate at setpts. Apply fps afterwards
+        // so xfade sees a constant rate. Bound each resampled input to its
+        // timeline interval because -t may include a partial source frame.
         let mut filters = format!(
-            "[{input}:v]fps={fps}{}",
+            "[{input}:v]setpts=PTS-STARTPTS,fps={fps},trim=end_frame={}{}",
+            frames(c.duration),
             color_filters(c.color_correction.as_ref())
         );
-        filters += &format!(",{}scale={}:{}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={}:{}:(ow-iw)/2:(oh-ih)/2,setsar=1,settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p",orientation_filters(c.transform.as_ref()),width/2*2,height/2*2,width/2*2,height/2*2);
+        filters += &format!(",{}scale={}:{}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={}:{}:(ow-iw)/2:(oh-ih)/2,setsar=1,settb=AVTB,format=yuv420p",orientation_filters(c.transform.as_ref()),width/2*2,height/2*2,width/2*2,height/2*2);
         if c.fade_in > 0.0 {
             filters += &format!(",fade=t=in:st=0:d={}", c.fade_in);
         }
@@ -644,25 +652,35 @@ pub fn export_edit(
         clock = c.start_time + c.duration;
         input += 1;
     }
-    let mut previous = pieces[0].0.clone();
+    let mut inputs = format!("[{}]", pieces[0].0);
+    let mut input_count = 1;
     let mut length = pieces[0].1;
     for (i, (label, duration, transition)) in pieces.iter().enumerate().skip(1) {
         let next = format!("chain{i}");
         if let Some((kind, overlap)) = transition {
             let filter = transition_filter(kind, *overlap, length - overlap);
-            nodes.push(format!("[{previous}][{label}]{filter}[{next}]"));
+            nodes.push(format!("{inputs}[{label}]{filter}[{next}]"));
             length += duration - overlap;
         } else {
-            nodes.push(format!(
-                "[{previous}][{label}]concat=n=2:v=1:a=0,settb=AVTB[{next}]"
-            ));
+            inputs.push_str(&format!("[{label}]"));
+            input_count += 1;
             length += duration;
+            if pieces.get(i + 1).is_some_and(|piece| piece.2.is_none()) {
+                continue;
+            }
+            // Join each run of hard cuts once. concat estimates segment length
+            // from PTS intervals, which gives zero for a single-frame segment.
+            // These inputs are already on the edit grid, so count their frames.
+            nodes.push(format!(
+                "{inputs}concat=n={input_count}:v=1:a=0,settb=1/({fps}),setpts=N,fps={fps},settb=AVTB[{next}]"
+            ));
+            input_count = 1;
         }
-        previous = next;
+        inputs = format!("[{next}]");
     }
     let tail = (quantize(total) - clock).max(0.0);
     nodes.push(format!(
-        "[{previous}]tpad=stop_mode=add:stop_duration={tail}:color=black,trim=start={start}:end={end},setpts=PTS-STARTPTS[outv]"
+        "{inputs}tpad=stop_mode=add:stop_duration={tail}:color=black,trim=start={start}:end={end},setpts=PTS-STARTPTS,fps={fps}[outv]"
     ));
     if let Some(path) = mix {
         if !mix_is_trimmed {
