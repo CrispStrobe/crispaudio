@@ -9,60 +9,20 @@ For the separate upstream fixture check, point OTIO_FCP_TEST_DATA at the
 tests/sample_data directory of https://github.com/OpenTimelineIO/otio-fcp-adapter
 v1.0.0 (aa7baedc157cf1edf5b08f3795f26075440a1224). No files are downloaded.
 """
-import json
 import os
+from fractions import Fraction
 from pathlib import Path
-import subprocess
 import unittest
 from xml.etree import ElementTree as ET
 
 import opentimelineio as otio
 
+from exchange_bridge import crisp
 
-ROOT = Path(__file__).resolve().parents[1]
 RT = otio.opentime.RationalTime
 TR = otio.opentime.TimeRange
 FPS = 30000 / 1001
 TEST_DATA = os.getenv('OTIO_FCP_TEST_DATA')
-
-# Use the actual TypeScript readers and writers. No web server or file picker.
-BRIDGE = """
-import {json} from 'node:stream/consumers';
-import {JSDOM} from 'jsdom';
-import {createServer} from 'vite';
-const inputs = await json(process.stdin);
-const {window} = new JSDOM();
-globalThis.DOMParser = window.DOMParser;
-const server = await createServer({
-  configFile: false, appType: 'custom', logLevel: 'error',
-  server: {middlewareMode: true, hmr: false, watch: null},
-  optimizeDeps: {noDiscovery: true},
-});
-try {
-  const [{openXmeml}, {writeXmeml}] = await Promise.all([
-    server.ssrLoadModule('/src/lib/interchange/readXmeml.ts'),
-    server.ssrLoadModule('/src/lib/interchange/writeXmeml.ts'),
-  ]);
-  const results = inputs.map(input => {
-    if (input.cuts) return writeXmeml(input.cuts);
-    const doc = openXmeml(input.xml);
-    return {names: doc.names, cuts: doc.read(input.index)};
-  });
-  process.stdout.write(JSON.stringify(results));
-} finally {
-  await server.close();
-  window.close();
-}
-"""
-
-
-def crisp(inputs):
-    result = subprocess.run(
-        ['node', '--input-type=module', '-e', BRIDGE], cwd=ROOT,
-        input=json.dumps(inputs), stdout=subprocess.PIPE, encoding='utf-8',
-        timeout=60, check=True,
-    )
-    return json.loads(result.stdout)
 
 
 def source_sequence(name, start):
@@ -226,6 +186,76 @@ class FcpXml(unittest.TestCase):
         self.assertEqual(picture['clips'][0]['linkGroup'], lead['linkGroup'])
         self.assertEqual(imported['cuts']['media'][1]['channels'], 2)
 
+    def test_dissolve_handles(self):
+        # OTIO models handles outside the visible cut. CrispAudio uses the
+        # whole overlap. Compare the actual ranges and editorial cut separately.
+        inputs = []
+        offsets = [('start', 0), ('center', 5), ('end', 11)]
+        for alignment, _ in offsets:
+            cuts = assembly()
+            cuts['media'][1]['channels'] = 2
+            del cuts['tracks'][1]
+            for lane, media in zip(cuts['tracks'], cuts['media'], strict=True):
+                lane['clips'] = [
+                    dict(name='A', mediaKey=media['key'], startTime=0, sourceOffset=1, duration=61/25),
+                    dict(name='B', mediaKey=media['key'], startTime=2, sourceOffset=4, duration=3,
+                         dissolve=dict(duration=11/25, alignment=alignment)),
+                ]
+            inputs.append(dict(cuts=cuts))
+        for (alignment, before), export in zip(offsets, crisp(inputs), strict=True):
+            with self.subTest(alignment=alignment):
+                timeline = otio.adapters.read_from_string(export['text'], adapter_name='fcp_xml')
+                self.assertEqual([t.kind for t in timeline.tracks], ['Video', 'Audio'])
+                for lane in timeline.tracks:
+                    a, blend, b = lane
+                    self.assertIsInstance(blend, otio.schema.Transition)
+                    self.assertEqual(blend.in_offset, RT(before, 25))
+                    self.assertEqual(blend.out_offset, RT(11 - before, 25))
+                    self.assertEqual(a.range_in_parent(), TR(RT(0, 25), RT(50 + before, 25)))
+                    self.assertEqual(b.range_in_parent(), TR(RT(50 + before, 25), RT(75 - before, 25)))
+                    self.assertEqual(a.visible_range().duration, RT(61, 25))
+                    self.assertEqual(b.visible_range().duration, RT(75, 25))
+                    self.assertEqual(b.visible_range().start_time - b.media_reference.available_range.start_time, RT(100, 25))
+
+    @unittest.skipUnless(TEST_DATA, 'set OTIO_FCP_TEST_DATA for pinned upstream samples')
+    def test_upstream_premiere_dissolve(self):
+        # Keep V4 including the original odd-length transition and V1's
+        # shared file definition. Exclude all sound and its link references.
+        root = ET.parse(Path(TEST_DATA) / 'premiere_example.xml').getroot()
+        sequence = root.find('sequence')
+        # The source sequence claims 636 frames, while V4 starts at 956.
+        # Drop that stale extent only in this isolated test. Leave every
+        # transition, clip range, file and timecode intact.
+        sequence.remove(sequence.find('duration'))
+        media = sequence.find('media')
+        media.remove(media.find('audio'))
+        video = media.find('video')
+        for track in video.findall('track')[1:3]:
+            video.remove(track)
+        for item in video.findall('track/clipitem'):
+            for link in item.findall('link'):
+                item.remove(link)
+        xml = ET.tostring(root, encoding='unicode')
+        imported, = crisp([dict(xml=xml, index=0)])
+        cuts = imported['cuts']
+        a, b = cuts['tracks'][1]['clips']
+        fps = cuts['frameRate']
+        self.assertEqual(b['dissolve']['alignment'], 'center')
+        self.assertAlmostEqual(b['dissolve']['duration'] * fps, 25)
+        self.assertAlmostEqual(b['startTime'] * fps, 1152)
+        self.assertAlmostEqual((a['startTime'] + a['duration']) * fps, 1177)
+        exported, = crisp([dict(cuts=cuts)])
+        for text in (xml, exported['text']):
+            lane = otio.adapters.read_from_string(text, adapter_name='fcp_xml').tracks[1]
+            _, left, transition, right = lane
+            self.assertEqual(transition.in_offset, RT(12, fps))
+            self.assertEqual(transition.out_offset, RT(13, fps))
+            for expected, clip in ((a, left), (b, right)):
+                absolute = clip.visible_range()
+                self.assertAlmostEqual(absolute.duration.to_seconds(), expected['duration'])
+                offset = absolute.start_time - clip.media_reference.available_range.start_time
+                self.assertAlmostEqual(offset.to_seconds(), expected['sourceOffset'])
+
     def test_ntsc_drop_frame_boundaries(self):
         inputs = []
         cases = [(n * speed, FPS * speed) for speed in (1, 2) for n in (1800, 17982, 107892, 215784)]
@@ -249,6 +279,60 @@ class FcpXml(unittest.TestCase):
             timeline = otio.adapters.read_from_string(xml, adapter_name='fcp_xml')
             self.assertEqual(timeline.global_start_time, expected)
             self.assertEqual(timeline.duration(), RT(90, fps))
+
+    def test_audio_ticks_and_independent_frame_fallback(self):
+        cuts = assembly()
+        offset = Fraction(9, 5) + Fraction(1, 48000)
+        cuts['tracks'][2]['clips'][0]['sourceOffset'] = float(offset)
+        exported, = crisp([dict(cuts=cuts)])
+        xml = exported['text']
+        item = ET.fromstring(xml).find('./sequence/media/audio/track/clipitem')
+        for tag, expected in [('pproTicksIn', offset), ('pproTicksOut', offset + Fraction(21, 5))]:
+            self.assertEqual(Fraction(int(item.findtext(tag)), 254016000000), expected)
+        restored, = crisp([dict(xml=xml, index=0)])
+        audio = restored['cuts']['tracks'][2]['clips'][0]
+        self.assertAlmostEqual(audio['sourceOffset'], float(offset), delta=1e-10)
+        timeline = otio.adapters.read_from_string(xml, adapter_name='fcp_xml')
+        external = timeline.tracks[2][1]
+        # Independent reader 1.0.0 uses frame fields, not the tick extension.
+        self.assertEqual(external.source_range, TR(RT(45, 25), RT(105, 25)))
+        self.assertEqual(external.range_in_parent(), TR(RT(20, 25), RT(105, 25)))
+
+    @unittest.skipUnless(TEST_DATA, 'set OTIO_FCP_TEST_DATA for pinned upstream samples')
+    def test_upstream_premiere_ticks(self):
+        # Inspect every physical pair, including cuts outside the import profile.
+        count = 0
+        conflicts = {}
+        isolated = []
+        for name in ('premiere_example.xml', 'empty_name_tags.xml', 'premiere_generators.xml'):
+            root = ET.parse(Path(TEST_DATA) / name)
+            for item in root.findall('.//track/clipitem'):
+                if item.find('pproTicksIn') is None and item.find('pproTicksOut') is None:
+                    continue
+                count += 1
+                rate = Fraction(item.findtext('rate/timebase'))
+                if item.findtext('rate/ntsc') == 'TRUE':
+                    rate *= Fraction(1000, 1001)
+                drift = tuple(Fraction(int(item.findtext(tick)), 254016000000) * rate
+                              - int(item.findtext(frame)) for tick, frame in
+                              [('pproTicksIn', 'in'), ('pproTicksOut', 'out')])
+                if drift == (0, 0):
+                    continue
+                conflicts[name, item.get('id')] = drift
+                # Isolate timing from overlapping tracks and unrelated media.
+                edit = ET.fromstring('<xmeml version="4"><sequence><media><audio><track>'
+                                     '<clipitem><file/></clipitem></track></audio></media></sequence></xmeml>')
+                edit.find('sequence').insert(0, item.find('rate'))
+                for field in ('start', 'end', 'in', 'out', 'pproTicksIn', 'pproTicksOut'):
+                    edit.find('.//clipitem').append(item.find(field))
+                isolated.append(dict(xml=ET.tostring(edit, encoding='unicode'), index=0))
+        self.assertEqual(count, 261)
+        self.assertEqual(conflicts, {('premiere_example.xml', 'clipitem-23'): (0, -13),
+                                     ('premiere_example.xml', 'clipitem-24'): (12, 0)})
+        for result, frame in zip(crisp(isolated), (34, 6), strict=True):
+            cuts = result['cuts']
+            self.assertAlmostEqual(cuts['tracks'][0]['clips'][0]['sourceOffset'], frame / 30)
+            self.assertIn('inconsistent Premiere tick', ' '.join(cuts['warnings']))
 
     @unittest.skipUnless(TEST_DATA, 'set OTIO_FCP_TEST_DATA for pinned upstream samples')
     def test_upstream_cut_subsets(self):

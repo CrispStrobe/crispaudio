@@ -3,6 +3,7 @@ import { LEGACY_PICTURE_TRACK, pictureTracks, validPictureTracks } from '../pict
 import { timelineDuration } from '../timelineView';
 import { validateVideoClips, videoClips, videoSources } from '../videoEditing';
 import type { CutItem, CutKind, CutTimeline } from './model';
+import { fitsDissolve } from './dissolves';
 
 interface Choice {
   id: string;
@@ -98,13 +99,18 @@ export function applyCuts(
 
   const tracks = [...project.tracks];
   for (const track of cuts.tracks) {
+    if (track.clips.some((clip, i) => clip.dissolve && !fitsDissolve(track.clips[i - 1], clip))) {
+      throw new Error('otio.bounds');
+    }
     if (track.kind !== 'Audio') continue;
     const id = crypto.randomUUID();
     const audio: TimelineTrack = {
       id, name: track.name, volume: 1, pan: 0, solo: false, muted: !track.enabled,
-      segments: track.clips.map(item => ({
+      segments: track.clips.map((item, i) => ({
         ...resolve(item, 'Audio'), trackId: id, name: item.name, color: '#818cf8', effects: [], gain: 1,
-        fadeInDuration: 0, fadeOutDuration: 0, fadeInCurve: 'linear', fadeOutCurve: 'linear',
+        ...(item.dissolve && {dissolveAlignment: item.dissolve.alignment}),
+        fadeInDuration: item.dissolve?.duration ?? 0, fadeOutDuration: track.clips[i + 1]?.dissolve?.duration ?? 0,
+        fadeInCurve: 'linear', fadeOutCurve: 'linear',
       })),
     };
     tracks.push(audio);
@@ -123,7 +129,8 @@ export function applyCuts(
         const {sourceId, ...cut} = resolve(item, 'Video');
         const clip: VideoClip = {
           ...cut, name: item.name, videoTrackId: id, ...(sourceId !== 'legacy-video' && {sourceId}),
-          fadeIn: 0, fadeOut: 0, transition: 'cut', transitionDuration: 0,
+          ...(item.dissolve && {dissolveAlignment: item.dissolve.alignment}),
+          fadeIn: 0, fadeOut: 0, transition: item.dissolve ? 'fade' : 'cut', transitionDuration: item.dissolve?.duration ?? 0,
         };
         clips.push(clip);
       }

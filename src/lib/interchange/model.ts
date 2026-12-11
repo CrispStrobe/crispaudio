@@ -1,3 +1,5 @@
+import type { DissolveAlignment } from '../../types/audio';
+
 /** All intervals are half-open in seconds, independent of the sequence timecode. */
 export type CutKind = 'Audio' | 'Video';
 export interface CutMedia {
@@ -23,6 +25,8 @@ export interface CutItem {
   sourceOffset: number;
   duration: number;
   linkGroup?: string;
+  /** Incoming picture dissolve or linear audio crossfade. Both ranges include the handles. */
+  dissolve?: {duration: number; alignment: DissolveAlignment};
 }
 export interface CutTrack {
   kind: CutKind;

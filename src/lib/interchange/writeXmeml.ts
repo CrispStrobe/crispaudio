@@ -1,4 +1,6 @@
-import type { CutKind, CutMedia, CutTimeline } from './model';
+import type { CutItem, CutKind, CutMedia, CutTimeline } from './model';
+import { premiereAudioTicks, ticksForFrames } from './premiereTime';
+import { cutFrameOffset, fitsDissolve } from './dissolves';
 import { formatTimecode, xmemlRate } from './xmemlTime';
 
 type Rate = ReturnType<typeof xmemlRate>;
@@ -17,6 +19,8 @@ interface Clip {
   end: number;
   input: number;
   output: number;
+  ticks?: string;
+  dissolve?: CutItem['dissolve'];
   channel: number;
   links: string[];
 }
@@ -35,7 +39,7 @@ const epsilon = 1e-9;
 // and the adjacent start is the same point stored as a single double.
 const nearest = (seconds: number, fps: number) => Math.round((seconds + epsilon / 2) * fps);
 
-/** FCP 7 XML v5, flat edits. Record positions are on the sequence clock.
+/** FCP 7 XML v5, flat edits and simple dissolves. Record positions are on the sequence clock.
  * Source in/out points count frames from the file start, independently of reel TC.
  * https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/FinalCutPro_XML/Elements/Elements.html
  */
@@ -180,7 +184,20 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
       // duration errors or change the speed by rounding source out separately.
       const start = frame(clip.startTime, fps, 'Start', hz);
       const end = frame(endTime, fps, tr('End', 'Ende'), hz);
-      if (clip.startTime < prevEnd - epsilon || start < prevFrame || endTime > cuts.duration + epsilon) {
+      if (clip.dissolve || track.clips[index + 1]?.dissolve) {
+        // Do not shorten a handle, change alignment, or send the other half
+        // of a transition to another (mono vs stereo) physical lane.
+        if (media.duration === undefined || r.fps !== fps || Math.abs(start / fps - clip.startTime) > epsilon ||
+            Math.abs(end / fps - endTime) > epsilon || (clip.dissolve && (
+              !fitsDissolve(track.clips[index - 1], clip) ||
+              isStereo(track.clips[index - 1].mediaKey) !== isStereo(clip.mediaKey)))) {
+          fail('A dissolve needs two matching lanes, full handles and exact cuts on the sequence frame grid.',
+            'Eine Überblendung erfordert passende Kanäle, vollständige Überhänge und exakte Schnitte im Bildraster der Sequenz.');
+        }
+        warn(tr('Check dissolve timing and linear audio fades against a reference render.',
+          'Überblendungszeiten und lineare Audioblenden mit einer Referenzausgabe vergleichen.'));
+      }
+      if ((!clip.dissolve && (clip.startTime < prevEnd - epsilon || start < prevFrame)) || endTime > cuts.duration + epsilon) {
         fail('Overlapping or out-of-range cut.', 'Überlappender Schnitt oder Schnitt außerhalb der Sequenz.');
       }
       if (end <= start || (clip.startTime > prevEnd + epsilon && start === prevFrame)) {
@@ -207,6 +224,15 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
         warn(context + tr('Duration rounded ', 'Dauer gerundet ') + drift(delta, hz) + ' · Out ' + drift(outDelta, hz) + '.');
       }
       if (media.duration === undefined) file.duration = Math.max(file.duration, output);
+      // Keep both the frame fallback and the refined out point playable,
+      // even if file duration itself rounded down to the last XML frame.
+      const ticks = track.kind === 'Audio' && media.sampleRate && Math.abs(delta) <= epsilon &&
+        Math.abs(clip.sourceOffset - input / r.fps) > epsilon &&
+        clip.sourceOffset + span / r.fps <= file.duration / r.fps + epsilon
+        ? premiereAudioTicks(clip.sourceOffset, media.sampleRate, input, output, r.fps) : undefined;
+      if (ticks) warn(tr(
+        'Audio source trims include Premiere ticks. Readers that ignore them use the rounded XML frames.',
+        'Audio-Quellschnitte enthalten Premiere-Ticks. Programme ohne Tick-Unterstützung verwenden die gerundeten XML-Bilder.'));
 
       const group = (clip.linkGroup && groups.get(clip.linkGroup)) || {links: [] as string[], pairs: 0};
       if (clip.linkGroup) groups.set(clip.linkGroup, group);
@@ -218,7 +244,7 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
         const lane = tracks[laneIndex - 1];
         if (++count > 10000 || links.length >= 64) limit();
         const id = 'clipitem-' + count;
-        lane.clips.push({id, name: clip.name, source: file, channel, start, end, input, output, links});
+        lane.clips.push({id, name: clip.name, source: file, channel, start, end, input, output, links, ticks, dissolve: clip.dissolve});
         links.push(`<link><linkclipref>${id}</linkclipref><mediatype>${track.kind.toLowerCase()}</mediatype>` +
           `<trackindex>${laneIndex}</trackindex><clipindex>${lane.clips.length}</clipindex>${pair}</link>`);
       }
@@ -255,12 +281,23 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
       const attributes = lane.stereoSide === undefined ? ''
         : ` totalExplodedTrackCount="2" currentExplodedTrackIndex="${lane.stereoSide}"`;
       append(`<track MZ.TrackName="${label}"${attributes}><enabled>${bool(lane.enabled)}</enabled><locked>FALSE</locked>\n`);
-      for (const c of lane.clips) {
+      for (const [i, c] of lane.clips.entries()) {
         const {id, name, source, input, output, start, end, channel, links} = c;
         context = name + ' · ';
+        if (c.dissolve) {
+          const {alignment} = c.dissolve;
+          const tail = lane.clips[i - 1].end;
+          const ticks = ticksForFrames(cutFrameOffset(tail - start, alignment), fps);
+          const effect = kind === 'Video' ? 'Cross Dissolve' : 'Cross Fade (0dB)';
+          append(`<transitionitem><start>${start}</start><end>${tail}</end><alignment>${alignment}</alignment>` +
+            (ticks === undefined ? '' : `<cutPointTicks>${ticks}</cutPointTicks>`) + rateXml(project) +
+            `<effect><name>${effect}</name><effectid>${effect}</effectid><effecttype>transition</effecttype>` +
+            `<mediatype>${tag}</mediatype><startratio>0</startratio><endratio>1</endratio><reverse>FALSE</reverse></effect></transitionitem>\n`);
+        }
         append(`<clipitem id="${id}"><name>${escape(name || source.media.name || id)}</name><enabled>TRUE</enabled>` +
-          `<duration>${source.duration}</duration>${rateXml(source.rate)}<start>${start}</start><end>${end}</end><in>${input}</in><out>${output}</out>` +
-          `${fileXml(source)}<sourcetrack><mediatype>${tag}</mediatype><trackindex>${channel}</trackindex></sourcetrack>` +
+          `<duration>${source.duration}</duration>${rateXml(source.rate)}<start>${c.dissolve ? -1 : start}</start>` +
+          `<end>${lane.clips[i + 1]?.dissolve ? -1 : end}</end><in>${input}</in><out>${output}</out>` +
+          `${c.ticks ?? ''}${fileXml(source)}<sourcetrack><mediatype>${tag}</mediatype><trackindex>${channel}</trackindex></sourcetrack>` +
           (links.length > 1 ? links.join('') : '') + '</clipitem>\n');
       }
       append('</track>\n');

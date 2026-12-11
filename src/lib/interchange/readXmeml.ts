@@ -1,58 +1,11 @@
+import { children, preflight } from './xmlPreflight';
 import type { CutItem, CutKind, CutMedia, CutTimeline, CutTrack } from './model';
+import { premiereSourceOffset, ticksForFrames } from './premiereTime';
+import { cutFrameOffset, fitsDissolve, isAlignment } from './dissolves';
 import { formatTimecode, parseTimecode, xmemlRate } from './xmemlTime';
 
-const maxBytes = 8 * 1024 * 1024;
 const maxSeconds = 7 * 24 * 3600;
 const epsilon = 1e-9;
-
-// Bound allocation *before* DOMParser. Accept the bare declaration emitted by
-// FCP, but never an external or internal subset, entities or stylesheet PIs.
-// Skip comments and CDATA atomically so angle brackets there cannot mask depth.
-function preflight(text: string, invalid: () => never, limit: () => never) {
-  if (text.length > maxBytes || new TextEncoder().encode(text).length > maxBytes) limit();
-  let depth = 0, elements = 0, tokens = 0, attributes = 0;
-  for (let i = text.indexOf('<'); i !== -1; i = text.indexOf('<', i)) {
-    if (++tokens > 450000) limit();
-    const close = text.startsWith('<!--', i) ? '-->' : text.startsWith('<![CDATA[', i) ? ']]>' : '';
-    if (close) {
-      i = text.indexOf(close, i + 1);
-      if (i === -1) invalid();
-      i += close.length;
-      continue;
-    }
-    const start = i;
-    let quote = '';
-    while (++i < text.length) {
-      const ch = text[i];
-      if (ch === '<') invalid();
-      if (quote) {
-        if (ch === quote) quote = '';
-      } else if (ch === '"' || ch === "'") quote = ch;
-      else if (ch === '>') break;
-      else if (ch === '=' && ++attributes > 200000) limit();
-      else if (ch === 'x' && text.startsWith('xmlns', i) && /\s/.test(text[i - 1]) && /[:=\s]/.test(text[i + 5])) invalid();
-    }
-    if (i === text.length) invalid();
-    const tag = text.slice(start, ++i);
-    if (tag[1] === '!' || tag[1] === '?') {
-      if (!/^<!DOCTYPE\s+xmeml\s*>$/.test(tag) && !(start === 0 && /^<\?xml\s/.test(tag))) invalid();
-    } else if (tag[1] === '/') {
-      if (--depth < 0) invalid();
-    } else {
-      if (++depth > 64 || ++elements > 200000) limit();
-      if (tag.endsWith('/>')) depth--;
-    }
-  }
-  if (depth !== 0) invalid();
-}
-
-function children(parent?: Element, tag?: string) {
-  const result: Element[] = [];
-  for (let node = parent?.firstElementChild; node; node = node.nextElementSibling) {
-    if (!tag || node.tagName === tag) result.push(node);
-  }
-  return result;
-}
 
 interface PhysicalCut {
   item: CutItem;
@@ -150,7 +103,7 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
   }
 
   const xml = text.replace(/^\uFEFF/, '');
-  preflight(xml, invalid, limit);
+  preflight(xml, 'xmeml', invalid, limit);
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const root = doc.documentElement;
   if (root.tagName !== 'xmeml' || !['4', '5'].includes(root.getAttribute('version') ?? '') ||
@@ -270,7 +223,39 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
       return fail('Only whole sources and matching linked stereo pairs are supported.',
         'Nur vollständige Quellen und übereinstimmende verknüpfte Stereopaare werden unterstützt.');
     }
-    let usesTicks = false;
+    function unsupportedTransition(): never {
+      return fail('Only two-clip transitions with full handles are supported (Cross Dissolve or linear Cross Fade 0 dB).',
+        'Nur Übergänge zwischen zwei Clips mit vollständigem Überhang werden unterstützt (Bildüberblendung oder lineare Audioüberblendung mit 0 dB).');
+    }
+    // The effect ID is authoritative. Never substitute a linear envelope for
+    // constant power or for a customized/keyframed fade.
+    function transition(el: Element, kind: CutKind) {
+      const effect = one(el, 'effect');
+      if (!effect || el.previousElementSibling?.tagName !== 'clipitem' ||
+          el.nextElementSibling?.tagName !== 'clipitem' || rate(el, fps) !== fps ||
+          children(el).some(c => !['rate', 'start', 'end', 'alignment', 'name', 'effect', 'cutPointTicks'].includes(c.tagName)) ||
+          children(effect).some(c => !['name', 'effectid', 'effectcategory', 'effecttype', 'mediatype',
+            'wipecode', 'wipeaccuracy', 'startratio', 'endratio', 'reverse'].includes(c.tagName))) unsupportedTransition();
+      const id = value(effect, 'effectid') || value(effect, 'name');
+      const known = kind === 'Video' ? id === 'Cross Dissolve' : /^(Cross Fade \(0 ?dB\)|Constant Gain)$/.test(id);
+      if (!known || (one(effect, 'mediatype') && value(effect, 'mediatype') !== kind.toLowerCase()) ||
+          (one(effect, 'effecttype') && value(effect, 'effecttype') !== 'transition') ||
+          flag(effect, 'reverse', false) || integer(value(effect, 'wipecode') || '0') !== 0 ||
+          integer(value(effect, 'startratio') || '0') !== 0 || integer(value(effect, 'endratio') || '1') !== 1) {
+        unsupportedTransition();
+      }
+      const start = integer(value(el, 'start')), end = integer(value(el, 'end'));
+      const alignment = value(el, 'alignment');
+      if (start < 0 || end <= start || end / fps > maxSeconds || !isAlignment(alignment)) unsupportedTransition();
+      if (one(el, 'cutPointTicks')) {
+        const offset = cutFrameOffset(end - start, alignment);
+        if (value(el, 'cutPointTicks') !== ticksForFrames(offset, fps)?.toString()) unsupportedTransition();
+      }
+      return {start, end, alignment};
+    }
+    const predecessors = new Map<CutItem, CutItem>();
+    const ignoredTicks: string[] = [];
+    let refinedAudio = false;
     const cuts: PhysicalCut[] = [];
     const ids = new Map<string, PhysicalCut>();
     for (const kind of ['Video', 'Audio'] as const) {
@@ -296,8 +281,11 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
         const side = integer(lane.getAttribute('currentExplodedTrackIndex') ?? '0');
         if (split < 1 || split > 2 || side < 0 || side >= split) unsupportedChannels();
         if (flag(lane, 'locked', false)) warn('Track lock is omitted.', 'Spursperre entfällt.');
+        const transitions = new Map<Element, ReturnType<typeof transition>>();
+        for (const node of children(lane, 'transitionitem')) transitions.set(node, transition(node, kind));
         let position = 0;
         for (const child of children(lane)) {
+          if (child.tagName === 'transitionitem') continue;
           if (['name', 'enabled', 'locked', 'outputchannelindex'].includes(child.tagName)) continue;
           context = prefix + tr('item ', 'Element ') + (++position) + ' · ';
           const id = bounded(child.getAttribute('id') ?? '');
@@ -307,35 +295,62 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
           if (cuts.length >= 10000) limit();
           if (el.tagName !== 'clipitem' || !flag(el, 'enabled', true) || flag(el, 'stillframe', false) ||
             one(el, 'sequence') || one(el, 'multiclip') || one(el, 'effect')) {
-            fail('Only flat, enabled cuts are supported. Remove transitions, generators or nested edits.',
-              'Nur einfache, aktive Schnitte werden unterstützt. Übergänge, Generatoren oder verschachtelte Schnitte entfernen.');
+            fail('Only enabled clips are supported. Remove generators and nested edits.',
+              'Nur aktive Clips werden unterstützt. Generatoren und verschachtelte Schnitte entfernen.');
           }
           checkEffects(el);
           if (children(el, 'marker').length) warn('Source markers are omitted.', 'Quellmarker entfallen.');
           if (one(el, 'timecode')) warn('Separate clip timecode is omitted. Source timing uses the file clock.',
             'Separater Clip-Timecode entfällt. Für die Quelle gilt der Datei-Timecode.');
-          if (one(el, 'pproTicksIn') || one(el, 'pproTicksOut')) usesTicks = true;
           for (const field of ['mixedratesoffset', 'subframeoffset', 'mediadelay', 'stillframeoffset']) {
             if (one(el, field) && !/^[+-]?0+(?:\.0+)?$/.test(value(el, field))) {
+              if (field === 'subframeoffset') fail(
+                'Unsupported subframeoffset. Its units cannot be determined from this XML.',
+                'Nicht unterstütztes subframeoffset. Die Einheit ist aus dieser XML-Datei nicht ermittelbar.');
               fail('Unsupported timing offset.', 'Nicht unterstützter Zeitversatz.');
             }
           }
           const clipRate = rate(el, fps);
-          const start = integer(value(el, 'start')), end = integer(value(el, 'end'));
+          // Source in/out already include the handles. A -1 record boundary
+          // takes its actual value from the adjacent transition, never the cut.
+          const head = child.previousElementSibling && transitions.get(child.previousElementSibling);
+          const tail = child.nextElementSibling && transitions.get(child.nextElementSibling);
+          const rawStart = integer(value(el, 'start')), rawEnd = integer(value(el, 'end'));
+          if ((rawStart === -1) !== !!head || (rawEnd === -1) !== !!tail ||
+              ((head || tail) && clipRate !== fps)) unsupportedTransition();
+          const start = head?.start ?? rawStart, end = tail?.end ?? rawEnd;
           const from = integer(value(el, 'in')), to = integer(value(el, 'out'));
           const duration = (end - start) / fps;
           if (end <= start || to <= from || Math.abs(duration - (to - from) / clipRate) > epsilon) {
             fail('Source and sequence cut durations must match.', 'Schnittdauer in Quelle und Sequenz muss übereinstimmen.');
           }
           const file = source(el, kind, clipRate);
-          if (seconds(to, clipRate) > (file.duration ?? maxSeconds) + epsilon) {
+          if ((head || tail) && file.sourceRate !== fps) unsupportedTransition();
+          let sourceOffset = seconds(from, clipRate);
+          if (one(el, 'pproTicksIn') || one(el, 'pproTicksOut')) {
+            const precise = premiereSourceOffset(value(el, 'pproTicksIn'), value(el, 'pproTicksOut'),
+              from, to, clipRate, kind === 'Audio');
+            if (precise === undefined) {
+              if (ignoredTicks.length < 64) ignoredTicks.push(context);
+            } else if (precise !== sourceOffset) {
+              sourceOffset = precise;
+              refinedAudio = true;
+            }
+          }
+          if (Math.max(seconds(to, clipRate), sourceOffset + duration) > (file.duration ?? maxSeconds) + epsilon) {
             fail('Cut lies outside the source media.', 'Schnitt liegt außerhalb des Quellmediums.');
           }
           result.duration = Math.max(result.duration, seconds(end, fps));
-          const item = {
+          const item: CutItem = {
             name: value(el, 'name') || file.name, startTime: seconds(start, fps),
-            sourceOffset: seconds(from, clipRate), mediaKey: file.key, duration,
+            sourceOffset, mediaKey: file.key, duration,
           };
+          if (head) {
+            const previous = track.clips.at(-1);
+            item.dissolve = {duration: (head.end - head.start) / fps, alignment: head.alignment};
+            if (!previous || !fitsDissolve(previous, item)) unsupportedTransition();
+            predecessors.set(item, previous);
+          }
           const links = new Map<string, number | undefined>();
           for (const link of children(el, 'link')) {
             const target = value(link, 'linkclipref');
@@ -362,10 +377,12 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
           cuts.push(cut);
           track.clips.push(item);
         }
-        track.clips.sort((a, b) => a.startTime - b.startTime);
+        // Transition adjacency comes from document order. Do not relink
+        // handles to a different neighbor by sorting that track.
+        if (!transitions.size) track.clips.sort((a, b) => a.startTime - b.startTime);
         for (let j = 1; j < track.clips.length; j++) {
           const prior = track.clips[j - 1];
-          if (prior.startTime + prior.duration > track.clips[j].startTime + epsilon) {
+          if (!track.clips[j].dissolve && prior.startTime + prior.duration > track.clips[j].startTime + epsilon) {
             fail('Overlapping cuts on one track.', 'Überlappende Schnitte auf einer Spur.');
           }
         }
@@ -374,9 +391,16 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
 
     context = names[index] + ' · ';
     if (media.querySelectorAll('track').length !== result.tracks.length ||
-        media.querySelectorAll('clipitem, transitionitem, generatoritem').length !== cuts.length) invalid();
-    if (usesTicks) warn('Uses XML frame boundaries. Premiere tick fields are omitted.',
-      'Es gelten XML-Bildgrenzen. Die Tick-Angaben von Premiere entfallen.');
+        media.querySelectorAll('clipitem, transitionitem, generatoritem').length !== cuts.length + predecessors.size) invalid();
+    if (predecessors.size) warn('Check dissolve timing and linear audio fades against a reference render.',
+      'Überblendungszeiten und lineare Audioblenden mit einer Referenzausgabe vergleichen.');
+    if (refinedAudio) warn('Premiere ticks refine audio source trims. Timeline positions still use XML frames.',
+      'Premiere-Ticks präzisieren den Audio-Quellschnitt. Timeline-Positionen folgen weiterhin dem XML-Bildraster.');
+    for (const location of ignoredTicks) {
+      context = location;
+      warn('Unsupported or inconsistent Premiere tick pair. This clip uses XML frames.',
+        'Unvollständige oder nicht unterstützte Premiere-Ticks. Für diesen Clip gilt das XML-Bildraster.');
+    }
 
     // Resolve links in this sequence only. A one-way reference is sufficient
     // for an edit group. Combining physical channels requires stronger proof:
@@ -394,7 +418,7 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
       }
     }
     const rightChannels = new Set<CutItem>();
-    const paired = new Set<PhysicalCut>();
+    const paired = new Map<CutItem, CutItem>();
     const secondary = new Set<CutTrack>();
     const details = new Map(result.media.map(m => [m.key, m]));
     for (const cut of cuts) {
@@ -410,20 +434,25 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
         if (cut.channel !== 2 || other.channel !== 1) continue;
         const a = cut.item, b = other.item;
         if (cut.track === other.track || cut.track.enabled !== other.track.enabled || a.mediaKey !== b.mediaKey ||
-          a.startTime !== b.startTime || a.sourceOffset !== b.sourceOffset || a.duration !== b.duration) continue;
-        if (paired.has(cut) || paired.has(other)) unsupportedChannels();
+          a.startTime !== b.startTime || a.sourceOffset !== b.sourceOffset || a.duration !== b.duration ||
+          a.dissolve?.duration !== b.dissolve?.duration || a.dissolve?.alignment !== b.dissolve?.alignment) continue;
+        if (paired.has(a) || paired.has(b)) unsupportedChannels();
         details.get(a.mediaKey)!.channels = 2;
-        paired.add(cut);
-        paired.add(other);
+        paired.set(a, b);
+        paired.set(b, a);
         secondary.add(cut.track);
         rightChannels.add(a);
       }
+    }
+    for (const [next, previous] of predecessors) {
+      const peer = paired.get(next);
+      if (peer ? paired.get(previous) !== predecessors.get(peer) : paired.has(previous)) unsupportedChannels();
     }
     const seen = new Set<PhysicalCut>();
     for (const cut of cuts) {
       context = cut.context;
       const file = details.get(cut.item.mediaKey)!;
-      if (!paired.has(cut) && cut.channel && (cut.channel === 2 || file.channels === 2)) unsupportedChannels();
+      if (!paired.has(cut.item) && cut.channel && (cut.channel === 2 || file.channels === 2)) unsupportedChannels();
       if (seen.has(cut)) continue;
       const group = [cut];
       seen.add(cut);

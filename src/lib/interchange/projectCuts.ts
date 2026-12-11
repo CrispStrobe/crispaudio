@@ -2,6 +2,7 @@ import type {AudioSegment, AudioSource, TimelineProject, VideoClip} from '../../
 import {videoClips, videoSources} from '../videoEditing';
 import {pictureTrackId, pictureTracks} from '../pictureComposition';
 import type {CutItem, CutKind, CutMedia, CutTimeline, CutTrack} from './model';
+import {fitsDissolve, nativeDissolve} from './dissolves';
 
 // Escape each native path component exactly once, including literal % sequences.
 // A drive's colon and a UNC server identify the file system, not the file name.
@@ -26,6 +27,7 @@ const maxSeconds = 7 * 24 * 3600;
 /** Resolve media and split overlaps exactly once for all editable exchange formats. */
 export function projectCuts(
   project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de' = 'en',
+  profile: 'flat' | 'xmeml' = 'flat',
 ): CutTimeline {
   const message = (en: string, de: string) => language === 'de' ? de : en;
   const fps = project.frameRate ?? 25;
@@ -36,7 +38,10 @@ export function projectCuts(
   if (!Number.isSafeInteger(hz) || hz <= 0) {
     throw new Error(message('Invalid interchange sample rate', 'Ungültige Abtastrate für den Austausch'));
   }
-  const warnings = new Set([message(
+  const warnings = new Set([profile === 'xmeml' ? message(
+    'Only picture dissolves and matching linear audio crossfades transfer. Other fades, transitions, FX, gain/pan, automation, routing, picture composition, titles, captions, take comps and transcripts are omitted. Retiming is lost.',
+    'Nur Bildüberblendungen und passende lineare Audioüberblendungen werden übertragen. Andere Blenden, Übergänge, Effekte, Pegel, Panorama, Automation, Signalwege, Bildkomposition, Titel, Untertitel, Take-Auswahl, Transkripte und Tempoänderungen entfallen.',
+  ) : message(
     'FX, gain/pan, automation, routing, fades, transitions, picture composition, titles, captions, take comps and transcripts are omitted. Retimed media is referenced as an ordinary clip.',
     'Effekte, Pegel, Panorama, Automation, Signalwege, Blenden, Übergänge, Bildkomposition, Titel, Untertitel, Take-Auswahl und Transkripte entfallen. Dateien mit geändertem Tempo werden als normale Clips verknüpft.',
   )]);
@@ -78,20 +83,35 @@ export function projectCuts(
   }
   const tracks: CutTrack[] = [];
   let longest = 0;
-  const append = (name: string, kind: CutKind, cuts: CutItem[], enabled: boolean) => {
+  const append = (name: string, kind: CutKind, clips: (AudioSegment | VideoClip)[], enabled: boolean) => {
     const lanes: CutItem[][] = [];
-    for (const cut of cuts.sort((a, b) => a.startTime - b.startTime)) {
+    const ordered = [...clips].sort((a, b) => a.startTime - b.startTime);
+    let previousLane: CutItem[] | undefined, earlierEnd = 0;
+    for (const [i, clip] of ordered.entries()) {
+      const cut = item(clip, kind);
       if (![cut.startTime, cut.duration, cut.sourceOffset].every(Number.isFinite) ||
           cut.startTime < 0 || cut.duration < 1e-9 || cut.sourceOffset < 0 ||
           cut.startTime + cut.duration > maxSeconds || cut.sourceOffset + cut.duration > maxSeconds) {
         throw new Error(message('Invalid interchange cut', 'Ungültige Schnittzeiten für den Austausch'));
       }
-      const lane = lanes.find(items => {
+      // Neither end of a two-clip transition may be covered by a third clip.
+      // Keep other overlaps on their own lanes, as for the flat formats.
+      const previous = ordered[i - 1];
+      if (profile === 'xmeml' && previousLane && previous) {
+        const end = previous.startTime + previous.duration;
+        if (earlierEnd <= cut.startTime + 1e-9 && (ordered[i + 1]?.startTime ?? Infinity) >= end - 1e-9) {
+          const dissolve = nativeDissolve(previous, clip);
+          if (dissolve && fitsDissolve(previousLane.at(-1), {...cut, dissolve})) cut.dissolve = dissolve;
+        }
+        earlierEnd = Math.max(earlierEnd, end);
+      }
+      const lane: CutItem[] | undefined = cut.dissolve ? previousLane : lanes.find(items => {
         const prev = items.at(-1)!;
         return prev.startTime + prev.duration <= cut.startTime + 1e-9;
       });
-      if (lane) lane.push(cut);
-      else lanes.push([cut]);
+      previousLane = lane ?? [];
+      if (!lane) lanes.push(previousLane);
+      previousLane.push(cut);
     }
     if (lanes.length > 1) warn(message(
       `${name}: overlapping clips are placed on separate tracks without compositing or crossfades.`,
@@ -106,7 +126,7 @@ export function projectCuts(
 
   for (const track of project.tracks) {
     if (track.kind === 'bus') continue;
-    append(track.name, 'Audio', track.segments.map(cut => item(cut, 'Audio')), !track.muted);
+    append(track.name, 'Audio', track.segments, !track.muted);
   }
   if (project.tracks.some(t => t.solo)) warn(message(
     'Solo audition is omitted. Stored mute and visibility are retained.',
@@ -122,7 +142,7 @@ export function projectCuts(
     }
     // The implicit picture lane stays with its ID even after track reordering.
     for (const track of layers.reverse()) {
-      append(track.name, 'Video', clips.filter(c => pictureTrackId(c) === track.id).map(c => item(c, 'Video')), track.visible);
+      append(track.name, 'Video', clips.filter(c => pictureTrackId(c) === track.id), track.visible);
     }
   }
 

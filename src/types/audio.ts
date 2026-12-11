@@ -113,7 +113,11 @@ export interface SourceClock {
   height?: number;
 }
 
+/** Editorial cut within an incoming overlap. Only used for matched dissolves on export. */
+export type DissolveAlignment = 'start' | 'center' | 'end';
+
 export interface AudioSegment {
+  dissolveAlignment?: DissolveAlignment;
   sourceClock?: SourceClock;
   nativeEffects?:NativeEffect[];
   sourceEdit?:SourceEdit;
@@ -195,6 +199,7 @@ export interface VideoColor { enabled: boolean; exposure: number; contrast: numb
 export interface MulticamGroup {id:string;name:string;start:number;end:number;syncHistoryIndex:number;angles:{id:string;name:string;clip:VideoClip;sourceOffset:number}[]}
 export interface SourceTranscript {id:string;sourceId:string;name:string;cues:TranscriptCue[]}
 export interface VideoClip {
+  dissolveAlignment?: DissolveAlignment;
   name?: string;
   sourceClock?: SourceClock;
   multicam?:{groupId:string;angleId:string;clockOffset:number};
