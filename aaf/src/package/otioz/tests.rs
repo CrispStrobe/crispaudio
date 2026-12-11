@@ -195,7 +195,7 @@ fn validates_destination_archive_and_block_limits() {
     ] {
         assert!(q.begin(OWNER, invalid, 1024, false).is_err());
     }
-    for size in [0, (64 << 20) + 1, u64::MAX] {
+    for size in [0, (64 << 30) + 1, u64::MAX] {
         assert!(q.begin(OWNER, path.clone(), size, false).is_err());
     }
     for size in [0, (1 << 20) + 1] {
@@ -308,8 +308,8 @@ fn zip64_rejects_bad_fields_oversize_and_overflow_before_accepting_data() {
 
 #[test]
 fn zip64_checks_size_only_offset_only_and_combined_fields_above_four_gib() {
-    // Synthesize the metadata after CRC acknowledgement. Never raise the
-    // queue limit, create large files or allocate the declared payloads.
+    // Synthesize the metadata after CRC acknowledgement without allocating
+    // the declared payloads.
     let (_, parts) = fixture();
     let mut entries = vec![];
     let mut index = vec![];
@@ -377,3 +377,5 @@ fn zip64_checks_size_only_offset_only_and_combined_fields_above_four_gib() {
         index[i] ^= 1;
     }
 }
+
+mod wav;

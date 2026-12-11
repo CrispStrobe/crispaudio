@@ -1,5 +1,6 @@
 import {Blob as NodeBlob} from 'node:buffer';
-import {RecallBuffer} from '../../fixtures/sourcePluginRecall';
+import {webcrypto} from 'node:crypto';
+import {RecallBuffer, recallFixture} from '../../fixtures/sourcePluginRecall';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {CutExchangeControls} from '../../../src/components/timeline/CutExchangeControls';
@@ -1238,4 +1239,50 @@ it.each(['cancel', 'play'])('ignores a late OTIOZ read after %s', async action =
   expect(useProjectStore.getState().sources).toBe(initial.sources);
   expect(useProjectStore.getState().project).toBe(initial.project);
   if (action === 'play') expect(screen.getByRole('alert')).toHaveTextContent('otio.stale');
+});
+
+
+it.each([true, false])('keeps linked OTIOZ approval specific to the desktop snapshot (desktop %s)', async desktop => {
+  vi.stubGlobal('Blob', NodeBlob);
+  vi.stubGlobal('crypto', webcrypto);
+  try {
+    const {encodeAudioBufferToWav} = await import('../../../src/audio/utils/audioBufferUtils');
+    const {pcmPeaks} = await import('../../../src/lib/pcmPeaks');
+    const {pcmRegions} = await import('../../../src/lib/pcmRegions');
+    const {inspectPcmWav} = await import('../../../src/lib/pcmWav');
+    const {fileAudioSource} = await import('../../../src/lib/timelineSource');
+    const {state, clip, source} = recallFixture();
+    const signal = new AbortController().signal;
+    const file = new Blob([encodeAudioBufferToWav(source.buffer!, 32, true)]);
+    const wav = await inspectPcmWav(file, signal);
+    const peaks = await pcmPeaks(wav, signal, undefined, true);
+    const link = {...fileAudioSource('Take.wav', pcmRegions(wav), peaks), id: source.id};
+    const tracks = [{...state.project.tracks[0], muted: true, segments: [{...clip, sourceEdit: undefined}]}];
+    useProjectStore.getState().loadProjectState({...state.project, tracks}, new Map([[source.id, link]]));
+    const read = vi.spyOn(wav, 'readBlock');
+    render(<CutExchangeControls desktop={desktop}/>);
+    fireEvent.click(button('delivery.reviewCuts'));
+    fireEvent.change(screen.getByRole('combobox'), {target: {value: 'otioz1'}});
+    if (desktop) {
+      expect(screen.getByText(/otio.otiozLinked/)).toHaveTextContent('RIFF');
+      expect(screen.getByText('otio.otiozPrivacy')).toBeInTheDocument();
+      expect(button('otio.otiozSave')).toBeDisabled();
+      fireEvent.click(screen.getByRole('checkbox', {name: 'otio.otiozConfirm'}));
+      expect(button('otio.otiozSave')).toBeEnabled();
+      fireEvent.change(screen.getByRole('combobox'), {target: {value: 'otioz2'}});
+      expect(button('otio.otiozSave')).toBeDisabled();
+      expect(screen.getByRole('checkbox', {name: 'otio.otiozConfirm'})).not.toBeChecked();
+      saveText.mockResolvedValue(undefined);
+      fireEvent.click(button('otio.report'));
+      expect(JSON.parse(saveText.mock.calls[0][0]).otioz).toMatchObject({
+        fullRecordings: true, zip64: false, files: [{source: 'Take.wav', linked: true, size: file.size}],
+      });
+    } else {
+      expect(screen.getByRole('alert')).toHaveTextContent('otio.otiozLinkedDesktop');
+      expect(screen.queryByText('otio.otiozConfirm')).toBeNull();
+    }
+    expect(read).not.toHaveBeenCalled();
+    expect(saveNative).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  } finally {vi.unstubAllGlobals();}
 });

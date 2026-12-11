@@ -1,5 +1,5 @@
-//! Desktop OTIOZ publication. Only the initial request names a path. Subsequent
-//! writes are sequential except for the current STORE member's CRC field.
+//! Desktop OTIOZ and stereo mix publication. Only the initial request names a
+//! path. Writes are sequential except for the current STORE member's CRC field.
 //! Dropping a stage, including on an I/O error, removes its private directory.
 use super::{destination, platform};
 use std::{
@@ -10,10 +10,17 @@ use std::{
 };
 
 pub const BLOCK: usize = 1 << 20;
-const MAX: u64 = 64 << 20;
+// Desktop output only. Browser downloads and archive import have separate limits.
+const MAX: u64 = 64 << 30;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Otioz,
+    Wav,
+}
 
 fn bad() -> io::Error {
-    io::Error::new(ErrorKind::InvalidData, "Invalid OTIOZ transfer")
+    io::Error::new(ErrorKind::InvalidData, "Invalid audio transfer")
 }
 fn require(ok: bool) -> Result<()> {
     if !ok {
@@ -52,8 +59,8 @@ struct Member {
     crc: u32,
 }
 
-// ZIP64 does not change the transfer cap. The first member is version.txt,
-// so its ZIP64 header identifies the explicitly forced small-file profile.
+// The first member is version.txt, so its ZIP64 header identifies the
+// explicitly forced small-file profile.
 // Automatic output extends only fields at or beyond the reserved sentinel.
 const SENTINEL: u64 = u32::MAX as u64;
 
@@ -158,12 +165,68 @@ fn verify_index(entries: &[Member], offset: u64, bytes: &[u8]) -> Result<()> {
     require(bytes == expected)
 }
 
+// The first block contains the complete sourceWavBlocks header. Verify every
+// length against the reservation, including ds64's 64-bit frame count. The
+// remainder of the block, and every later block, contains whole stereo frames.
+fn validate_wav(bytes: &[u8], offset: u64, expected: u64) -> Result<()> {
+    let pcm = if offset == 0 {
+        let wide = bytes.starts_with(b"RF64");
+        let header = if wide { 92 } else { 56 };
+        require(bytes.len() >= header && expected > header as u64)?;
+        let size = expected - header as u64;
+        let frames = size / 8;
+        require(size.is_multiple_of(8) && &bytes[8..12] == b"WAVE")?;
+        if wide {
+            let field = |n| u64::from_le_bytes(bytes[n..n + 8].try_into().unwrap());
+            require(
+                number(bytes, 4) == u32::MAX
+                    && &bytes[12..16] == b"ds64"
+                    && number(bytes, 16) == 28
+                    && field(20) == expected - 8
+                    && field(28) == size
+                    && field(36) == frames
+                    && number(bytes, 44) == 0,
+            )?;
+        } else {
+            require(&bytes[..4] == b"RIFF" && u64::from(number(bytes, 4)) == expected - 8)?;
+        }
+        let fmt = &bytes[header - 44..header];
+        let rate = number(fmt, 12);
+        let count = |n| if wide { u32::MAX } else { n as u32 };
+        require(
+            &fmt[..4] == b"fmt "
+                && number(fmt, 4) == 16
+                && word(fmt, 8) == 3
+                && word(fmt, 10) == 2
+                && (8000..=192000).contains(&rate)
+                && number(fmt, 16) == rate * 8
+                && word(fmt, 20) == 8
+                && word(fmt, 22) == 32
+                && &fmt[24..28] == b"fact"
+                && number(fmt, 28) == 4
+                && number(fmt, 32) == count(frames)
+                && &fmt[36..40] == b"data"
+                && number(fmt, 40) == count(size),
+        )?;
+        &bytes[header..]
+    } else {
+        bytes
+    };
+    require(
+        pcm.len().is_multiple_of(8)
+            && pcm
+                .chunks_exact(4)
+                .all(|b| f32::from_le_bytes(b.try_into().unwrap()).is_finite()),
+    )
+}
+
 struct Stage {
     // Close the file before removing the directory, including on Windows.
     file: File,
     dir: tempfile::TempDir,
     output: PathBuf,
     parent: PathBuf,
+    format: Format,
     expected: u64,
     offset: u64,
     pending: Option<Member>,
@@ -172,12 +235,16 @@ struct Stage {
 }
 
 impl Stage {
-    fn open(output: PathBuf, expected: u64, private: bool) -> Result<Self> {
+    fn open(output: PathBuf, expected: u64, private: bool, format: Format) -> Result<Self> {
+        let extension = match format {
+            Format::Otioz => "otioz",
+            Format::Wav => "wav",
+        };
         require(
             (1..=MAX).contains(&expected)
                 && output
                     .extension()
-                    .is_some_and(|s| s.eq_ignore_ascii_case("otioz")),
+                    .is_some_and(|s| s.eq_ignore_ascii_case(extension)),
         )?;
         let parent = destination(&output)?;
         // On sandboxed Macs a save-panel grant may cover only the selected
@@ -196,13 +263,14 @@ impl Stage {
             use std::os::unix::fs::PermissionsExt;
             builder.permissions(std::fs::Permissions::from_mode(0o700));
         }
-        let dir = builder.prefix(".otioz-").tempdir_in(root)?;
+        let dir = builder.prefix(&format!(".{extension}-")).tempdir_in(root)?;
         let file = File::create_new(dir.path().join("archive"))?;
         Ok(Self {
             file,
             dir,
             output,
             parent,
+            format,
             expected,
             offset: 0,
             pending: None,
@@ -213,7 +281,7 @@ impl Stage {
 
     fn write(&mut self, kind: &str, offset: u64, bytes: &[u8]) -> Result<()> {
         require(!self.sealed && (1..=BLOCK).contains(&bytes.len()))?;
-        if kind == "crc" {
+        if self.format == Format::Otioz && kind == "crc" {
             let mut member = self.pending.take().ok_or_else(bad)?;
             require(
                 offset == member.start + 14
@@ -229,13 +297,20 @@ impl Stage {
         }
         let next = self.offset + bytes.len() as u64;
         require(offset == self.offset && next <= self.expected)?;
-        match kind {
-            "header" => {
+        match (self.format, kind) {
+            (Format::Wav, "wav") => validate_wav(bytes, offset, self.expected)?,
+            (Format::Otioz, "header") => {
                 let n = self.complete.len();
                 require(self.pending.is_none() && n < 514)?;
                 let length = local_size(bytes, n)?;
                 let end = next.checked_add(length).ok_or_else(bad)?;
                 require(length > 0 && end < self.expected)?;
+                // Only the recording payloads need the large transfer budget.
+                if n == 0 {
+                    require(length == 5)?;
+                } else if n == 1 {
+                    require(length <= 8 << 20)?;
+                }
                 self.pending = Some(Member {
                     start: offset,
                     end,
@@ -243,14 +318,14 @@ impl Stage {
                     crc: !0,
                 });
             }
-            "data" => {
+            (Format::Otioz, "data") => {
                 let member = self.pending.as_mut().ok_or_else(bad)?;
                 require(next <= member.end)?;
                 for &byte in bytes {
                     member.crc = (member.crc >> 8) ^ CRC[(member.crc as u8 ^ byte) as usize];
                 }
             }
-            "index" => {
+            (Format::Otioz, "index") => {
                 require(
                     next == self.expected && self.pending.is_none() && self.complete.len() >= 3,
                 )?;
@@ -260,7 +335,7 @@ impl Stage {
         }
         self.file.write_all(bytes)?;
         self.offset = next;
-        if kind == "index" {
+        if kind == "index" || (self.format == Format::Wav && next == self.expected) {
             self.file.sync_all()?;
             require(self.file.metadata()?.len() == self.expected)?;
             self.sealed = true;
@@ -292,8 +367,17 @@ pub struct Reservation {
 }
 
 impl Reservation {
-    pub fn open(mut self, output: PathBuf, size: u64, private: bool) -> Result<String> {
-        let stage = Stage::open(output, size, private);
+    pub fn open(self, output: PathBuf, size: u64, private: bool) -> Result<String> {
+        self.open_as(output, size, private, Format::Otioz)
+    }
+    pub fn open_as(
+        mut self,
+        output: PathBuf,
+        size: u64,
+        private: bool,
+        format: Format,
+    ) -> Result<String> {
+        let stage = Stage::open(output, size, private, format);
         self.queue.restore(&self.owner, &self.token, stage)?;
         Ok(std::mem::take(&mut self.token))
     }

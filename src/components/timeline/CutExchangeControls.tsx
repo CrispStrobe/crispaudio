@@ -554,7 +554,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         if (token.signal.aborted) return;
       }
       if (format === 'otioz1' || format === 'otioz2') {
-        const result = reviewOtioz(project, sources, format === 'otioz1' ? 'Clip.1' : 'Clip.2', language, originals);
+        const result = reviewOtioz(project, sources, format === 'otioz1' ? 'Clip.1' : 'Clip.2', language,
+          originals, desktop ? 'desktop' : 'browser');
         const {warnings, tracks, clips, markers} = result;
         setOutput({...summary, name: result.name, warnings, tracks, clips, markers, text: '',
           archive: {...result, id: crypto.randomUUID(), signal: token.signal}});
@@ -648,7 +649,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     const details = output ? {
       direction: 'export', format: delivery?.embedded ? 'Embedded PCM AAF' : formats[schema][0], sequence: output.name,
       originalSpeed: hasSpeed ? originalSpeed : undefined,
-      otioz: output.archive && {bytes: output.archive.size, files: output.archive.files,
+      otioz: output.archive && {bytes: output.archive.size, zip64: output.archive.zip64, files: output.archive.files,
         fullRecordings: true, sampleFormat: 'float32', warning: t('otio.otiozPrivacy')},
       renderedWavs: !output.archive && !originalSpeed && renders.length ? renders.map(r => r.name) : undefined,
       aaf: output.aaf?.edit,

@@ -17,7 +17,7 @@ function session(desktop = true) {
     await write('data', 0, Uint8Array.of(55, 80, 75, 3, 66).subarray(1, 4));
   });
   const review: OtiozReview = {signal: controller.signal, files: [{source:'Sound', name:'media/0001.wav', seconds: 2, size: 1}],
-    size: 3, build, stream, id: 'id', name: 'Edit', clips: 1, tracks: 1, markers: 0, warnings: []};
+    size: 3, zip64: false, build, stream, id: 'id', name: 'Edit', clips: 1, tracks: 1, markers: 0, warnings: []};
   const setBusy = vi.fn(), setPublishing = vi.fn();
   render(<OtiozControls review={review} desktop={desktop} busy={false} name="Edit"
     setBusy={setBusy} setPublishing={setPublishing}/>);
@@ -119,4 +119,36 @@ it('keeps browser downloads independent of native staging', async () => {
   expect(stream).not.toHaveBeenCalled();
   expect(saveNative).not.toHaveBeenCalled();
   expect(invoke).not.toHaveBeenCalled();
+});
+
+it('shows the import warning, media format and acknowledged bytes for a large desktop export', async () => {
+  const size = 2 ** 32 + 1234;
+  const controller = new AbortController();
+  const gate = Promise.withResolvers<void>();
+  const review: OtiozReview = {id: 'big', name: 'Voice', tracks: 1, clips: 1, markers: 0, warnings: [],
+    files: [{name: 'media/0001.wav', source: 'Take', seconds: 14400, size: size - 1200, linked: true, rf64: true}],
+    size, zip64: true, build: vi.fn(), signal: controller.signal,
+    async stream(signal, write) {
+      const block = new Uint8Array(1024 * 1024);
+      for (let i = 0; i < 5; i++) await write('data', i * block.length, block);
+      await gate.promise;
+      signal.throwIfAborted();
+    },
+  };
+  render(<OtiozControls review={review} desktop busy={false} name="Edit"
+    setBusy={vi.fn()} setPublishing={vi.fn()}/>);
+  expect(screen.getByText(/ZIP64/)).toBeVisible();
+  expect(screen.getByText('otio.otiozLarge')).toBeVisible();
+  expect(screen.getByText(/otio.otiozLinked/)).toHaveTextContent('RF64');
+  expect(invoke).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox', {name: 'otio.otiozConfirm'}));
+  fireEvent.click(screen.getByRole('button', {name: 'otio.otiozSave'}));
+  await waitFor(() => expect(screen.getByRole('progressbar')).toHaveAttribute('value', String(5 * 1024 * 1024 / size)));
+  expect(invoke).toHaveBeenCalledWith('otioz_begin', {output: '/out.otioz', size});
+  await act(async () => {
+    controller.abort();
+    gate.resolve();
+  });
+  expect(invoke).toHaveBeenLastCalledWith('otioz_cancel', {token: 'ticket'});
+  expect(review.build).not.toHaveBeenCalled();
 });

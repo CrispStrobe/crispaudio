@@ -204,6 +204,8 @@ pub fn run() {
             #[cfg(desktop)]
             commands::otioz::otioz_begin,
             #[cfg(desktop)]
+            commands::otioz::wav_begin,
+            #[cfg(desktop)]
             commands::otioz::otioz_write,
             #[cfg(desktop)]
             commands::otioz::otioz_publish,

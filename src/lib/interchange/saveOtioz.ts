@@ -1,49 +1,30 @@
-import {invoke} from '@tauri-apps/api/core';
+import {nativeTransfer} from '../nativeTransfer';
 import type {reviewOtioz} from './otioz';
 
-/** Keep one write in flight. Cancellation stays available through the final
- * index write and disk sync. After publish starts, the native rename decides. */
+/** Cancellation stays available through the final disk sync. Once the
+ * publish command starts, the native no-replace rename decides. */
 export async function saveOtioz(
   output: string, review: Pick<ReturnType<typeof reviewOtioz>, 'size' | 'stream'>,
-  signal: AbortSignal, publishing: () => void,
+  signal: AbortSignal, publishing: () => void, progress?: (fraction: number) => void,
 ) {
-  signal.throwIfAborted();
-  const token = await invoke<string>('otioz_begin', {output, size: review.size});
-  let cancellation: Promise<void> | undefined;
-  const cancel = () => {
-    cancellation ??= invoke<void>('otioz_cancel', {token}).catch(() => {});
-  };
-  signal.addEventListener('abort', cancel, {once: true});
+  const transfer = await nativeTransfer('otioz', output, review.size, signal);
   try {
-    signal.throwIfAborted();
-    let written = 0;
+    let last = 0;
     await review.stream(signal, async (kind, offset, bytes) => {
-      signal.throwIfAborted();
-      if (!bytes.length || bytes.length > 1024 * 1024 ||
-          (kind !== 'crc' && (offset !== written || written + bytes.length > review.size))) {
-        throw new Error('Unexpected OTIOZ block');
+      await transfer.send(kind, offset, bytes);
+      const fraction = transfer.written / review.size;
+      if (kind !== 'crc' && (fraction === 1 || fraction - last >= .001)) {
+        progress?.(fraction);
+        last = fraction;
       }
-      // A subarray may reference a larger document. Restrict the raw IPC
-      // body itself, even on runtimes that transfer the entire backing store.
-      const length = bytes.byteLength;
-      const body = length === bytes.buffer.byteLength ? bytes.buffer : new Uint8Array(bytes).buffer;
-      await invoke('otioz_write', body, {headers: {
-        'x-otioz-token': token, 'x-otioz-kind': kind, 'x-otioz-offset': String(offset),
-      }});
-      if (kind !== 'crc') written += length;
-      signal.throwIfAborted();
     });
     signal.throwIfAborted();
-    if (written !== review.size) throw new Error('Unexpected OTIOZ size');
-    signal.removeEventListener('abort', cancel);
+    if (transfer.written !== review.size) throw new Error('Unexpected OTIOZ size');
     publishing();
-    await invoke('otioz_publish', {token});
+    await transfer.close();
   } catch (error) {
-    cancel();
-    await cancellation;
+    await transfer.abort();
     signal.throwIfAborted();
     throw error;
-  } finally {
-    signal.removeEventListener('abort', cancel);
   }
 }
