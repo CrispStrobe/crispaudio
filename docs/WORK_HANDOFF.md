@@ -1,5 +1,17 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · OTIOZ desktop staging and PCM blocks
+
+- Reproduce [IX-08f](TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery)
+  near the 64 MiB cap with the Rust replay and compare both outputs.
+  For live desktop acceptance check cancel during transfer, close the
+  window, retry, and create a conflicting file while the archive is being
+  written. Confirm the conflicting file survives and staging disappears.
+- On sandboxed macOS try the startup volume and a removable disk. Check
+  the folder grant and the final no-replace rename. Repeat on Linux and
+  Windows. Keep admission unchanged until decoded editor memory, ZIP64
+  and large individual WAVs have been qualified.
+
 ### 11 December 2026 · Short and overlapping fades
 
 - Run `python3 scripts/verify-fade-curves.py` before changing

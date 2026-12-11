@@ -119,6 +119,7 @@ Local Linux checks on 11 December 2026. Each row covers only the stated path.
 | IX-09a audio render | [Chromium offline mixes](../scripts/verify-level-renders.py) cover 12 returns at 44.1, 48 and 96 kHz across both OTIO schemas and both XML formats. Compared 1,504,800 stereo frames with independent equations. Largest error below 1.6 × 10⁻⁷ of full scale locally. | Each reference contains only its format’s supported settings. Commercial playback and renders are open. |
 | IX-09a fade curves | [Independent sample comparison](../scripts/verify-fade-curves.py) of 45 Web Audio renders over 453,948 stereo frames. Worst absolute error below 2.3 × 10⁻⁶ after correcting a first-sample error of 0.5 in a 44.1 kHz return. | Chromium, full edits and direct starts. Native and commercial audio engines remain separate tests. |
 | IX-08e OTIOZ | [12 direct imports](../scripts/verify-otioz.py), 24 app archives checked by OpenTimelineIO 0.18.1 and Python. Both schemas, three rates, fractional source origins and rendered and editable speed. Six packed mixes over 752,400 stereo frames matched loose OTIO exactly. Peak absolute error below 1.4 × 10⁻⁷ against independent equations. | Audio-only ZIP32 profile. Actual editor playback and physical transfers remain open. |
+| IX-08f OTIOZ | [Browser and native replay](../scripts/verify-otioz.py) compare a 67,077,853-byte ZIP32 archive, 73 writes and 8,384,509 stereo frames. [Rust tests](../aaf/src/package/otioz/tests.rs) cover cancellation, destination races, transfer order and CRCs. | Replay exercises the filesystem queue. Physical picker grants, live IPC and memory for long sessions remain open. |
 | OTIO levels | [OpenTimelineIO 0.18.1](../scripts/verify-otio.py) retained versioned metadata on four returns. Four one-sample source slips and four timeline moves triggered the expected omissions. | The OTIO library does not render these private settings. |
 | xmeml levels | [Adapter 1.0.0](../scripts/test-xmeml-levels.py) read 24 exported placements across 36 channel records. Six independent v4 imports and 12 mono rewrites passed. | Stereo rewrite loses reciprocal links. Independent fades are not transferred. |
 | FCPXML levels | [28 synthetic outputs](../scripts/test-fcpxml-levels.py) checked under each of the three DTDs. 84 validations, 168 audio placements, split A/V, connected audio, mute and one-sample fades. | DTD checks cover syntax. Test actual volume, mute and curve behavior in Final Cut. |
@@ -524,10 +525,9 @@ uses a [checked review](../src/lib/interchange/otioz.ts) of the decoded
 audio. The [ZIP writer](../src/lib/interchange/otiozZip.ts) accepts only
 the ordered version file, `content.otio` and numbered media entries.
 Version 1.0.0 uses stored members with CRC-32. The 64 MiB budget includes
-the central directory. Cancellation applies during encoding and CRC
-calculation. Archive assembly retains immutable WAV Blobs and small ZIP headers,
-without allocating one contiguous archive array. The desktop writer still uses
-exclusive creation with a whole-archive buffer.
+the central directory. Browser downloads keep the output as a Blob of
+immutable blocks and ZIP headers. The desktop path streams directly into
+a temporary file.
 
 **IX-08e · [OTIOZ return](../src/lib/interchange/readOtioz.ts)** checks
 ZIP32 using bounded Blob ranges. Accept stored files and the official adapter’s
@@ -539,14 +539,58 @@ against the [RIFF header](../src/lib/interchange/otiozWav.ts) before
 coalescing aliases. Decoded Float32 samples require at most 128 MiB
 plus waveform data and optional speed derivatives. No paths are opened.
 
-**IX-08f · Larger sessions (partial implementation).** ZIP reads use slices of
-at most 1 MiB, with a bounded directory and local-header validation before
-payload reads. WAV members are still materialized for the existing decoder.
-The writer checksums immutable Blob slices and assembles separate header and
-payload parts. This does not lift the ZIP32/64 MiB limit, eliminate PCM buffers,
-or qualify native file-backed publication or ZIP64. Those remain open.
 Apply adds new tracks and sources together. Export uses rendered copies
 unless the user requests verified originals with LinearTimeWarp.
+
+**IX-08f · Larger sessions**
+
+- **1 · ZIP I/O.** Validate the directory and local records before reading
+  payloads. Each archive read is at most 1 MiB. Text may still occupy a
+  contiguous array of up to 8 MiB.
+- **2 · Desktop publication.** The [save bridge](../src/lib/interchange/saveOtioz.ts)
+  waits for each binary write before requesting more audio. The
+  [native queue](../aaf/src/package/otioz.rs) admits one save at a time.
+  Only the initiating window can use its token. The queue checks the target
+  and available space, writes in order and verifies each CRC independently.
+  The only backwards writes fill the four reserved checksum bytes of the
+  current member. The final index must agree with all headers and the exact
+  reviewed size. Sync the file before requesting publication. Cancellation
+  through this point discards staging. Publication consumes the token and
+  uses one same-volume no-replace rename. On macOS use the app's private
+  temporary directory for the same volume and a folder grant for other volumes.
+- **3 · PCM encoding.** [Pull Float32 blocks](../src/lib/wavExport.ts) from
+  the existing codec worker, up to 1 MiB including the first RIFF/fact
+  header. Preserve stereo interleaving, headroom and the original frame
+  count. Reuse the same stream writer for browser and desktop saves.
+- **4 · PCM decoding.** Store only archive ranges for WAVs. Check all CRCs,
+  headers, reference bounds and the aggregate 128 MiB decoded PCM budget
+  before allocating audio. The second pass decodes at most 262,144 samples
+  per block into the final channels. Editor audio, waveforms and speed
+  derivatives still occupy memory.
+- **5–6 · Remaining work.** Keep the 64 MiB limit. Qualify ZIP64 offsets,
+  counts and sizes with independent readers. Choose RF64 or split recordings
+  before crossing the RIFF32 boundary. Measure memory for complete editor
+  sessions, including retained audio and waveform generation, before
+  increasing admission limits.
+
+Run the near-limit check with the same browser dependencies as CI.
+
+```sh
+cargo build --locked --manifest-path aaf/Cargo.toml --example otioz
+python3 scripts/verify-otioz.py --near-limit --native aaf/target/debug/examples/otioz
+```
+
+The browser compares each streamed block and CRC patch with the downloaded
+archive. The native example replays those offsets and lengths from the
+verified download, using zero CRC placeholders. Compare both files, refuse
+a duplicate save and reopen the published file in a fresh document.
+Python checks every interleaved sample. Chromium checks both decoded planes.
+
+For an isolated encoder probe use `node scripts/verify-source-wav-blocks.mjs`
+on Node 24. Generate stereo 48 kHz samples on demand over 10, 30, 60 and
+120 minutes, check every sample and discard the blocks. The four-hour
+case must fail before reading audio. The peak RSS reported here covers
+Node and its worker only. This test bypasses the archive admission check.
 
 Run `python3 scripts/verify-otioz.py --output Archives` with the OTIO and
 Playwright test environment. Move six edits, delete their source files and

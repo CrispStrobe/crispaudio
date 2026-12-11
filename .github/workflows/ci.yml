@@ -49,12 +49,12 @@ jobs:
       - run: python3 -m pip install playwright==1.62.0
       - run: python3 -m playwright install chromium --only-shell
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --locked --manifest-path aaf/Cargo.toml --example exchange --example portable
+      - run: cargo build --locked --manifest-path aaf/Cargo.toml --example exchange --example portable --example otioz
       - run: python3 scripts/test-portable.py aaf/target/debug/examples/portable
       - run: python3 scripts/test-aaf-levels.py aaf/target/debug/examples/exchange --otio
       - run: python3 scripts/verify-level-renders.py --native aaf/target/debug/examples/exchange
       - run: python3 scripts/verify-otio-speed.py
-      - run: python3 scripts/verify-otioz.py
+      - run: python3 scripts/verify-otioz.py --near-limit --native aaf/target/debug/examples/otioz
       - run: python3 scripts/verify-fade-curves.py
       - run: python3 scripts/verify-exchange-browser.py
         env:

@@ -5,6 +5,10 @@ Check every decoded sample including unused handles, stereo headroom, a muted
 mono source and a rendered slow clip. Import the official writer's 24-bit
 recording at a different project rate. --output NEW_DIRECTORY retains the
 original bundles, the app's re-exports and independent reader extractions.
+--near-limit adds a disk-backed browser round trip just under 64 MiB.
+Measure explicit Blob reads, worker messages and sink transfers separately.
+Add --native aaf/target/debug/examples/otioz to replay the verified writes
+through the desktop queue and reopen the published archive in Chromium.
 """
 import argparse
 import base64
@@ -14,6 +18,7 @@ import os
 from pathlib import Path
 import runpy
 import struct
+import subprocess
 from tempfile import TemporaryDirectory
 import wave
 import zipfile
@@ -240,7 +245,73 @@ def official_bundle(page, moved, hz):
         print(f'PASS {returned.name}, {schema}, 24-bit stereo, fractional clock and half-speed return')
 
 
-def run(folder):
+def publish(native, bundle, records):
+    output = bundle.with_name('Native-' + bundle.name)
+    request = json.dumps(dict(input=str(bundle.resolve()), output=str(output.resolve()), records=records))
+    subprocess.run([native], input=request, text=True, check=True)
+    before = output.stat()
+    # Exit code 2 specifically reports AlreadyExists at queue admission.
+    again = subprocess.run([native], input=request, text=True)
+    assert again.returncode == 2 and output.stat() == before
+    assert not list(output.parent.glob('.otioz-*'))
+    with bundle.open('rb') as source, output.open('rb') as published:
+        while block := source.read(1024 * 1024):
+            assert published.read(len(block)) == block
+        assert not published.read(1)
+    print(f'PASS {output.name}, {len(records)} Rust queue writes, byte-identical, overwrite refused')
+    return output
+
+
+def check_near_limit(page, moved, native):
+    # Reserve just over 32 KiB for headers and the edit. The odd count forces
+    # a short last block. Keep three leading frames and one trailing handle.
+    frames = (1 << 23) - 4099
+    probe = "async args => (await import('/scripts/render-otioz.mjs')).nearLimit(args)"
+    bundle = moved / 'Near-limit.otioz'
+    with page.expect_download() as download:
+        written = page.evaluate(probe, dict(phase='export', frames=frames))
+    download.value.save_as(bundle)
+    download.value.delete()
+    page.reload()
+    size = bundle.stat().st_size
+    assert 63 * 1024 ** 2 < size <= 64 * 1024 ** 2
+    edit = otio.adapters.read_from_file(str(bundle), adapter_name='otioz')
+    clip, = edit.find_clips()
+    assert clip.source_range == TR(RT(3, 48000), RT(frames - 4, 48000))
+    assert clip.media_reference.available_range == TR(RT(0, 48000), RT(frames, 48000))
+    assert clip.media_reference.target_url == FILES[0]
+    with zipfile.ZipFile(bundle) as archive, archive.open(FILES[0]) as wav:
+        assert archive.getinfo(FILES[0]).file_size == 56 + 8 * frames
+        header = wav.read(56)
+        assert struct.unpack_from('<HHIIHH', header, 20) == (3, 2, 48000, 384000, 8, 32)
+        assert struct.unpack_from('<I4sI', header, 44) == (frames, b'data', 8 * frames)
+        # Stream the whole member through zipfile's CRC check. Verify both
+        # channels independently from the JS decoder, including every seam.
+        i = 0
+        while block := wav.read(1024 * 1024):
+            for left, right in struct.iter_unpack('<ff', block):
+                assert left * 2097152 == i - 4194304, i
+                assert right * 2097152 == ((53 * i + 7) & 8388607) - 4194304, i
+                i += 1
+        assert i == frames
+    sink = written['sink']
+    records = sink['records']
+    imported = publish(native, bundle, records) if native else bundle
+    page.set_content('<input type="file">')
+    page.set_input_files('input', imported)
+    opened = page.evaluate(probe, dict(phase='import', frames=frames))
+    assert written['size'] == size == opened['size']
+    assert written['reads'] == 0 and opened['bytes'] >= frames * 8
+    assert written['pcmBytes'] == 2 * frames * 8  # Browser and streamed outputs.
+    assert sink['patches'] == 3
+    assert all(0 < n <= 1024 * 1024 for n in [written['largestPCM'], sink['largest'], opened['largest']])
+    print(f"PASS {bundle.name} export, {size} bytes, no Blob reads, largest worker PCM message "
+          f"{written['largestPCM']} bytes, {len(records)} matching sink writes up to {sink['largest']} bytes")
+    print(f"PASS {imported.name} import, {frames} stereo frames, "
+          f"{opened['reads']} Blob reads, largest {opened['largest']} bytes")
+
+
+def run(folder, near_limit=False, native=None):
     with vite() as url, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'))
         try:
@@ -268,6 +339,8 @@ def run(folder):
                     verify(bundle, result['review'], hz, schema, expected)
                     verify(returned, review, hz, schema, expected)
                 official_bundle(page, moved, hz)
+            if near_limit or native:
+                check_near_limit(page, moved, native)
         finally:
             browser.close()
 
@@ -275,10 +348,12 @@ def run(folder):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
-    output = parser.parse_args().output
-    if output:
-        output.mkdir()
-        run(output)
+    parser.add_argument('--near-limit', action='store_true')
+    parser.add_argument('--native', type=Path, help='Rust otioz example executable (implies --near-limit)')
+    args = parser.parse_args()
+    if args.output:
+        args.output.mkdir()
+        run(args.output, args.near_limit, args.native)
     else:
         with TemporaryDirectory() as temp:
-            run(Path(temp))
+            run(Path(temp), args.near_limit, args.native)

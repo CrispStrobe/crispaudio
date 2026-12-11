@@ -663,7 +663,11 @@ For a short audio-only edit, choose **Review cut exchange** and select
 lists the included recordings, WAV filenames, durations, byte counts
 and the complete archive size. You can save a JSON copy of this list.
 To proceed, enable **Include the complete recordings listed above** and
-choose **Save OTIOZ archive**. On desktop choose a new file name.
+choose **Save OTIOZ archive**. On desktop choose a new `.otioz` file name.
+CrispAudio writes a temporary file and checks the archive before making it
+visible at that name. You can cancel during preparation. Once the final
+save starts, Cancel is disabled. If another file appears at your chosen
+destination, it stays intact. Choose a different name and save again.
 
 **Every included recording is audible outside the edit.** A short cut can
 include a whole interview. Muting a clip, disabling a track or lowering
@@ -685,7 +689,7 @@ which other editors may ignore.
 #### Reopen a packed edit
 
 1. In **Delivery → Timeline exchange**, choose **Import OTIOZ audio**
-   and select the archive itself. CrispAudio checks the package in memory.
+   and select the archive itself. CrispAudio reads and checks the package in blocks.
    It never opens paths from the timeline or writes extracted WAV files.
 2. Review the recording names, channel counts, sample rates, frame counts
    per channel and number of cuts. Check the clock, mix settings and
