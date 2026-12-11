@@ -1,3 +1,4 @@
+import {readSavedHierarchy} from './interchange/writeFcpxmlHierarchy';
 import {validExchangeClocks} from './interchange/projectClock';
 import {validProjectSourceJournals,validateSourceJournalAudio} from './sourceEditJournal';
 import {validProjectSourceChains} from './sourceChainRecipe';
@@ -82,6 +83,7 @@ export function serializeProject(
   if(!validNativeRecordingImports(project))throw new Error('Invalid native recording import receipts');
   if(!validProjectNativeEffects(project))throw new Error('Invalid native effect rack');
   validateFrozenProjectAudio(project,sources);
+  if (project.fcpxmlHierarchy !== undefined) readSavedHierarchy(project.fcpxmlHierarchy);
   const serializedSources: SerializedSource[] = Array.from(
     sources.values(),
   ).map((src) => ({
@@ -129,6 +131,7 @@ function validateProjectMetadata(project:TimelineProject,serializedSources:Seria
   if (start !== undefined && (!Number.isFinite(start) || start < 0 || start > 7 * 86400)) {
     throw new Error('Invalid sequence start time');
   }
+  if (project.fcpxmlHierarchy !== undefined) readSavedHierarchy(project.fcpxmlHierarchy);
   if (!validExchangeClocks(project)) throw new Error('Invalid interchange clock');
   if(!validProjectSourceJournals(project))throw new Error('Invalid source edit journal');
   if(!validProjectSourceChains(project))throw new Error('Invalid source effect chain');

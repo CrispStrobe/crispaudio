@@ -1,3 +1,4 @@
+import {buildFcpxHierarchy} from './fcpxmlHierarchy';
 import { parseFcpxTime } from './fcpxmlTime';
 import { readFcpxVolume, trimFcpxVolume } from './fcpxmlLevels';
 import type { CutContainer, CutItem, CutKind, CutMedia, CutTimeline, CutTrack } from './model';
@@ -126,12 +127,22 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
   if (projects.length > 128) limit();
   const names = projects.map((el, i) => attr(el, 'name') || tr('Project ', 'Projekt ') + (i + 1));
 
-  function read(index: number): CutTimeline {
+  function hierarchy(index: number, name?: string, paths?: Map<string, string>) {
+    const sequence = one(projects[index], 'sequence') ?? invalid();
+    return buildFcpxHierarchy(attr(root, 'version'), sequence, resources, name, paths);
+  }
+  function readProject(index: number, checkAngles?: Element[]): CutTimeline {
     context = '';
     if (!Number.isInteger(index) || !projects[index]) invalid();
     const prefix = names[index] + ' · ';
     context = prefix;
     const warnings = new Set<string>();
+    const assets: string[] = [];
+    let canReturn = true;
+    function levelWarning(en: string, de: string) {
+      canReturn = false;
+      warn(en, de);
+    }
     function warn(en: string, de: string) {
       if (warnings.size < 63) warnings.add(context + tr(en, de));
       else warnings.add(tr('Additional warnings omitted.', 'Weitere Hinweise ausgeblendet.'));
@@ -192,6 +203,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
           media.channels = positive(asset, 'audioChannels');
           if ((positive(asset, 'audioSources') ?? 1) !== 1 || (media.channels ?? 1) > 2) channels();
         }
+        assets.push(attr(asset, 'id'));
         result.media.push(media);
         byAsset[kind].set(asset, media);
       }
@@ -436,8 +448,8 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
           }
           warn('Synchronized clip flattened to cuts. Check sync and links.',
             'Synchronisierter Clip in Schnitte aufgelöst. Synchronität und Verknüpfungen prüfen.');
-        } else if (mc) warn('Selected multicam angles flattened to cuts. Alternate angles are omitted.',
-          'Gewählte Multicam-Winkel in Schnitte aufgelöst. Andere Winkel entfallen.');
+        } else if (mc) warn('The timeline shows only the selected multicam angles.',
+          'Die Zeitleiste zeigt nur die gewählten Multicam-Winkel.');
         else warn('Container flattened to individual cuts. Check roles, links and compositing.',
           'Container in einzelne Schnitte aufgelöst. Rollen, Verknüpfungen und Bildkomposition prüfen.');
       }
@@ -469,9 +481,9 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       }
       const level = one(el, 'adjust-volume');
       if (level && (wrapper || ref || mc)) {
-        const volume = readFcpxVolume(level, length, charge, warn, fail);
+        const volume = readFcpxVolume(level, length, charge, levelWarning, fail);
         inside.gain *= volume?.gain ?? 1;
-        if (volume?.fadeInDuration || volume?.fadeOutDuration) warn(
+        if (volume?.fadeInDuration || volume?.fadeOutDuration) levelWarning(
           'Container fades are omitted when flattening the edit.',
           'Container-Blenden entfallen beim Auflösen des Schnitts.');
       }
@@ -541,8 +553,8 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
                 muted = true;
               }
             }
-            const volume = adjustment && readFcpxVolume(adjustment, duration, charge, warn, fail);
-            trimFcpxVolume(cut, volume, left, right, scope.gain, muted, warn, fail);
+            const volume = adjustment && readFcpxVolume(adjustment, duration, charge, levelWarning, fail);
+            trimFcpxVolume(cut, volume, left, right, scope.gain, muted, levelWarning, fail);
           }
           add(kind, lane, role, active, media, cut);
           emitted.push(cut);
@@ -592,6 +604,40 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       if (wrapper && !primary) unsupported(el);
       return end;
     }
+    function finishTracks() {
+      const sorted = [...lanes.values()].sort((a, b) => a.track.kind === b.track.kind
+        ? a.track.kind === 'Video' ? order(a.lane, b.lane) : order(b.lane, a.lane)
+        : a.track.kind === 'Video' ? -1 : 1);
+      for (const {track} of sorted) {
+        track.clips.sort((a, b) => a.startTime - b.startTime);
+        for (let i = 1; i < track.clips.length; i++) {
+          const prev = track.clips[i - 1];
+          if (prev.startTime + prev.duration > track.clips[i].startTime + epsilon) {
+            fail('Overlapping edits in the same lane and role.', 'Überlappende Schnitte in derselben Spur und Rolle.');
+          }
+        }
+        result.tracks.push(track);
+      }
+      if (result.tracks.filter(t => t.kind === 'Video').length > 32) limit();
+    }
+    if (checkAngles) {
+      // The normal import selects only the visible components. Validate each
+      // retained angle independently on its full multicam clock before
+      // offering a switchable return. Keep aggregate traversal budgets.
+      for (const angle of checkAngles) {
+        const mc = angle.parentElement!;
+        const origin = time(mc, 'tcStart', 0);
+        const extent = mc.hasAttribute('duration') ? time(mc, 'duration') : undefined;
+        const before = cuts;
+        result.duration = 0;
+        result.tracks = [];
+        lanes.clear();
+        serial(angle, -origin, [0], {enabled: true, audio: true, video: true, gain: 1}, 0, origin, extent);
+        if (!canReturn || cuts === before || (extent !== undefined && result.duration > extent + epsilon)) invalid();
+        finishTracks();
+      }
+      return result;
+    }
     serial(spine, -globalStart, [0], {enabled: true, audio: true, video: true, gain: 1}, 0, globalStart);
     context = prefix;
     if (!cuts) fail('No audio or video clips found.', 'Keine Audio- oder Videoclips gefunden.');
@@ -600,22 +646,18 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       if (length < result.duration - epsilon) fail('Clip exceeds the sequence duration.', 'Clip überschreitet die Sequenzdauer.');
       result.duration = length;
     }
-    const sorted = [...lanes.values()].sort((a, b) => a.track.kind === b.track.kind
-      ? a.track.kind === 'Video' ? order(a.lane, b.lane) : order(b.lane, a.lane)
-      : a.track.kind === 'Video' ? -1 : 1);
-    for (const {track} of sorted) {
-      track.clips.sort((a, b) => a.startTime - b.startTime);
-      for (let i = 1; i < track.clips.length; i++) {
-        const prev = track.clips[i - 1];
-        if (prev.startTime + prev.duration > track.clips[i].startTime + epsilon) {
-          fail('Overlapping edits in the same lane and role.', 'Überlappende Schnitte in derselben Spur und Rolle.');
-        }
-      }
-      result.tracks.push(track);
+    finishTracks();
+    if (result.containers?.length && canReturn) {
+      // Dormant angles may contain unsupported items. Keep the original
+      // selected-angle import available in that case, without a return graph.
+      try {
+        const graph = hierarchy(index);
+        if (graph.angleDefinitions.length) readProject(index, graph.angleDefinitions);
+        result.fcpxmlHierarchy = {template: graph.text, assets};
+      } catch { /* The Delivery review offers only flat export. */ }
     }
-    if (result.tracks.filter(t => t.kind === 'Video').length > 32) limit();
     result.warnings = [...warnings];
     return result;
   }
-  return {names, read};
+  return {names, read: (index: number) => readProject(index), hierarchy};
 }

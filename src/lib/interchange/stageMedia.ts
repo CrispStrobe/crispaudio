@@ -99,7 +99,7 @@ export async function chooseCutMedia(
 }
 
 /** Resolve staged choices on a copy. Discard unused choices and never create an uncut media clip. */
-export function assembleCutImport(review: CutReview, audioOnly: boolean, keepLevels = true) {
+export function assembleCutImport(review: CutReview, audioOnly: boolean, keepLevels = true, keepHierarchy = true) {
   const { project, cuts } = review;
   const selected = audioOnly ? {
     ...cuts,
@@ -135,6 +135,7 @@ export function assembleCutImport(review: CutReview, audioOnly: boolean, keepLev
   const edit = keepLevels ? selected : {...selected, tracks: selected.tracks.map(track =>
     track.kind === 'Video' ? track : {...track, mix: undefined,
       clips: track.clips.map(c => ({...c, audio: undefined}))})};
-  const next = applyCuts(edit, video === project.video ? project : {...project, video}, sources, bindings);
+  const complete = audioOnly || !keepLevels || !keepHierarchy ? {...edit, fcpxmlHierarchy: undefined} : edit;
+  const next = applyCuts(complete, video === project.video ? project : {...project, video}, sources, bindings);
   return {project: next, sources: sources.size === review.sources.size ? review.sources : sources};
 }

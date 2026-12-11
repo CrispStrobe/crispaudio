@@ -19,9 +19,12 @@
   traversal. Keep the combined depth and visit budgets. Verify repeated
   use of a compound with independently trimmed sound, nested marker
   identity, incomplete selections, audio-only Apply and Undo.
-- The exported edit is flat. The source relationship report belongs to the
-  import review. Test real synchronized and multicam returns before expanding
-  to role overrides, simultaneous microphones, effects or a hierarchy writer.
+- On full imports into an empty project, exercise the optional
+  [hierarchy return](DELIVERY.md#returning-the-original-final-cut-hierarchy)
+  after save, reopen and relink. Verify both the selected placements and
+  alternate angles. Keep flat and portable export independent. Test actual
+  Final Cut switches before expanding to role overrides, simultaneous
+  microphones, effects or propagation of changed cuts into the source graph.
 
 ### 11 December 2026 · Editable audio levels
 

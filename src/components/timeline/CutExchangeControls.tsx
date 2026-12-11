@@ -6,7 +6,7 @@ import {levelCounts} from '../../lib/interchange/audioLevels';
 import { cutInterchange } from '../../lib/cutInterchange';
 import { saveText } from '../../lib/transcript';
 import { readOtio, OTIO_MAX_BYTES } from '../../lib/interchange/readOtio';
-import { matchCutMedia, mediaChoices } from '../../lib/interchange/applyCuts';
+import { canRetainFcpxHierarchy, matchCutMedia, mediaChoices } from '../../lib/interchange/applyCuts';
 import { assembleCutImport, chooseCutMedia, chooseExtractedWavs, type CutReview, type StagedMedia } from '../../lib/interchange/stageMedia';
 import type { CutMedia, CutTimeline } from '../../lib/interchange/model';
 import {invoke} from '@tauri-apps/api/core';
@@ -25,6 +25,7 @@ import { writeXmeml } from '../../lib/interchange/writeXmeml';
 import {FcpxmlContainers} from './FcpxmlContainers';
 import {containerReport} from '../../lib/interchange/containerReport';
 import { openFcpxml } from '../../lib/interchange/readFcpxml';
+import {writeFcpxmlHierarchy} from '../../lib/interchange/writeFcpxmlHierarchy';
 import { writeFcpxml } from '../../lib/interchange/writeFcpxml';
 
 import { edlRates, readEdl, withEdlSourceStart } from '../../lib/interchange/readEdl';
@@ -32,9 +33,10 @@ import { writeEdl } from '../../lib/interchange/writeEdl';
 import { formatTimecode } from '../../lib/interchange/xmemlTime';
 
 type XmlFormat = 'xmeml' | 'fcpxml';
-type ExportFormat = 'Clip.1' | 'Clip.2' | XmlFormat | 'edl' | 'aaf';
+type ExportFormat = 'hierarchy' | 'Clip.1' | 'Clip.2' | XmlFormat | 'edl' | 'aaf';
 type Sequences = {format: XmlFormat; names: string[]; read: (index: number) => CutTimeline};
 interface ExportReview {
+  hierarchy?: ReturnType<typeof writeFcpxmlHierarchy>['hierarchy'];
   text: string;
   warnings: string[];
   name: string;
@@ -58,6 +60,7 @@ const formats = {
   'Clip.1': ['OTIO Clip.1', 'otio', 'delivery.cutNote', 'delivery.saveCuts'],
   'Clip.2': ['OTIO Clip.2', 'otio', 'delivery.cutNote', 'delivery.saveCuts'],
   xmeml: ['xmeml v5', 'xml', 'otio.xmlNote', 'otio.saveXml'],
+  hierarchy: ['FCPXML hierarchy', 'fcpxml', 'otio.hierarchyNote', 'otio.saveFcpx'],
   fcpxml: ['FCPXML 1.10', 'fcpxml', 'otio.fcpxNote', 'otio.saveFcpx'],
   aaf: ['Linked PCM AAF', 'aaf', 'otio.aafNotice', 'otio.saveAaf'],
   edl: ['CMX 3600', 'edl', 'otio.edlNote', 'otio.saveEdl'],
@@ -157,6 +160,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [exporting, setExporting] = useState(false);
   const [schema, setSchema] = useState<ExportFormat>('Clip.1');
   const [aafLevels, setAafLevels] = useState<AafLevels>('separate');
+  const [keepHierarchy, setKeepHierarchy] = useState(true);
   const [keepLevels, setKeepLevels] = useState(true);
   const [audioOnly, setAudioOnly] = useState(false);
   const [page, setPage] = useState(0);
@@ -179,6 +183,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const xmlInput = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const pending = useRef<AbortController | undefined>(undefined);
+  const hasHierarchy = useProjectStore(s => !!s.project.fcpxmlHierarchy);
   const playing = useProjectStore(s => s.isPlaying);
   const recording = useUIStore(s => s.timelineRecording);
   const blocked = playing || recording;
@@ -255,6 +260,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   }
 
   function inspect(cuts: CutTimeline) {
+    setKeepHierarchy(true);
     setKeepLevels(true);
     const {project, sources} = useProjectStore.getState();
     setReview({cuts, project, sources, bindings: matchCutMedia(cuts, project, sources), staged: new Map()});
@@ -467,7 +473,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     if (!review || !pending.current || busy || invalidClock || state.isPlaying || useUIStore.getState().timelineRecording ||
       review.project !== state.project || review.sources !== state.sources) return setError(t('otio.stale'));
     try {
-      const next = assembleCutImport(review, audioOnly, keepLevels);
+      const next = assembleCutImport(review, audioOnly, keepLevels, keepHierarchy);
       reset();
       useProjectStore.setState({...next, selection: null, rangePlayback: false});
       if (useProjectStore.getState().project !== next.project) return setError(t('otio.locked'));
@@ -510,6 +516,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         const track = cuts.tracks[index];
         setOutput({...summary, text: document, warnings, reels, tracks: 1,
           pictureTrack: track.name, clips: track.clips.length, markers: 0});
+      } else if (format === 'hierarchy') {
+        setOutput({...summary, ...writeFcpxmlHierarchy(project, sources, language)});
       } else if (format === 'xmeml' || format === 'fcpxml') {
         const cuts = projectCuts(project, sources, language, format === 'xmeml' ? 'xmeml' : 'flat');
         const write = format === 'xmeml' ? writeXmeml : writeFcpxml;
@@ -553,6 +561,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const hasLevels = Object.values(levels).some(Boolean);
   const importWarnings = cuts?.warnings.slice() ?? [];
   const dest = review?.project;
+  const canKeepHierarchy = !!dest && !!cuts && !audioOnly && keepLevels && canRetainFcpxHierarchy(cuts, dest);
   if (dest && cuts) {
     if ((dest.frameRate !== undefined && cuts.frameRate !== undefined &&
         frameRateLabel(dest.frameRate) !== frameRateLabel(cuts.frameRate)) ||
@@ -575,7 +584,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       aaf: output.aaf?.edit,
       aafLevels: output.aaf ? aafLevels : undefined,
       aafDelivery: output.aaf && (delivery ?? {handles: null}),
-      pictureTrack: output.pictureTrack, reels: output.reels,
+      pictureTrack: output.pictureTrack, reels: output.reels, fcpxml: output.hierarchy,
       fps: output.fps, dropFrame: output.dropFrame, startSeconds: output.start,
       warnings: output.aaf ? [...output.warnings,
         t(delivery?.embedded ? 'otio.aafEmbedNotice' : delivery ? 'otio.aafTrimNotice' : 'otio.aafWhole'),
@@ -585,6 +594,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       tracks: output.tracks, clips: output.clips, markers: output.markers,
     } : {
       fcpxml: containerReport(cuts!.containers, tracks, media),
+      retainHierarchy: cuts!.containers?.length ? canKeepHierarchy && keepHierarchy : undefined,
       audioLevels: hasLevels ? {enabled: keepLevels, ...levels, tracks: tracks.filter(track =>
         track.mix || track.clips.some(c => c.audio)).map(track => ({
           name: track.name, mix: track.mix, clips: track.clips.filter(c => c.audio).map(c =>
@@ -738,7 +748,16 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           <ul className="max-h-44 space-y-1 overflow-y-auto">{tracks.map((track, index) =>
             <li key={index} className="break-words">{t('otio.' + track.kind)} · {track.name} · {track.clips.length} {!track.enabled && t('otio.disabled')}</li>)}</ul>
         </details>
-        {!!cuts.containers?.length && <FcpxmlContainers key={cuts.name} items={cuts.containers}/>}
+        {!!cuts.containers?.length && <>
+          <FcpxmlContainers key={cuts.name} items={cuts.containers}/>
+          {canKeepHierarchy ? <>
+            <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" checked={keepHierarchy} disabled={busy}
+                onChange={e => setKeepHierarchy(e.target.checked)}/>{t('otio.keepHierarchy')}
+            </label>
+            <p className="text-gray-300">{t(keepHierarchy ? 'otio.hierarchyImport' : 'otio.hierarchyFlat')}</p>
+          </> : <p className="text-gray-300">{t('otio.hierarchyFlat')}</p>}
+        </>}
         {premiere && <PremierePositions key={audioOnly ? 'sound' : 'all'} tracks={tracks}/>}
         {importWarnings.map((warning, index) => <p key={index} className="break-words text-amber-200">{warning}</p>)}
       </div>
@@ -776,6 +795,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           <option value="Clip.1">OTIO · Clip.1</option><option value="Clip.2">OTIO · Clip.2</option>
           <option value="xmeml">Final Cut Pro 7 XML · xmeml v5</option>
           <option value="fcpxml">Final Cut Pro · FCPXML 1.10</option>
+          {hasHierarchy && <option value="hierarchy">{t('otio.hierarchy')}</option>}
           {desktop && <option value="aaf">{t('otio.aafHelp')} · PCM</option>}
           <option value="edl">CMX 3600 · EDL</option>
         </select>
@@ -797,6 +817,11 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     {output && <>
       <p>{t('otio.exportClock', {fps: frameRateLabel(output.fps), mode: output.dropFrame ? 'DF' : 'NDF',
         start: output.start.toFixed(3)})}</p>
+      {output.hierarchy && <>
+        <p>{t('otio.hierarchyCount', {version: output.hierarchy.version, angles: output.hierarchy.angles,
+          offline: output.hierarchy.offlineAssets.length})}</p>
+        <FcpxmlContainers items={output.hierarchy.containers}/>
+      </>}
       {output.reels && <details>
         <summary className="min-h-11 cursor-pointer content-center">{t('otio.edlMap')}</summary>
         <ul className="max-h-44 overflow-y-auto">{output.reels.map(({id, reel, name, url}) =>

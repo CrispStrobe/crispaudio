@@ -57,6 +57,9 @@ and mute. Stills and unsupported nests need rendered replacements.
 [IX-04c](docs/DELIVERY.md#synchronized-clips-and-camera-angles) imports
 selected same-rate synchronized clips and multicam switches. Review the
 source hierarchy and selected angles before flattening them to editable cuts.
+[IX-04d](docs/DELIVERY.md#returning-the-original-final-cut-hierarchy)
+can return the original compound, synchronized and multicam structure
+after renaming or relinking an otherwise matching edit.
 [IX-09a](docs/DELIVERY.md#editable-audio-levels) adds static clip gain to
 both XML formats, independent linear edge fades to modern FCPXML and
 editable clip levels, fades, track volume and gain automation to OTIO

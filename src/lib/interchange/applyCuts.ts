@@ -58,6 +58,18 @@ export function matchCutMedia(cuts: CutTimeline, project: TimelineProject, sourc
   return bindings;
 }
 
+/** Keep a graph only when it describes the complete destination edit. */
+export function canRetainFcpxHierarchy(cuts: CutTimeline, project: TimelineProject) {
+  return !!cuts.fcpxmlHierarchy && !project.tracks.some(t => t.segments.length) &&
+    !videoClips(project.video).length && !project.video?.tracks?.length &&
+    !project.markers?.length && !project.sections?.length &&
+    (project.minimumDuration ?? 0) <= cuts.duration &&
+    (project.frameRate === undefined || project.frameRate === cuts.frameRate) &&
+    (project.sequenceStartSeconds === undefined || project.sequenceStartSeconds === cuts.globalStart) &&
+    ((project.sequenceStartSeconds === undefined && project.sequenceDropFrame === undefined) ||
+      !!project.sequenceDropFrame === !!cuts.dropFrame);
+}
+
 /** Build an additive edit without touching the project, opening files or changing source ownership. */
 export function applyCuts(
   cuts: CutTimeline, project: TimelineProject, sources: Map<string, AudioSource>, bindings: Map<string, string>,
@@ -160,6 +172,15 @@ export function applyCuts(
       (project.frameRate === undefined || project.frameRate === cuts.frameRate) &&
       cuts.dropFrame !== undefined && {sequenceDropFrame: cuts.dropFrame}),
   };
+  // A hierarchy describes the whole source project. Never attach one
+  // to an additive edit or carry the preceding graph into a second import.
+  delete next.fcpxmlHierarchy;
+  if (cuts.fcpxmlHierarchy && canRetainFcpxHierarchy(cuts, project)) {
+    const sourceIds = cuts.media.map(m => bindings.get(m.key)!);
+    if (sourceIds.every(id => id && id.length <= 512)) {
+      next.fcpxmlHierarchy = {version: 1, template: cuts.fcpxmlHierarchy.template, sourceIds};
+    }
+  }
   let extent = cuts.duration;
   if (!Number.isFinite(extent) || extent < 0) throw new Error('otio.bounds');
   if (cuts.markers.length) {

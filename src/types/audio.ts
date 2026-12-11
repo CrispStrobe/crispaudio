@@ -35,6 +35,8 @@ export interface TimelineProject {
   /** Editorial clock origin for exchange. Clip positions remain sequence-relative. */
   sequenceStartSeconds?: number;
   sequenceDropFrame?: boolean;
+  /** A sanitized FCPXML template and the original source bindings for a hierarchy return. */
+  fcpxmlHierarchy?: {version: 1; template: string; sourceIds: string[]};
   snapGrid?: number; // seconds, 0 disables the time grid
   video?: {
     multicamGroups?:MulticamGroup[];

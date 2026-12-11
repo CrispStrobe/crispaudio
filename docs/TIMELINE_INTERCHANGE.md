@@ -197,7 +197,7 @@ python3 scripts/verify-fcpxml.py ModernXml.test_compound_trims ModernXml.test_bu
 | --- | --- | --- |
 | CMX 3600 ↔ Delivery | [EDL tests](../tests/unit/lib/edl.test.ts) cover minute, tenth-minute and hour crossings, collisions, gaps, aliases, file clocks, invalid pairs and frame loss. [OTIO adapter comparison](../scripts/verify-edl-aaf.py) exercises separate writing, a 25 fps dissolve and independently formatted DF addresses. | Reopen in Premiere and Resolve. Check reel relinking, DF mode, first and last black, and the outgoing handle. |
 | FCPXML containers | [Container tests](../tests/unit/lib/fcpxmlContainers.test.ts) and Python fraction checks cover primary wrappers, secondary spines, outer trims, repeated references, channel selection and rejection of cycles. [Bundle tests](../scripts/test-fcpxml-bundle.py) cover references, explicit copies, refusals and cleanup. | Compare against actual Final Cut and Resolve imports, including moved packages. DTD tests need the local files described above. |
-| Selected angles and sync | [12 rational-clock cases](../scripts/test-fcpxml-angles.py) cover 1.9, 1.10 and 1.11, two sample rates, two recorder choices, 60 visible containers and 96 placements before and after flat export. Local DTD checks cover the 12 inputs and 12 exports. [Reader tests](../tests/unit/lib/fcpxmlAngles.test.ts) cover masks, marker identity, cycles and refusals. | Verify switches in Final Cut and the continuity of the original recording. |
+| Selected angles and sync | [12 rational-clock cases](../scripts/test-fcpxml-angles.py) cover 1.9, 1.10 and 1.11, two sample rates, two recorder choices, 60 visible containers and 96 placements before and after both flat and hierarchy export. Local DTD checks cover 12 inputs and 24 exports. [Reader tests](../tests/unit/lib/fcpxmlAngles.test.ts) cover masks, marker identity, cycles and refusals. | Verify switches in Final Cut and the continuity of the original recording. |
 | PCM and consolidation | [PCM checks](../scripts/test-aaf-pcm.py) inspect integer width, byte order, stereo interleaving, padding, clamped trims, changed sources and overwrite refusal. | Measure storage and cancellation with long originals on each filesystem. |
 | Linked AAF ↔ OTIO | [Converter tests](../scripts/test-aaf-exchange.py) include DF and source clocks, one-sample edits, silence, clamped handles, dry runs and a separately constructed PCM descriptor. [Cross-reader checks](../scripts/verify-edl-aaf.py) compare the OTIO AAF translation and reopen returned OTIO in the TypeScript reader. Both AAF translations use pyaaf2 underneath. | See the independent binary comparison below. Verify editable slots in Pro Tools or Media Composer. No Edit Protocol conformance or DAW playback claim. |
 | English and German review | [Component tests](../tests/unit/components/CutExchangeControls.test.tsx) use mocked desktop video selection. [Browser checks](../scripts/verify-exchange-browser.py) choose a DF rate, correct source timecode and inspect the report without opening a camera file. | Physical desktop relinking and accessibility review. |
@@ -386,8 +386,8 @@ stable. Run IX-12 for each format as it becomes available.
   nested spines and repeated `ref-clip` sequences with a maximum traversal
   depth of 16, 10,000 story items and a 200,000-visit expansion budget.
   The [bundle tool](../scripts/fcpxml_bundle.py) writes a linked package or
-  copies explicitly supplied originals. Rebuilding the original hierarchy,
-  mixed-rate compounds and split trims on wrappers remain open.
+  copies explicitly supplied originals. Mixed-rate compounds and split
+  trims on wrappers remain open.
 - **IX-04c · Synchronized clips and multicam** flattens supported
   `sync-clip` and `mc-clip` placements into ordinary edits. Select at
   most one source per component via explicit `mc-source` children.
@@ -402,6 +402,19 @@ stable. Run IX-12 for each format as it becomes available.
   25 fps edit while holding the recorder on A. Compare both channels
   around sample 48,000, reopen the flattened document and check frame
   numbers across the cut. Run the same sound-only return without picture.
+
+- **IX-04d · Returning a hierarchy** retains a filtered graph for a complete
+  import into an empty compatible timeline. Repeated references share the
+  same definition. Selected angles and alternate angles keep their original
+  clocks. The saved template belongs to one selected project and uses
+  offline references. The [writer](../src/lib/interchange/writeFcpxmlHierarchy.ts)
+  validates this template, rebinds media, reopens the constructed document,
+  reapplies the cuts and compares their media, timing, link groups, levels,
+  tracks and markers with the project. A mismatch blocks hierarchy export.
+  [Regression cases](../tests/unit/lib/fcpxmlHierarchy.test.ts) cover saved
+  projects, invalid graphs, stale edits and missing media. Test switching
+  and changing a shared compound in Final Cut before claiming editor
+  acceptance. Updating the graph to reflect arbitrary timeline edits remains open.
 
 ### IX-05 — EDL and ALE
 

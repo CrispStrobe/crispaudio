@@ -118,12 +118,15 @@ class Angles(unittest.TestCase):
         cls.outputs = [item['text'] for item in crisp([dict(cuts=c) for c in cls.initial], 'Fcpxml')]
         cls.reopened = [item['cuts'] for item in crisp([dict(xml=x, index=0) for x in cls.outputs], 'Fcpxml')]
 
+        cls.returns = crisp([dict(xml=x, index=0, hierarchy=True) for x in cls.inputs], 'Fcpxml')
+        cls.nested = [item['cuts'] for item in crisp([dict(xml=x['text'], index=0) for x in cls.returns], 'Fcpxml')]
+
     @unittest.skipUnless(DTD_DIR, 'set FCPXML_DTD_DIR to validate with local Apple DTDs')
     def test_dtd(self):
         from lxml import etree
         dtd = {v: etree.DTD(str(Path(DTD_DIR) / ('FCPXMLv' + v.replace('.', '_') + '.dtd')))
                for v in VERSIONS}
-        for xml in self.inputs + self.outputs:
+        for xml in self.inputs + self.outputs + [item['text'] for item in self.returns]:
             root = etree.fromstring(xml.encode())
             dtd[root.attrib['version']].assertValid(root)
 
@@ -168,6 +171,34 @@ class Angles(unittest.TestCase):
                                           [], ['Close', 'Guide']], strict=True):
                 self.assertEqual(sorted(t['name'] for t in cuts['tracks'] for c in t['clips']
                                         if c['containerId'] == node['id']), roles)
+
+    def test_hierarchy_return(self):
+        for (version, hz, redirect), original, result, before, after in zip(
+                CASES, self.inputs, self.returns, self.initial, self.nested, strict=True):
+            root = ET.fromstring(result['text'])
+            self.assertEqual(root.attrib, {'version': version})
+            self.assertEqual(root.find('project').attrib, {'name': 'Return & Review'})
+            self.assertEqual(result['hierarchy'], dict(version=version, angles=4,
+                                                       offlineAssets=['hidden'], containers=before['containers']))
+            # Compare every authored story attribute, including odd sample
+            # clocks and unselected angles, independently of the flattener.
+            def story(node):
+                return node.tag, dict(node.attrib), [story(child) for child in node]
+
+            given = ET.fromstring(original)
+            for part in ['project/sequence', 'resources/media[@id="mix"]', 'resources/media[@id="nest"]']:
+                self.assertEqual(story(root.find(part)), story(given.find(part)))
+            self.assertEqual(before['containers'], after['containers'])
+            self.assertEqual(before['tracks'], after['tracks'])
+            self.assertEqual(before['markers'], after['markers'])
+            self.assertEqual([(m['kind'], m['sourceStart']) for m in before['media']],
+                             [(m['kind'], m['sourceStart']) for m in after['media']])
+            files = {a.get('id'): a.find('media-rep').get('src') for a in root.findall('resources/asset')}
+            self.assertEqual(files.pop('hidden'), 'file:///__CrispAudio_Offline__/hidden/hidden.mov')
+            self.assertEqual(sorted(files.values()), sorted({'file:///New%20Set/' + row[-1]
+                                                             for row in expected(hz, redirect)}))
+            self.assertEqual(len(root.findall('.//media-rep')), 5)
+            self.assertNotIn('proxy', result['text'])
 
     def test_flat_export_rational_clocks(self):
         for (_, hz, redirect), xml in zip(CASES, self.outputs, strict=True):

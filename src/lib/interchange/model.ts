@@ -66,6 +66,8 @@ export interface CutTrack {
   clips: CutItem[];
 }
 export interface CutTimeline {
+  /** Restricted return graph. Asset IDs parallel media, including both parts of one A/V source. */
+  fcpxmlHierarchy?: {template: string; assets: string[]};
   containers?: CutContainer[];
   name: string;
   /** Background picture track first. */

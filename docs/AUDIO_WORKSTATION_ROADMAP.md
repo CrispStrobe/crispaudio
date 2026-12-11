@@ -146,7 +146,9 @@ slate and stereo reference.
 rates, reel mapping and a single picture lane. Selected nested FCPXML
 containers flatten to cuts. [Synchronized clips and camera switches](DELIVERY.md#synchronized-clips-and-camera-angles)
 retain the selected recordings and report the visible source hierarchy
-before Apply. Verify continuous recorder audio across switches in the
+before Apply. A [hierarchy return](DELIVERY.md#returning-the-original-final-cut-hierarchy)
+preserves shared compounds and switchable angles for matching edits.
+Verify continuous recorder audio across switches in the
 source editor. [Linked PCM AAF](DELIVERY.md#linked-pcm-aaf)
 supports whole-file links and [native handle consolidation](DELIVERY.md#trimmed-aaf-packages)
 with preview, cancellation and verified publication. [Embedded PCM](DELIVERY.md#embedded-pcm-and-split-mono)

@@ -21,6 +21,7 @@ from xml.etree import ElementTree as ET
 import opentimelineio as otio
 from playwright.sync_api import sync_playwright
 from browser_ale import verify_ale
+from browser_fcpxml import verify_hierarchy
 from browser_premiere import verify_premiere
 
 
@@ -253,6 +254,7 @@ if __name__ == '__main__':
                 native = os.getenv('AAF_EXCHANGE_NATIVE')
                 for language in ('en', 'de'):
                     run(browser, url, folder, language)
+                    verify_hierarchy(browser, url, folder, language)
                     if native:
                         from browser_aaf import verify_aaf
                         verify_aaf(browser, url, folder, language, native)

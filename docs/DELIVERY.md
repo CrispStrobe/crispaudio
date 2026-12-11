@@ -284,11 +284,33 @@ visible interval on this timeline and the in-point on the source clock.
   to sound while retaining the original camera choices for reference.
 
 Choose **Add as new tracks** for an undoable edit. This creates ordinary
-cuts. The export contains the edited result without angle switching,
+cuts. A flat export contains the edited result without angle switching,
 unused recordings or shared compound definitions. Check sync at every
 camera switch. If the project uses multiple active microphones per switch,
 angle effects, routing overrides, outer split edits or mixed storyline
 rates, simplify those structures in Final Cut before importing.
+
+### Returning the original Final Cut hierarchy
+
+To return a selected project with switchable angles, import the complete
+edit into an empty compatible timeline. Leave **Keep the Final Cut hierarchy
+for export** and the imported audio settings enabled. You can save and
+reopen the project, rename it and relink the original media. In **Review
+cut exchange**, choose **Final Cut Pro · Original hierarchy**. Review the
+angle count and offline list. Open the result in Final Cut and check every
+angle switch, the external recording and repeated compound instances.
+
+CrispAudio keeps a limited copy of the selected storyline and its resources.
+It omits original directory paths, unrelated projects, proxies and bookmarks.
+Names of unused angles and media can remain in the project. The exported
+XML uses current local file links. Browser media, missing links and unused
+angles may need relinking in Final Cut. Inspect names and paths before
+sharing. Clear the import checkbox if you only need the editable cuts.
+
+This option preserves the original edit. Solo playback and changes to cuts, levels, roles,
+markers or synchronization can prevent a matching return. Use a flat export
+to send those changes. Audio-only imports and portable delivery also use
+flat timelines. Check effects, routing, graphics and captions separately.
 
 ### Flat Final Cut export
 
