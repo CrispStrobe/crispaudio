@@ -22,21 +22,33 @@ class PlanarBuffer {
   getChannelData(channel) { return this.data[channel]; }
 }
 
-// Each clip gets an independent counter sequence at the source rate. Recycle
+// Integer copies retain the discontinuous counter. For conversion, use two
+// analytic tones whose slope and amplitude approach zero at the physical
+// edges, so holding the endpoint and filtering gives a known result there.
+function tone(id, index, frames, sampleRate) {
+  const angle = 2 * Math.PI * (index % sampleRate) / sampleRate;
+  const distance = Math.min(index, frames - 1 - index);
+  const edge = Math.min(1, Math.max(0, distance / (.1 * sampleRate)));
+  return Math.sin(.5 * Math.PI * edge) ** 4 *
+    (.6 * Math.sin((753 + 73 * id) * angle) + .3 * Math.cos((2183 + 127 * id) * angle));
+}
+
+// Recycle
 // storage beyond the lookahead horizon to keep this test independent of GC.
 function recording(id, sampleRate, frames) {
   const ring = [];
   let reads = 0;
   async function buffer(first, count, signal) {
     signal.throwIfAborted();
-    assert(first >= 0 && first + count <= frames && count <= sampleRate + 2, 'source overread');
+    assert(first >= 0 && first + count <= frames && count <= Math.min(131072, sampleRate) + 192 * Math.max(1, sampleRate / rate) + 2, 'source overread');
     const slot = reads++ % 5;
     if (ring[slot]?.length !== count) {
       ring[slot] = new PlanarBuffer({length: count, numberOfChannels: 2, sampleRate});
     }
     const [left, right] = ring[slot].data;
     for (let i = 0; i < count; i++) {
-      const value = ((i + first + id * 571) & 65535) / 32768 - 1;
+      const value = sampleRate === rate ? ((i + first + id * 571) & 65535) / 32768 - 1 :
+        tone(id, first + i, frames, sampleRate);
       left[i] = value;
       right[i] = -value;
     }
@@ -146,9 +158,9 @@ function session(TimelineStream, options = {}) {
     const check = i => {
       const last = src.regions.wav.frames - 1;
       const pos = Math.min(last, clip.sourceOffset * src.sampleRate + ((at + i - dest.begin) / rate) * src.sampleRate);
-      const j = Math.floor(pos), t = pos - j;
-      const expected = Math.fround((1 - t) * counter(j) + t * counter(Math.min(j + 1, last)));
-      assert(Math.abs(left[i] - expected) < 1e-6 && left[i] === -right[i], 'incorrect PCM');
+      const aligned = src.sampleRate === rate;
+      const expected = aligned ? counter(Math.round(pos)) : tone(id, pos, last + 1, src.sampleRate);
+      assert(Math.abs(left[i] - expected) <= (aligned ? 0 : 4e-6) && left[i] === -right[i], 'incorrect PCM');
       clock.compared += 2;
     };
     if (dense) {

@@ -20,7 +20,8 @@ vite = runpy.run_path(str(Path(__file__).with_name('verify-level-renders.py')))[
 
 # Check every frame against an independent resident graph. This includes
 # a stateful delay across block seams, overlapping tracks and an early seek.
-COMPARE = r"""async (repeatSample = false) => {
+COMPARE = r"""async (mode = false) => {
+  const mixed = mode === 'mixed';
   const {TimelineEngine} = await import('/src/audio/engine/TimelineEngine.ts');
   const {fileAudioSource} = await import('/src/lib/timelineSource.ts');
   const {inspectPcmWav} = await import('/src/lib/pcmWav.ts');
@@ -79,11 +80,25 @@ COMPARE = r"""async (repeatSample = false) => {
     const resident = new Map(), streaming = new Map(), tracks = [];
     for (let k = 0; k < 4; k++) {
       const id = String(k), buffer = ctx.createBuffer(2, 6 * rate, rate);
+      const hz = mixed ? [44100, 96000, 192000, rate][k] : rate;
+      const take = mixed ? ctx.createBuffer(2, 6 * hz, hz) : buffer;
+      const trim = mixed && k !== 3 ? .387 / hz : 0;
       for (const ch of [0,1]) {
         const data = buffer.getChannelData(ch);
-        for (let i = 0; i < data.length; i++) data[i] = ((i * (7 + k + ch) % 173) - 86) / 256;
+        if (mixed) {
+          // An independent analytic reference has the exact fractional trim
+          // already applied. Only the linked input contains the alias probe.
+          const tone = t => .3 * Math.sin(2 * Math.PI * (ch ? 13313 : 1291 + 349 * k) * t);
+          const input = take.getChannelData(ch);
+          for (let i = 0; i < data.length; i++) data[i] = tone(i / rate + trim);
+          for (let i = 0; i < input.length; i++) {
+            input[i] = tone(i / hz) + (hz > rate ? .3 * Math.sin(2 * Math.PI * 27511 * i / hz) : 0);
+          }
+        } else {
+          for (let i = 0; i < data.length; i++) data[i] = ((i * (7 + k + ch) % 173) - 86) / 256;
+        }
       }
-      const file = new File([encodeAudioBufferToWav(buffer, 32, true)], id + '.wav');
+      const file = new File([encodeAudioBufferToWav(take, 32, true)], id + '.wav');
       const regions = pcmRegions(await inspectPcmWav(file, new AbortController().signal));
       const source = {id, name:id, buffer, sampleRate:rate, duration:6, channels:2};
       resident.set(id, source);
@@ -94,7 +109,7 @@ COMPARE = r"""async (repeatSample = false) => {
         panAutomation:k ? undefined : [{time:0,value:-.4},{time:4,value:.25}],
         fadeInDuration:.5, fadeOutDuration:.25, segments:[{
           id:'c'+id, trackId:id, sourceId:id, startTime:at, duration:5-at,
-          sourceOffset:.5, gain:.75, fadeInDuration:1.5, fadeOutDuration:2,
+          sourceOffset:.5+trim, gain:.75, fadeInDuration:1.5, fadeOutDuration:2,
           fadeInCurve:'scurve', fadeOutCurve:'exponential',
           effects:k ? [] : [{type:'delay', enabled:true, params:{time:.125,feedback:.3,mix:.4}}],
         }]});
@@ -116,7 +131,7 @@ COMPARE = r"""async (repeatSample = false) => {
     clock.buffer = ctx.createBuffer(2, count, rate);
     const frames = clock.buffer.getChannelData(0);
     for (let i = 0; i < count; i++) frames[i] = (i + 1) / 1048576;
-    if (repeatSample) frames[rate] = frames[rate - 1];
+    if (mode === true) frames[rate] = frames[rate - 1];
     clock.connect(capture, 0, 1);
     clock.start(origin / rate);
     const received = new Promise((resolve, reject) => {
@@ -135,7 +150,9 @@ COMPARE = r"""async (repeatSample = false) => {
     const offline = new OfflineAudioContext(2, origin + count, rate);
     const reference = new TimelineEngine(offline);
     reference.setSources(resident);
-    reference.play(project, start, end, origin / rate);
+    const clean = structuredClone(project);
+    for (const track of clean.tracks) track.segments[0].sourceOffset = .5;
+    reference.play(clean, start, end, origin / rate);
     const result = await offline.startRendering();
     let peak = 0, worst = 0, amplitude = 0;
     for (const ch of [0,1]) {
@@ -238,9 +255,10 @@ def run():
                 page = browser.new_page()
                 page.route(url, lambda route: route.fulfill(content_type='text/html', body='<!doctype html>'))
                 page.goto(url)
-                result = page.evaluate(COMPARE)
-                print('Real-time Web Audio vs resident', result, flush=True)
-                assert result['copied'] == 228000 and result['amplitude'] > .05 and result['peak'] < 1e-5, result
+                for mode in ('aligned', 'mixed'):
+                    result = page.evaluate(COMPARE, mode)
+                    print('Real-time Web Audio vs resident', mode, result, flush=True)
+                    assert result['copied'] == 228000 and result['amplitude'] > .05 and result['peak'] < 1e-5, result
                 try:
                     page.evaluate(COMPARE, True)
                 except PlaywrightError as error:

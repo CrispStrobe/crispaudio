@@ -1,4 +1,5 @@
 import type {AudioSource, LinkedAudioSource, TimelineProject} from '../types/audio';
+import {bandlimitedFrames} from './bandlimited';
 import {regionBytes, type PcmRegions} from './pcmRegions';
 
 export function fileAudioSource(name: string, regions: PcmRegions, peaks: AudioSource['peaks']): LinkedAudioSource {
@@ -50,29 +51,27 @@ export async function readTimelineFrames(
   const input = timelineSource(source);
   const {channels, sampleRate, frames} = input;
   checkBlock(first, count, channels);
-  if (!Number.isFinite(start) || start < 0 || !Number.isSafeInteger(rate) || rate <= 0 ||
+  if (!Number.isFinite(start) || start < 0 || !Number.isSafeInteger(rate) || rate < 3000 || rate > 384000 ||
+      !Number.isSafeInteger(sampleRate) || sampleRate < 3000 || sampleRate > 384000 ||
       !Number.isSafeInteger(first + count)) throw new RangeError('Invalid audio clock');
   const raw = start * sampleRate, integer = Math.round(raw);
   const offset = Math.abs(raw - integer) <= 2 * Number.EPSILON * Math.max(raw, 1) ? integer : raw;
-  if (sampleRate === rate && Number.isInteger(offset) && offset + first + count <= frames) {
-    return input.read(offset + first, count, signal);
-  }
-  const position = (i: number) => offset + (first + i) * sampleRate / rate;
-  // Rounding the two timeline endpoints can extend the last sample by
-  // a fraction of a frame. Never turn a broken link into a sustained tone.
-  if (position(count - 1) >= frames + 0.5 || offset >= frames) throw new RangeError('Audio block outside source');
-  const begin = Math.min(frames - 1, Math.floor(position(0)));
-  const end = Math.min(frames, Math.floor(position(count - 1)) + 2);
-  const block = await input.read(begin, end - begin, signal);
-  signal.throwIfAborted();
-  const output = new AudioBuffer({numberOfChannels: channels, length: count, sampleRate: rate});
-  for (let ch = 0; ch < channels; ch++) {
-    const data = block.getChannelData(ch), result = output.getChannelData(ch);
-    for (let i = 0; i < count; i++) {
-      const x = Math.min(frames - 1, position(i)) - begin;
-      const j = Math.floor(x), a = data[j], b = data[j + 1] ?? a;
-      result[i] = a + (b - a) * (x - j);
+  if (sampleRate === rate && Number.isInteger(offset)) {
+    const begin = offset + first;
+    if (begin + count <= frames) return input.read(begin, count, signal);
+    // Independent timeline endpoint rounding may request exactly one
+    // extra frame. Keep the in-bounds part bit-identical across splits.
+    if (offset >= frames || begin + count !== frames + 1) throw new RangeError('Audio block outside source');
+    if (count === 1) return input.read(frames - 1, 1, signal);
+    const block = await input.read(begin, count - 1, signal);
+    signal.throwIfAborted();
+    const result = new AudioBuffer({length: count, sampleRate, numberOfChannels: channels});
+    for (let ch = 0; ch < channels; ch++) {
+      const data = result.getChannelData(ch);
+      data.set(block.getChannelData(ch));
+      data[count - 1] = data[count - 2];
     }
+    return result;
   }
-  return output;
+  return bandlimitedFrames(input, offset, first, count, rate, signal);
 }
