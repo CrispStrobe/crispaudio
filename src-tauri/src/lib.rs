@@ -172,6 +172,8 @@ pub fn run() {
             #[cfg(desktop)]
             commands::aaf::extract_aaf,
             #[cfg(desktop)]
+            commands::aaf::cancel_aaf_extraction,
+            #[cfg(desktop)]
             commands::aaf::export_linked_aaf,
             #[cfg(desktop)]
             commands::aaf::preview_aaf_package,
@@ -179,6 +181,14 @@ pub fn run() {
             commands::aaf::export_aaf_package,
             #[cfg(desktop)]
             commands::aaf::cancel_aaf_package,
+            #[cfg(desktop)]
+            commands::portable::preview_portable,
+            #[cfg(desktop)]
+            commands::portable::preview_relink,
+            #[cfg(desktop)]
+            commands::portable::export_portable,
+            #[cfg(desktop)]
+            commands::portable::cancel_portable,
             commands::delivery::review_project_media,
             commands::delivery::resolve_project_media,
             commands::delivery::collect_project_media,

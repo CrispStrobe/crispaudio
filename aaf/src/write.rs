@@ -161,21 +161,22 @@ fn embedded_descriptor(db: &mut Storage, ob: &mut Object, src: &Source, bits: u3
 
 // EssenceData is a strong-reference set keyed by the file SourceMob ID.
 // Its data stream contains packed little-endian integers without RIFF padding.
-fn streams(db: &mut Storage, ids: &[Id], media: &[Essence]) -> Result<()> {
+fn streams(db: &mut Storage, ids: &[Id]) -> Result<Vec<String>> {
+    let mut paths = vec![];
     let mut content = db.object("/Header-2/Content-3b03")?;
     let base = content.link(0x1902, 0x3a, "EssenceData");
     db.index(&base, ids.len(), Some((0x2701, ids)))?;
     db.store(content)?;
-    for (i, item) in media.iter().enumerate() {
+    for (i, id) in ids.iter().enumerate() {
         let mut obj = db.create(&format!("{base}{{{i:x}}}"), 0x23)?;
-        obj.set(0x2701, ids[i]);
+        obj.set(0x2701, *id);
         let mut data = vec![0x55];
         data.extend(utf16("Data-2702"));
         obj.put(0x2702, 0x42, data);
-        db.stream(&format!("{}/Data-2702", obj.path), &item.samples)?;
+        paths.push(format!("{}/Data-2702", obj.path));
         db.store(obj)?;
     }
-    Ok(())
+    Ok(paths)
 }
 
 fn sequence(db: &mut Storage, path: &str, t: &Track, masters: &[Id]) -> Result<()> {
@@ -211,15 +212,45 @@ fn sequence(db: &mut Storage, path: &str, t: &Track, masters: &[Id]) -> Result<(
 
 pub fn encode(edit: &Edit, summaries: &[Vec<u8>]) -> Result<Vec<u8>> {
     check(summaries.len() == edit.sources.len())?;
-    build(edit, summaries, None)
+    Ok(build(edit, summaries, None)?.0)
 }
 
-pub fn embedded(edit: &Edit, media: &[Essence]) -> Result<Vec<u8>> {
-    check(media.len() == edit.sources.len())?;
-    build(edit, &[], Some(media))
+// Assemble only the bounded metadata in memory. Add each raw essence stream
+// directly to the staged file, flushing explicitly so write failures propagate.
+pub fn embedded(
+    path: &Path,
+    edit: &Edit,
+    bits: &[u32],
+    mut fill: impl FnMut(usize, &mut dyn Write) -> Result<()>,
+) -> Result<()> {
+    check(bits.len() == edit.sources.len())?;
+    let (graph, paths) = build(edit, &[], Some(bits))?;
+    let mut file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(&graph)?;
+    drop(graph);
+    let mut db = cfb::OpenOptions::new()
+        .max_buffer_size(4 << 20)
+        .open_with(file)?;
+    for (i, path) in paths.iter().enumerate() {
+        let mut stream = db.create_new_stream(path)?;
+        fill(i, &mut stream)?;
+        stream.flush()?;
+    }
+    db.flush()?;
+    let file = db.into_inner();
+    check(file.metadata()?.len() <= MAX_EMBEDDED)?;
+    file.sync_all()
 }
 
-fn build(edit: &Edit, summaries: &[Vec<u8>], media: Option<&[Essence]>) -> Result<Vec<u8>> {
+fn build(
+    edit: &Edit,
+    summaries: &[Vec<u8>],
+    bits: Option<&[u32]>,
+) -> Result<(Vec<u8>, Vec<String>)> {
     let mut db = Storage::open(include_bytes!("../dictionary.aaf").to_vec())?;
     let date = stamp();
     let mut header = db.object("/Header-2")?;
@@ -258,9 +289,9 @@ fn build(edit: &Edit, summaries: &[Vec<u8>], media: Option<&[Essence]>) -> Resul
             &src.name,
             1 + usize::from(src.clock.is_some()),
         )?;
-        if let Some(items) = media {
+        if let Some(items) = bits {
             files.push(source_id);
-            embedded_descriptor(&mut db, &mut source, src, items[i].bits)?;
+            embedded_descriptor(&mut db, &mut source, src, items[i])?;
         } else {
             descriptor(&mut db, &mut source, src, &summaries[i])?;
         }
@@ -308,8 +339,10 @@ fn build(edit: &Edit, summaries: &[Vec<u8>], media: Option<&[Essence]>) -> Resul
         sequence(&mut db, &path, t, &masters)?;
     }
     db.index(base, ids.len(), Some((0x4401, &ids)))?;
-    if let Some(items) = media {
-        streams(&mut db, &files, items)?;
-    }
-    db.finish()
+    let paths = if bits.is_some() {
+        streams(&mut db, &files)?
+    } else {
+        vec![]
+    };
+    Ok((db.finish()?, paths))
 }

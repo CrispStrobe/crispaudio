@@ -72,7 +72,7 @@ pub fn channels(buf: &[u8], wav: bool, hz: u32, frames: u64) -> Result<u32> {
 /// A replacement file can have the same size and modification date.
 /// Record the identity from the open handle as well.
 #[derive(PartialEq)]
-struct Stamp {
+pub(super) struct Stamp {
     size: u64,
     modified: std::time::SystemTime,
     #[cfg(unix)]
@@ -82,7 +82,7 @@ struct Stamp {
 }
 
 impl Stamp {
-    fn read(file: &File) -> Result<Self> {
+    pub(super) fn read(file: &File) -> Result<Self> {
         let meta = file.metadata()?;
         check(meta.is_file())?;
         #[cfg(unix)]

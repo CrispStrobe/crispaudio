@@ -3,13 +3,14 @@
 use super::*;
 use std::{
     fs,
-    io::{ErrorKind, Seek, SeekFrom},
+    io::{ErrorKind, SeekFrom},
     path::{Component, PathBuf},
 };
 
 mod extract;
-pub use extract::extract;
+pub use extract::{extract, extract_with_cancel, ExtractionQueue};
 mod platform;
+pub mod portable;
 mod queue;
 pub use queue::{Queue, Review};
 
@@ -184,11 +185,11 @@ impl Wave {
 impl Window {
     // Always read complete input frames. Selecting a channel changes the
     // destination stride but never the source seek or the time axis.
-    fn copy(
+    fn blocks(
         &self,
         pcm: &pcm::Pcm,
-        output: &mut impl Write,
         cancelled: &impl Fn() -> bool,
+        mut consume: impl FnMut(&[u8]) -> Result<()>,
     ) -> Result<()> {
         let mut input = pcm.open_unchanged().map_err(changed)?;
         input.seek(SeekFrom::Start(pcm.offset + self.first * pcm.stride as u64))?;
@@ -214,7 +215,7 @@ impl Window {
                     sample.reverse();
                 }
             }
-            output.write_all(samples)?;
+            consume(samples)?;
             remaining -= count as u64;
         }
         pcm.verify(&input).map_err(changed)
@@ -418,46 +419,29 @@ impl Plan {
                 self.preview.copied_wav_bytes
             },
         )?;
-        let media = stage.path().join("media");
-        if !embedded {
+        let aaf = stage.path().join("edit.aaf");
+        if embedded {
+            self.embed(&aaf, &cancelled)?;
+        } else {
+            let media = stage.path().join("media");
             fs::create_dir(&media)?;
-        }
-        let mut summaries = vec![];
-        let mut items = vec![];
-        for (win, src) in self.preview.media.iter().zip(&self.edit.sources) {
-            checkpoint(&cancelled)?;
-            let input = &self.inputs[win.source];
-            if embedded {
-                let mut samples = Vec::with_capacity(win.wave.payload() as usize);
-                win.copy(input, &mut samples, &cancelled)?;
-                items.push(Essence {
-                    bits: win.wave.bits,
-                    samples,
-                });
-            } else {
+            let mut summaries = vec![];
+            for (win, src) in self.preview.media.iter().zip(&self.edit.sources) {
+                checkpoint(&cancelled)?;
+                let input = &self.inputs[win.source];
                 summaries.push(win.wave.write(&media.join(&win.name), src, |file| {
-                    win.copy(input, file, &cancelled)
+                    win.blocks(input, &cancelled, |block| file.write_all(block))
                 })?);
             }
-        }
-        checkpoint(&cancelled)?;
-        let aaf = stage.path().join("edit.aaf");
-        let bytes = if embedded {
-            write::embedded(&self.edit, &items)?
-        } else {
-            write::encode(&self.edit, &summaries)?
-        };
-        checkpoint(&cancelled)?;
-        let mut file = File::create_new(&aaf)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        drop(file);
-        drop(bytes);
-        checkpoint(&cancelled)?;
-        if embedded {
-            let (edit, media) = read::embedded(load(&aaf)?)?;
-            check(edit == self.edit && media == items)?;
-        } else {
+            checkpoint(&cancelled)?;
+            let bytes = write::encode(&self.edit, &summaries)?;
+            checkpoint(&cancelled)?;
+            let mut file = File::create_new(&aaf)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            drop(file);
+            drop(bytes);
+            checkpoint(&cancelled)?;
             check(import(&aaf)? == self.edit)?;
         }
         for input in &self.inputs {
@@ -465,6 +449,41 @@ impl Plan {
             input.open_unchanged().map_err(changed)?;
         }
         Ok(stage)
+    }
+
+    fn embed(&self, aaf: &Path, cancelled: &impl Fn() -> bool) -> Result<()> {
+        let windows = &self.preview.media;
+        let bits = windows.iter().map(|w| w.wave.bits).collect::<Vec<_>>();
+        write::embedded(aaf, &self.edit, &bits, |i, stream| {
+            let win = &windows[i];
+            win.blocks(&self.inputs[win.source], cancelled, |block| {
+                stream.write_all(block)
+            })
+        })?;
+        self.verify_embedded(aaf, cancelled)
+    }
+
+    // Verify against a fresh pass through the exact same approved windows.
+    // Reopen the compound file and resolve streams by SourceMob, never by
+    // the order of its directory entries or the paths used by the writer.
+    fn verify_embedded(&self, aaf: &Path, cancelled: &impl Fn() -> bool) -> Result<()> {
+        checkpoint(cancelled)?;
+        let windows = &self.preview.media;
+        let file = File::open(aaf)?;
+        let mut db = storage::Storage::embedded(&file)?;
+        let (edit, media) = read::embedded(&mut db)?;
+        check(edit == self.edit && media.len() == windows.len())?;
+        let mut scratch = vec![0; 65536 * 8];
+        for (win, item) in windows.iter().zip(media) {
+            check(item.bits == win.wave.bits && item.size == win.wave.payload())?;
+            let mut stream = db.samples(&item)?;
+            win.blocks(&self.inputs[win.source], cancelled, |block| {
+                let actual = &mut scratch[..block.len()];
+                stream.read_exact(actual)?;
+                check(block == actual)
+            })?;
+        }
+        Ok(())
     }
 
     fn publish(&self, stage: tempfile::TempDir) -> Result<()> {

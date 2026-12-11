@@ -25,16 +25,27 @@ pub async fn export_linked_aaf(
         })
 }
 
+fn extractions() -> &'static package::ExtractionQueue {
+    static QUEUE: std::sync::OnceLock<package::ExtractionQueue> = std::sync::OnceLock::new();
+    QUEUE.get_or_init(Default::default)
+}
+
 #[tauri::command]
-pub async fn extract_aaf(path: String, output: String) -> Result<Edit, String> {
+pub fn cancel_aaf_extraction(request_id: String) -> bool {
+    extractions().cancel(&request_id)
+}
+
+#[tauri::command]
+pub async fn extract_aaf(path: String, output: String, request_id: String) -> Result<Edit, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        package::extract(Path::new(&path), Path::new(&output))
+        extractions().extract(&request_id, Path::new(&path), Path::new(&output))
     })
     .await
     .map_err(|_| "otio.aafExtractError".to_string())?
     .map_err(|e| match e.kind() {
         std::io::ErrorKind::AlreadyExists => "otio.aafExists".into(),
         std::io::ErrorKind::StorageFull => "otio.aafSpace".into(),
+        std::io::ErrorKind::Interrupted => "otio.aafCancelled".into(),
         _ => "otio.aafExtractError".into(),
     })
 }

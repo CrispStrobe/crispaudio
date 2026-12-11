@@ -885,9 +885,11 @@ name = "crispaudio-aaf"
 version = "0.1.0"
 dependencies = [
  "cfb",
+ "quick-xml",
  "rustix",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "time",
  "uuid",

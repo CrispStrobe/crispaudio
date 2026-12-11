@@ -15,7 +15,11 @@ struct Mob {
     tags: HashMap<String, String>,
 }
 
-fn comments(db: &mut Storage, ob: &Object, id: u16) -> Result<HashMap<String, String>> {
+fn comments(
+    db: &mut Storage<impl Read + Seek>,
+    ob: &Object,
+    id: u16,
+) -> Result<HashMap<String, String>> {
     let mut out = HashMap::new();
     if ob.has(id) {
         for path in db.vector(ob, id, 64)? {
@@ -36,7 +40,7 @@ fn definition(ob: &Object, id: [u8; 16]) -> Result<()> {
     let key = ob.get(0x201, 2)?;
     check(key.len() == 21 && key[2..5] == [1, 27, 16] && key[5..] == id)
 }
-fn mob(db: &mut Storage, obj: Object) -> Result<Mob> {
+fn mob(db: &mut Storage<impl Read + Seek>, obj: Object) -> Result<Mob> {
     let mut audio = vec![];
     let mut clock = None;
     let tags = comments(db, &obj, 0x4406)?;
@@ -106,7 +110,7 @@ fn plain(ob: &Object) -> Result<(Id, u32, u64)> {
     Ok((array(ob.data(0x1101)?)?, ob.int(0x1102)?, ob.long(0x1201)?))
 }
 
-fn link(db: &mut Storage, m: &Mob, id: u32, hz: u32) -> Result<(Id, u32, u64)> {
+fn link(db: &mut Storage<impl Read + Seek>, m: &Mob, id: u32, hz: u32) -> Result<(Id, u32, u64)> {
     check(m.audio.len() == 1 && m.audio[0].id == id && m.audio[0].rate == hz)?;
     let ob = &m.audio[0].part;
     let len = ob.long(0x202)?;
@@ -133,7 +137,7 @@ struct Embedded {
 }
 
 impl Embedded {
-    fn open(db: &mut Storage, content: &Object) -> Result<Self> {
+    fn open(db: &mut Storage<impl Read + Seek>, content: &Object) -> Result<Self> {
         let mut streams = HashMap::new();
         for (id, item) in db.members(content, 0x1902, 512)? {
             item.expect(0x23)?;
@@ -153,7 +157,13 @@ impl Embedded {
         })
     }
 
-    fn consume(&mut self, db: &mut Storage, desc: &Object, file: Id, slot: u32) -> Result<()> {
+    fn consume(
+        &mut self,
+        db: &mut Storage<impl Read + Seek>,
+        desc: &Object,
+        file: Id,
+        slot: u32,
+    ) -> Result<()> {
         desc.expect(0x48)?;
         check(
             ![0x2f01, 0x3005, 0x3d06, 0x3d0b, 0x3d32]
@@ -176,9 +186,11 @@ impl Embedded {
             .ok_or_else(invalid)?;
         self.remaining = self.remaining.checked_sub(n).ok_or_else(invalid)?;
         let path = self.streams.remove(&file).ok_or_else(invalid)?;
+        db.check_size(&path, n)?;
         self.media.push(Essence {
             bits,
-            samples: db.samples(&path, n)?,
+            path,
+            size: n,
         });
         Ok(())
     }
@@ -186,7 +198,7 @@ impl Embedded {
 
 fn source(
     embedded: Option<&mut Embedded>,
-    db: &mut Storage,
+    db: &mut Storage<impl Read + Seek>,
     mobs: &HashMap<Id, Mob>,
     id: Id,
     slot: u32,
@@ -239,15 +251,14 @@ fn source(
 }
 
 pub fn decode(bytes: Vec<u8>) -> Result<Edit> {
-    Ok(graph(bytes, false)?.0)
+    Ok(graph(&mut Storage::open(bytes)?, false)?.0)
 }
 
-pub fn embedded(bytes: Vec<u8>) -> Result<(Edit, Vec<Essence>)> {
-    graph(bytes, true)
+pub fn embedded(db: &mut Storage<impl Read + Seek>) -> Result<(Edit, Vec<Essence>)> {
+    graph(db, true)
 }
 
-fn graph(bytes: Vec<u8>, embedded: bool) -> Result<(Edit, Vec<Essence>)> {
-    let mut db = Storage::open(bytes)?;
+fn graph(db: &mut Storage<impl Read + Seek>, embedded: bool) -> Result<(Edit, Vec<Essence>)> {
     let root = db.object("")?;
     let header = db.child(&root, 2)?;
     header.expect(0x2f)?;
@@ -255,9 +266,7 @@ fn graph(bytes: Vec<u8>, embedded: bool) -> Result<(Edit, Vec<Essence>)> {
     let content = db.child(&header, 0x3b03)?;
     content.expect(0x18)?;
     check(content.has(0x1902) == embedded)?;
-    let mut essence = embedded
-        .then(|| Embedded::open(&mut db, &content))
-        .transpose()?;
+    let mut essence = embedded.then(|| Embedded::open(db, &content)).transpose()?;
     let mut mobs = HashMap::new();
     let mut comp = None;
     for (uid, obj) in db.members(&content, 0x1901, 1025)? {
@@ -265,7 +274,7 @@ fn graph(bytes: Vec<u8>, embedded: bool) -> Result<(Edit, Vec<Essence>)> {
         if obj.kind == 0x35 {
             check(comp.replace(uid).is_none())?;
         }
-        check(mobs.insert(uid, mob(&mut db, obj)?).is_none())?;
+        check(mobs.insert(uid, mob(db, obj)?).is_none())?;
     }
     let composition = mobs
         .remove(&comp.ok_or_else(invalid)?)
@@ -298,12 +307,12 @@ fn graph(bytes: Vec<u8>, embedded: bool) -> Result<(Edit, Vec<Essence>)> {
                         let i = edit.sources.len();
                         check(i < 512)?;
                         edit.sources
-                            .push(source(essence.as_mut(), &mut db, &mobs, id, sid, rate)?);
+                            .push(source(essence.as_mut(), db, &mobs, id, sid, rate)?);
                         cache.insert((id, sid, rate), i);
                         i
                     }
                 };
-                let name = comments(&mut db, &part, 0x204)?
+                let name = comments(db, &part, 0x204)?
                     .remove("Clip Name")
                     .unwrap_or_else(|| edit.sources[index].name.clone());
                 clips.push(Clip {

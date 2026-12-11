@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     fs::File,
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     path::Path,
 };
 
@@ -16,14 +16,17 @@ mod write;
 
 type Result<T> = io::Result<T>;
 const MAX_BYTES: u64 = 64 << 20;
-// Leave room for the dictionary, graph, directories and allocation tables.
-// The complete compound file must still pass MAX_BYTES independently.
-const MAX_PCM: u64 = 48 << 20;
+// The linked file / metadata graph and the streaming PCM budget are separate.
+// Reserve space for the graph, directories and FAT. cfb 0.14 does not
+// reserve the CFB range-lock sector spanning offsets 0x7fffff00–0x7fffffff.
+// Keep even the final 4096-byte sector containing those offsets out of scope.
+const MAX_PCM: u64 = 1984 << 20;
+const MAX_EMBEDDED: u64 = (2 << 30) - 4096;
 
-#[derive(PartialEq)]
 struct Essence {
     bits: u32,
-    samples: Vec<u8>,
+    path: String,
+    size: u64,
 }
 
 const MAX_SECONDS: u64 = 7 * 86400;

@@ -288,7 +288,10 @@ fn moved_embedded_split_extracts_both_channels_without_originals() {
         let prefix = &needle[..needle.len() - 2];
         assert!(!raw.windows(prefix.len()).any(|w| w == prefix));
     }
-    let edit = extract(&aaf, &f.output).unwrap();
+    let queue = ExtractionQueue::default();
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let edit = queue.extract(&request_id, &aaf, &f.output).unwrap();
+    assert!(!queue.cancel(&request_id));
     assert_eq!(edit.tracks.len(), 2);
     for (i, name) in ["Dialogue L", "Dialogue R"].iter().enumerate() {
         let t = &edit.tracks[i];
@@ -401,4 +404,102 @@ fn extraction_rejects_invalid_stream_byte_order_and_index() {
         assert!(!folder.exists());
         assert_eq!(f.dir.path().read_dir().unwrap().count(), 2);
     }
+}
+
+#[test]
+fn embedded_readback_detects_a_single_changed_sample_and_honours_cancel() {
+    let f = Fixture::new();
+    let plan = f.embedded(10, Channels::Keep).unwrap();
+    let stage = plan.stage(|| false).unwrap();
+    let aaf = stage.path().join("edit.aaf");
+    let count = std::cell::Cell::new(0);
+    let cancelled = || {
+        count.set(count.get() + 1);
+        count.get() == 3 // in the second PCM block
+    };
+    assert_eq!(
+        plan.verify_embedded(&aaf, &cancelled).unwrap_err().kind(),
+        ErrorKind::Interrupted
+    );
+    {
+        // Last byte of the first 24-bit stream. Size and descriptor stay valid.
+        let mut db = cfb::open_rw(&aaf).unwrap();
+        let mut stream = db
+            .open_stream("/Header-2/Content-3b03/EssenceData-1902{0}/Data-2702")
+            .unwrap();
+        let mut byte = [0];
+        stream.seek(SeekFrom::End(-1)).unwrap();
+        stream.read_exact(&mut byte).unwrap();
+        stream.seek(SeekFrom::End(-1)).unwrap();
+        stream.write_all(&[byte[0] ^ 1]).unwrap();
+        stream.flush().unwrap();
+    }
+    assert_eq!(
+        plan.verify_embedded(&aaf, &|| false).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    drop(stage);
+    f.assert_clean();
+}
+
+#[test]
+fn extraction_cancels_during_copy_and_readback_without_publishing() {
+    let mut f = Fixture::new();
+    // One 600,000-byte stream spans three extraction blocks.
+    f.edit["tracks"][0]["length"] = json!(200000);
+    f.edit["tracks"][0]["clips"] = json!([
+        {"source":0,"name":"Full","start":0,"offset":0,"length":200000}
+    ]);
+    f.embedded(0, Channels::Keep).unwrap().export().unwrap();
+    let path = f.output.join("edit.aaf");
+    let output = f.dir.path().join("unpack");
+    for verify in [false, true] {
+        let cancelled = || {
+            f.dir.path().read_dir().unwrap().flatten().any(|e| {
+                e.path()
+                    .join("0001.wav")
+                    .metadata()
+                    .is_ok_and(|m| m.len() > 44 && (m.len() == 600044) == verify)
+            })
+        };
+        assert_eq!(
+            extract_with_cancel(&path, &output, cancelled)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Interrupted
+        );
+        assert!(!output.exists());
+        assert_eq!(f.dir.path().read_dir().unwrap().count(), 2);
+    }
+}
+
+#[test]
+fn extraction_rejects_a_changed_container_even_if_the_pcm_is_unchanged() {
+    let f = Fixture::new();
+    f.embedded(10, Channels::Keep).unwrap().export().unwrap();
+    let path = f.output.join("edit.aaf");
+    let output = f.dir.path().join("unpack");
+    let changed = std::cell::Cell::new(false);
+    let result = extract_with_cancel(&path, &output, || {
+        if !changed.get()
+            && f.dir
+                .path()
+                .read_dir()
+                .unwrap()
+                .flatten()
+                .any(|e| e.path().join("0001.wav").is_file())
+        {
+            File::options()
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .write_all(&[0])
+                .unwrap();
+            changed.set(true);
+        }
+        false
+    });
+    assert!(changed.get() && result.is_err());
+    assert!(!output.exists());
+    assert_eq!(f.dir.path().read_dir().unwrap().count(), 2);
 }

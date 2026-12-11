@@ -2,11 +2,16 @@
 //! Stored object names come from the parent property, never from a directory scan.
 use super::*;
 use cfb::CompoundFile;
-use std::{collections::BTreeMap, io::Cursor};
+use std::{
+    cell::Cell,
+    collections::BTreeMap,
+    io::{BufReader, Cursor, SeekFrom},
+    rc::Rc,
+};
 use uuid::Uuid;
 
 pub type Id = [u8; 32];
-type Compound = CompoundFile<Cursor<Vec<u8>>>;
+
 pub const SOUND: [u8; 16] = [2, 2, 3, 1, 0, 2, 0, 0, 6, 14, 43, 52, 4, 1, 1, 1];
 pub const AAF: [u8; 16] = [
     0x71, 0xb5, 0x13, 0x43, 0xba, 0xd8, 0xd2, 0x11, 0x80, 0x9b, 0, 0x60, 8, 0x14, 0x3e, 0x6f,
@@ -125,16 +130,63 @@ impl Object {
     }
 }
 
-pub struct Storage {
-    cfb: Compound,
+// CFB reads the allocation tables and directory before returning a handle.
+// Bound those reads independently of the potentially multi-gigabyte audio.
+// Buffer its many small integer reads without buffering a whole stream.
+struct Input<'a> {
+    reader: BufReader<&'a File>,
+    remaining: Rc<Cell<u64>>,
+}
+
+impl Read for Input<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        let left = self.remaining.get();
+        check(buf.len() as u64 <= left)?;
+        let n = self.reader.read(buf)?;
+        self.remaining.set(left - n as u64);
+        Ok(n)
+    }
+}
+
+impl Seek for Input<'_> {
+    fn seek(&mut self, pos: SeekFrom) -> Result<u64> {
+        self.reader.seek(pos)
+    }
+}
+
+pub struct Storage<T = Cursor<Vec<u8>>> {
+    cfb: CompoundFile<T>,
     budget: usize,
 }
 impl Storage {
     pub fn open(bytes: Vec<u8>) -> Result<Self> {
         check(bytes.len() as u64 <= MAX_BYTES)?;
+        Self::from_reader(Cursor::new(bytes))
+    }
+
+    pub fn embedded(file: &File) -> Result<Storage<impl Read + Seek + '_>> {
+        let meta = file.metadata()?;
+        check(meta.is_file() && meta.len() <= MAX_EMBEDDED)?;
+        let remaining = Rc::new(Cell::new(MAX_BYTES));
+        let db = Storage::from_reader(Input {
+            reader: BufReader::new(file),
+            remaining: remaining.clone(),
+        })?;
+        // The graph has its own 32 MiB budget. Extraction can read the
+        // streams twice, for copying and byte-by-byte verification.
+        remaining.set(2 * MAX_PCM + MAX_BYTES);
+        Ok(db)
+    }
+}
+
+impl<T: Read + Seek> Storage<T> {
+    fn from_reader(reader: T) -> Result<Self> {
         // pyaaf2 leaves unused storage start sectors as FREESECT. The cfb
         // compatibility reader accepts this and still validates the FAT.
-        let cfb = Compound::open(Cursor::new(bytes))?;
+        // A larger bounded buffer reduces repeated FAT walks for long streams.
+        let cfb = cfb::OpenOptions::new()
+            .max_buffer_size(4 << 20)
+            .open_with(reader)?;
         check(cfb.root_entry().clsid().as_u128() == 0xb3b398a51c9011d48053080036210804)?;
         Ok(Self {
             cfb,
@@ -150,14 +202,14 @@ impl Storage {
         s.take(n as u64).read_exact(&mut buf)?;
         Ok(buf)
     }
-    // Read a raw audio stream only after the descriptor and aggregate byte
-    // limit have been checked. Media is separate from the metadata budget.
-    pub fn samples(&mut self, path: &str, size: u64) -> Result<Vec<u8>> {
-        let mut s = self.cfb.open_stream(path)?;
-        check(size <= MAX_PCM && s.len() == size)?;
-        let mut buf = vec![0; size as usize];
-        s.read_exact(&mut buf)?;
-        Ok(buf)
+    pub fn check_size(&self, path: &str, size: u64) -> Result<()> {
+        let entry = self.cfb.entry(path)?;
+        check(entry.is_stream() && size <= MAX_PCM && entry.len() == size)
+    }
+
+    pub fn samples(&mut self, item: &Essence) -> Result<impl Read + '_> {
+        self.check_size(&item.path, item.size)?;
+        self.cfb.open_stream(&item.path)
     }
 
     pub fn members(&mut self, content: &Object, set: u16, max: usize) -> Result<Vec<(Id, Object)>> {
@@ -228,8 +280,13 @@ impl Storage {
             })
             .collect()
     }
+}
+
+impl Storage {
     pub fn stream(&mut self, path: &str, data: &[u8]) -> Result<()> {
-        self.cfb.create_stream(path)?.write_all(data)
+        let mut stream = self.cfb.create_stream(path)?;
+        stream.write_all(data)?;
+        stream.flush()
     }
     pub fn store(&mut self, obj: Object) -> Result<()> {
         let path = &obj.path;
