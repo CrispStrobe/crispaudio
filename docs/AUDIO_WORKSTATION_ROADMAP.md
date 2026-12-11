@@ -143,7 +143,9 @@ Compare real editor returns against the generated
 slate and stereo reference.
 [IX-09c](DELIVERY.md#constant-speed-otio-audio) adds reversible constant
 speed for individual OTIO audio cuts. Check pitch and trim in the target
-editor. Picture retiming, ramps and automatic collection of new WAVs remain open.
+editor. Picture retiming and ramps remain open.
+[IX-08b](DELIVERY.md#single-file-otioz-audio) packages rendered speed changes
+and referenced recordings in a single audio-only OTIOZ file up to 64 MiB.
 
 [CMX 3600](DELIVERY.md#cmx-3600-picture-edls) adds explicit EDL frame
 rates, reel mapping and a single picture lane. Selected nested FCPXML

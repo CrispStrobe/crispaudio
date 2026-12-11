@@ -1,6 +1,7 @@
 """Opt-in speed rendering, WAV download and original-backed return on a narrow PWA."""
 import json
 import struct
+import zipfile
 
 import opentimelineio as otio
 
@@ -70,6 +71,27 @@ def verify_speed(browser, url, folder, lang):
     panel.get_by_role('checkbox', name='Originalton prüfen' if de else 'Verify and export original').check()
     original, = otio.adapters.read_from_file(str(download(save, 'original.otio'))).find_clips()
     assert original.effects[0].time_scalar == .5 and original.source_range == clip.source_range
+    # Save the rendered derivative in a self-contained audio edit. Switching
+    # schemas must discard the previous full-recording approval.
+    for schema in ('otioz1', 'otioz2'):
+        panel.get_by_role('combobox').select_option(schema)
+        approve = panel.get_by_role('checkbox', name='Die aufgeführten Aufnahmen' if de else 'Include the complete')
+        approve.wait_for()
+        export = 'OTIOZ-Archiv speichern' if de else 'Save OTIOZ archive'
+        assert not approve.is_checked() and panel.get_by_role('button', name=export).is_disabled()
+        approval = json.loads(download(report, schema + '.json').read_text(encoding='utf-8'))['otioz']
+        assert approval['fullRecordings'] and approval['sampleFormat'] == 'float32'
+        assert approval['files'][0]['name'] == 'media/0001.wav' and len(approval['files']) == 1
+        approve.check()
+        packed = download(export, schema + '.otioz')
+        assert approval['bytes'] == packed.stat().st_size
+        with zipfile.ZipFile(packed) as z:
+            assert z.testzip() is None and z.namelist() == ['version.txt', 'content.otio', 'media/0001.wav']
+            assert z.read('media/0001.wav') == wav and b'file:///' not in z.read('content.otio')
+        returned, = otio.adapters.read_from_file(str(packed)).find_clips()
+        assert not returned.effects and returned.media_reference.target_url == 'media/0001.wav'
+        assert returned.source_range == plain.source_range
+    print('PASS OTIOZ', lang, '375px, two schemas, checked approval, exact WAV and official reopen')
     # In the 44.1 kHz default project the derivative still has its native
     # 48 kHz length. A second import must not resample it or apply speed twice.
     panel.get_by_role('button', name='Abbrechen' if de else 'Cancel', exact=True).click()

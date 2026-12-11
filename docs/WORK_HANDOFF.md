@@ -1,5 +1,15 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · OTIOZ audio export
+
+- In [Delivery](DELIVERY.md#single-file-otioz-audio) compare ordinary OTIO,
+  original audio with speed metadata and a packed edit with rendered WAVs.
+  Keep full-source disclosure and approval specific to the current snapshot.
+  Check `scripts/verify-otioz.py` with the official reader. Preserve the
+  relative media names after moving the archive.
+- Physical desktop writes, third-party editor playback, direct OTIOZ import,
+  larger sessions and video packaging remain open.
+
 ### 11 December 2026 · OTIO constant-speed audio
 
 - Exercise [both returns](DELIVERY.md#constant-speed-otio-audio). The
@@ -9,8 +19,8 @@
   profile separate from picture timing, linked A/V changes and ramps.
 - Run [the waveform checks](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings)
   before changing the resampler or the sample-grid tests. Check commercial
-  interpretation of source duration and pitch. Automatic collection of
-  new WAVs and native file-picker acceptance are open.
+  interpretation of source duration and pitch. OTIOZ collects rendered WAVs.
+  Physical file-picker acceptance remains open.
 
 ### 11 December 2026 · AAF gain and automation
 
@@ -67,7 +77,7 @@
   regression covers the former size boundary. Run the optional maximum
   check for future codec changes. Test cancellation during verification,
   split-channel placement, handles and clock labels in a physical DAW.
-- See IX-09a above for gain and fades. OTIOZ, OMF 2 and vendor returns remain
+- See IX-09a above for gain and fades. OMF 2 and vendor returns remain
   open. Retain the separate Premiere expansion checks below.
 
 ### 11 December 2026 · Embedded AAF and nested Premiere edits

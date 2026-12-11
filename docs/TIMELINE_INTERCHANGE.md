@@ -517,7 +517,24 @@ symlinks, changed inputs, token reuse, cancellation and destination races.
 The existing desktop lockfile already includes quick-xml 0.39.4 for XML
 handling and sha2 0.10.9 for hashing.
 
-- Extend collection to selected processed derivatives and OTIOZ bundles.
+**IX-08b · [OTIOZ audio export](DELIVERY.md#single-file-otioz-audio)**
+uses a [checked review](../src/lib/interchange/otioz.ts) of the decoded
+audio. The [ZIP writer](../src/lib/interchange/otiozZip.ts) accepts only
+the ordered version file, `content.otio` and numbered media entries.
+Version 1.0.0 uses stored members with CRC-32. The 64 MiB budget includes
+the central directory. Cancellation applies during encoding and CRC
+calculation. The desktop writer uses exclusive creation. No untrusted
+ZIP is unpacked by the application.
+
+Run `python3 scripts/verify-otioz.py` with the OTIO and Playwright test
+environment. It moves six archives, removes the originals, opens both
+schemas through the official OTIOZ adapter and compares every sample in
+18 floating-point WAVs at 44.1, 48 and 96 kHz. Check shared sources, raw
+audio behind mute, disabled tracks, rendered speed changes, missing files
+and the names in the resulting documents. The production UI test checks
+both schemas, the exact archive budget and consent reset after switching.
+
+- Extend collection to video and larger archives. Test direct archive import.
   Keep reference-only delivery and trimmed handles available separately.
   Exercise actual cross-platform filesystem moves and interrupted copies.
 - **Done when** moving the package to a new root relinks correctly on Mac and

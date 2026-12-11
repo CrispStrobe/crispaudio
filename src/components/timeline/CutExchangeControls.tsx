@@ -17,6 +17,8 @@ import {open} from '../../lib/nativeDialog';
 import {aafFolderPath, aafWarnings, fromAaf, toAaf, validAafFolder, type AafEdit, type AafLevels} from '../../lib/interchange/aaf';
 import {AafLevelOptions} from './AafLevelOptions';
 import {AafExportControls, type AafDelivery} from './AafExportControls';
+import {OtiozControls, type OtiozReview} from './OtiozControls';
+import {reviewOtioz} from '../../lib/interchange/otioz';
 import {PortableControls, type PortableSession} from './PortableControls';
 import {PremiereInspector} from './PremiereInspector';
 import type {PremiereSequence} from '../../lib/interchange/inspectPremiere';
@@ -36,9 +38,10 @@ import { writeEdl } from '../../lib/interchange/writeEdl';
 import { formatTimecode } from '../../lib/interchange/xmemlTime';
 
 type XmlFormat = 'xmeml' | 'fcpxml';
-type ExportFormat = 'hierarchy' | 'Clip.1' | 'Clip.2' | XmlFormat | 'edl' | 'aaf';
+type ExportFormat = 'otioz1' | 'otioz2' | 'hierarchy' | 'Clip.1' | 'Clip.2' | XmlFormat | 'edl' | 'aaf';
 type Sequences = {format: XmlFormat; names: string[]; read: (index: number) => CutTimeline};
 interface ExportReview {
+  archive?: OtiozReview;
   hierarchy?: ReturnType<typeof writeFcpxmlHierarchy>['hierarchy'];
   text: string;
   warnings: string[];
@@ -62,6 +65,8 @@ const pageSize = 6;
 const formats = {
   'Clip.1': ['OTIO Clip.1', 'otio', 'delivery.cutNote', 'delivery.saveCuts'],
   'Clip.2': ['OTIO Clip.2', 'otio', 'delivery.cutNote', 'delivery.saveCuts'],
+  otioz1: ['OTIOZ Clip.1', 'otioz', 'otio.otiozNote', 'otio.otiozSave'],
+  otioz2: ['OTIOZ Clip.2', 'otioz', 'otio.otiozNote', 'otio.otiozSave'],
   xmeml: ['xmeml v5', 'xml', 'otio.xmlNote', 'otio.saveXml'],
   hierarchy: ['FCPXML hierarchy', 'fcpxml', 'otio.hierarchyNote', 'otio.saveFcpx'],
   fcpxml: ['FCPXML 1.10', 'fcpxml', 'otio.fcpxNote', 'otio.saveFcpx'],
@@ -533,7 +538,12 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       start: project.sequenceStartSeconds ?? 0,
     };
     try {
-      if (format === 'aaf') {
+      if (format === 'otioz1' || format === 'otioz2') {
+        const result = reviewOtioz(project, sources, format === 'otioz1' ? 'Clip.1' : 'Clip.2', language);
+        const {warnings, tracks, clips, markers} = result;
+        setOutput({...summary, name: result.name, warnings, tracks, clips, markers, text: '',
+          archive: {...result, id: crypto.randomUUID(), signal: token.signal}});
+      } else if (format === 'aaf') {
         const cuts = projectCuts(project, sources, language);
         const edit = toAaf(cuts, mode);
         const warnings = [t('otio.aafNotice'), ...aafWarnings(cuts, language, mode), ...cuts.warnings];
@@ -628,7 +638,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     const details = output ? {
       direction: 'export', format: delivery?.embedded ? 'Embedded PCM AAF' : formats[schema][0], sequence: output.name,
       originalSpeed: hasSpeed ? originalSpeed : undefined,
-      renderedWavs: !originalSpeed && renders.length ? renders.map(r => r.name) : undefined,
+      otioz: output.archive && {bytes: output.archive.size, files: output.archive.files,
+        fullRecordings: true, sampleFormat: 'float32', warning: t('otio.otiozPrivacy')},
+      renderedWavs: !output.archive && !originalSpeed && renders.length ? renders.map(r => r.name) : undefined,
       aaf: output.aaf?.edit,
       aafLevels: output.aaf ? aafLevels : undefined,
       aafDelivery: output.aaf && (delivery ?? {handles: null}),
@@ -837,12 +849,14 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         <button className="timeline-tool" disabled={(page + 1) * pageSize >= media.length || busy || invalidClock} onClick={() => setPage(page + 1)}>{t('otio.next')}</button>
       </div>}
     </>}
-    {busy && !portable && !publishing && <p role="status">{t('otio.reading')}</p>}
+    {busy && !portable && !publishing && <p role="status">{t(output?.archive ? 'otio.otiozPacking' : 'otio.reading')}</p>}
     {exporting && <>
       <label className="flex flex-wrap items-center gap-2">{t('otio.schema')}
         <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" disabled={busy} value={schema}
           onChange={e => preview(e.target.value as ExportFormat)}>
           <option value="Clip.1">OTIO · Clip.1</option><option value="Clip.2">OTIO · Clip.2</option>
+          <option value="otioz1">OTIOZ · Clip.1 · Audio</option>
+          <option value="otioz2">OTIOZ · Clip.2 · Audio</option>
           <option value="xmeml">Final Cut Pro 7 XML · xmeml v5</option>
           <option value="fcpxml">Final Cut Pro · FCPXML 1.10</option>
           {hasHierarchy && <option value="hierarchy">{t('otio.hierarchy')}</option>}
@@ -866,7 +880,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         <input type="checkbox" checked={originalSpeed} disabled={busy}
           onChange={e => void preview(schema, undefined, undefined, e.target.checked)}/>{t('otio.originalSpeed')}
       </label>}
-      {!originalSpeed && schema !== 'edl' && renders.length > 0 && renderSession &&
+      {!originalSpeed && schema !== 'otioz1' && schema !== 'otioz2' && schema !== 'edl' && renders.length > 0 && renderSession &&
         <RenderedWavs assets={renders} disabled={busy} signal={renderSession.signal}
           setBusy={setBusy} onError={() => setError(t('otio.saveError'))}/>}
       {!output?.aaf && <p>{t(formats[schema][2])}</p>}
@@ -888,6 +902,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         {output.warnings.map(w => <p className="break-words text-sm text-amber-200" key={w}>{w}</p>)}
       </div>
     </>}
+    {output?.archive && <OtiozControls key={output.archive.id} review={output.archive} desktop={desktop}
+      name={filename(output.name)} busy={busy} setBusy={setBusy} setPublishing={setPublishing}/>}
     {output?.aaf && <AafExportControls key={output.aaf.id} edit={output.aaf.edit}
       signal={output.aaf.signal} name={filename(output.name)} busy={busy} setBusy={setBusy}
       publishing={publishing} setPublishing={setPublishing} onDelivery={setDelivery}/>}
@@ -897,7 +913,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       <button className="timeline-tool" disabled={publishing} onClick={reset}>{t('common.cancel')}</button>
       {(output || review) && <button className="timeline-tool" disabled={busy || invalidClock} onClick={report}>{t('otio.report')}</button>}
       {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || missing > 0 || (speeds.length > 0 && !allowSpeed)} onClick={apply}>{t('otio.apply')}</button>}
-      {output && !output.aaf && <button className="timeline-tool" disabled={busy}
+      {output && !output.aaf && !output.archive && <button className="timeline-tool" disabled={busy}
         onClick={() => save(output.text, output.name, formats[schema][1])}>
         {t(formats[schema][3])}
       </button>}

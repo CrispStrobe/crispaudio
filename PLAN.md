@@ -83,8 +83,9 @@ extraction picker, moved packages and long recordings on each desktop OS.
 Check Mac-to-Windows and Windows-to-Mac moves. Compare real XML gain,
 mute and fade returns with the [stereo references](docs/TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
 Verify real DAW gain and compare actual Final Cut angle switches
-against a continuous external recording. OTIOZ, collected derivatives
-and OMF 2 remain separate work. For IX-07b/c compare more native
+against a continuous external recording. [IX-08b](docs/DELIVERY.md#single-file-otioz-audio)
+collects referenced audio and rendered speed derivatives into OTIOZ.
+Direct archive import, picture packaging and OMF 2 remain open. For IX-07b/c compare more native
 Premiere projects with matching editor-exported XML and OTIO files,
 especially mixed camera audio and nested timelines. Verify ALE in Media Composer. Desktop
 picker tests on each OS and full rendered sync qualification remain open.

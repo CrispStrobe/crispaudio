@@ -41,7 +41,9 @@ export async function exchange({text, hz, name, wav, frames}) {
     if (!returned.every((samples, ch) => samples === pcm[ch])) throw Error('Changed PCM after ' + schema);
     const flat = cutInterchange(project, sources, schema).document;
     if (JSON.stringify(flat).includes('LinearTimeWarp')) throw Error('Speed applied twice');
-    results[schema] = document;
+    // Send the same JSON the application writes. Passing the JS object through
+    // Playwright would turn absent metadata into explicit null fields.
+    results[schema] = JSON.parse(JSON.stringify(document));
   }
   buffer.getChannelData(0)[110] += .25;
   try {

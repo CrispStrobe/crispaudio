@@ -172,7 +172,8 @@ need rendering in the source editor first.
    missing references to the corresponding float WAVs in the destination
    editor. These files already include the speed change. Keep playback at
    normal speed. Levels and fades remain separate. AAF and portable
-   collection still require compatible linked media.
+   collection still require compatible linked media. For a small complete
+   audio edit, [single-file OTIOZ](#single-file-otioz-audio) includes the WAVs.
 4. To return an editable OTIO effect, choose Clip.1 or Clip.2 and enable
    **Verify and export original audio with OTIO speed effects**. CrispAudio
    regenerates the samples from the loaded original and checks them against
@@ -646,6 +647,34 @@ trusted senders. A checksum cannot establish who made a package. Other
 files added to the folder are outside the manifest. Only packages created
 by **Collect originals** support this workflow. Trimmed AAF folders and
 OTIOZ archives have different layouts.
+
+### Single-file OTIOZ audio
+
+For a short audio-only edit, choose **Review cut exchange** and select
+**OTIOZ · Clip.1 · Audio** or **OTIOZ · Clip.2 · Audio**. The review
+lists the included recordings, WAV filenames, durations, byte counts
+and the complete archive size. You can save a JSON copy of this list.
+To proceed, enable **Include the complete recordings listed above** and
+choose **Save OTIOZ archive**. On desktop choose a new file name.
+
+**Every included recording is audible outside the edit.** A short cut can
+include a whole interview. Muting a clip, disabling a track or lowering
+its gain leaves the underlying audio intact. Names, markers and reel
+labels may remain visible. For shorter source windows consider
+[trimmed AAF](#trimmed-aaf-packages).
+
+The archive contains the flat edit and numbered 32-bit float WAVs made
+from the loaded audio. Repeated uses of one buffer share a file. Speed
+changes refer to the rendered recording at normal speed. The retained
+original is included only if another cut references it directly. Audio
+levels and fades use OTIO metadata and may be ignored by other editors.
+
+Use a receiving application with OTIOZ support. CrispAudio exports this
+format. To import a trusted archive through the ordinary OTIO dialog,
+extract it first, open `content.otio` and assign the numbered WAVs from
+`media/`. The archive limit is 64 MiB including the edit and ZIP headers.
+Use up to 512 mono or stereo recordings at 8–192 kHz. Picture, captions
+and graphics are outside the audio-only profile.
 
 ### Trimmed AAF packages
 
