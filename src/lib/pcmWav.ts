@@ -162,7 +162,7 @@ export async function inspectPcmWav(wav: PcmFile, signal: AbortSignal, allowRF64
   // Keep only the in-memory basename for output conflict checks. A user
   // may have relinked an original under a different name from the project.
   const fileName = 'name' in wav && typeof wav.name === 'string' ? wav.name : undefined;
-  return {sampleRate, channels, frames, codec, bits, rf64, decode, readFrames, readBlock,
+  return {sampleRate, channels, frames, codec, bits, rf64, dataOffset: data, decode, readFrames, readBlock,
     ...(fileName ? {fileName} : {})};
 }
 

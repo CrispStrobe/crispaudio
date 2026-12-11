@@ -1,4 +1,4 @@
-"""Verify the desktop linked-media writer in Chromium and Python zipfile.
+"""Verify publication and reopen the selected archive in a fresh browser.
 
 --large generates a ZIP64 archive with a 4 GiB RF64 member. Use a sparse
 filesystem for temporary files. --native aaf/target/release/examples/otioz
@@ -89,6 +89,21 @@ def main():
             path = published
         assert path.stat().st_size == result['size']
         verify(path, args.large)
+        with vite() as url, sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'))
+            try:
+                page = browser.new_page()
+                page.route(url, lambda route: route.fulfill(content_type='text/html',
+                           body='<!doctype html><input type="file">'))
+                page.goto(url)
+                page.set_input_files('input', path)
+                reopened = page.evaluate("""async large => {
+                  const {reopenArchive} = await import('/scripts/render-linked-otioz.mjs');
+                  return reopenArchive(large);
+                }""", args.large)
+                print('PASS reopened archive', reopened, flush=True)
+            finally:
+                browser.close()
         print('PASS linked OTIOZ', 'ZIP64/RF64' if args.large else 'ZIP32/RIFF',
               result['size'], 'bytes,', len(result['records']), 'writes, peak input/output blocks',
               result['maxRead'], result['maxWrite'], 'OpenTimelineIO + Python CRC/PCM', '+ Rust' if args.native else '')

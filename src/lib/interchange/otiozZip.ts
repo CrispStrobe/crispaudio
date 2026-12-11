@@ -46,7 +46,7 @@ function layout(members: Entry[], force: boolean) {
 }
 
 // The desktop queue can stream a larger archive to a private file. Keep
-// this separate from the memory limits on downloads and all imports.
+// this separate from the memory limits on downloads and resident imports.
 export function otiozOutput(members: Entry[], target: 'desktop' | 'browser') {
   const desktop = target === 'desktop';
   const error = desktop ? 'otio.otiozNativeLimit' : 'otio.otiozLimit';
@@ -72,9 +72,10 @@ export interface BlobRange {
   slice(start: number, end: number): Blob;
 }
 
-function memberRange(blob: Blob, start: number, size: number): BlobRange {
+function memberRange(blob: BlobRange, start: number, size: number): BlobRange {
   return {
     size,
+    ...('name' in blob && typeof blob.name === 'string' ? {name: blob.name} : {}),
     slice(from, to) {
       valid(Number.isSafeInteger(from) && Number.isSafeInteger(to) &&
         from >= 0 && from <= to && to <= size && to - from <= ioChunk);
@@ -101,18 +102,24 @@ async function range(blob: BlobRange, start: number, size: number, signal: Abort
   return bytes;
 }
 
+function updateCrc(previous: number, bytes: Uint8Array) {
+  let crc = ~previous;
+  for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 255];
+  return ~crc >>> 0;
+}
+
 // Share the work budget across members. Many small WAVs must also yield.
 function makeChecksum(signal: AbortSignal) {
   let budget = ioChunk;
   return async (source: BlobRange | Uint8Array, previous = 0) => {
-    let crc = ~previous;
+    let crc = previous;
     const size = ArrayBuffer.isView(source) ? source.length : source.size;
     for (let offset = 0; offset < size;) {
       const length = Math.min(budget, size - offset);
       const bytes = ArrayBuffer.isView(source)
         ? source.subarray(offset, offset + length)
         : await range(source, offset, length, signal);
-      for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 255];
+      crc = updateCrc(crc, bytes);
       offset += length;
       budget -= length;
       if (!budget) {
@@ -121,7 +128,7 @@ function makeChecksum(signal: AbortSignal) {
         budget = ioChunk;
       }
     }
-    return ~crc >>> 0;
+    return crc;
   };
 }
 
@@ -297,11 +304,11 @@ function valid(ok: boolean) {
 // Narrow to Number only after the exact unsigned 64-bit comparison.
 function bounded64(view: DataView, at: number) {
   const value = view.getBigUint64(at, true);
-  check(value <= BigInt(otiozMemoryLimit));
+  check(value <= BigInt(nativeOutputLimit));
   return Number(value);
 }
 
-async function directoryInfo(blob: Blob, signal: AbortSignal) {
+async function directoryInfo(blob: BlobRange, signal: AbortSignal) {
   let end = blob.size - endRecord;
   const trailer = await range(blob, end, endRecord, signal);
   const e = new DataView(trailer.buffer);
@@ -348,7 +355,12 @@ function dimensions(view: DataView, at: number, extra: number, size: number, pac
   return {size, packed, offset};
 }
 
-async function zipMembers(blob: Blob, signal: AbortSignal) {
+export function isOtiozMember(name: unknown): name is string {
+  return typeof name === 'string' && name.length <= 1024 && name.startsWith('media/') &&
+    /^[^/\\:*?"<>|]+\.wav$/i.test(name.slice(6)) && !/\p{Cc}|%2f|%5c/iu.test(name);
+}
+
+async function zipMembers(blob: BlobRange, signal: AbortSignal, limit: number) {
   const {count, directory, directorySize} = await directoryInfo(blob, signal);
   const table = await range(blob, directory, directorySize, signal);
   const view = new DataView(table.buffer);
@@ -403,14 +415,16 @@ async function zipMembers(blob: Blob, signal: AbortSignal) {
     // Names are exact map keys, never resolved as URLs or filesystem paths.
     const document = name === 'version.txt' || name === 'content.otio';
     if (!document) {
-      valid(name.startsWith('media/') && /^[^/\\:*?"<>|]+\.wav$/i.test(name.slice(6)) &&
-        !/\p{Cc}|%2f|%5c/iu.test(name));
+      valid(isOtiozMember(name));
     }
     valid(method === 0 ? packed === size : method === 8 && document);
+    // A compressed document must not consume gigabytes of input to
+    // produce a short timeline, even on the linked-media path.
+    if (document) check(packed <= otiozMemoryLimit);
     if (name === 'version.txt') valid(size === 5);
     if (name === 'content.otio') check(size <= OTIO_MAX_BYTES);
     expanded += size;
-    check(expanded <= otiozMemoryLimit);
+    check(expanded <= limit);
     entries.push({name, size, method, crc: u32(central + 16), start, packed});
     local = start + packed;
     central = next;
@@ -454,23 +468,29 @@ async function inflate(input: BlobRange, size: number, signal: AbortSignal) {
   }
 }
 
-/** Keep WAVs as ranges in the immutable archive. Verify every CRC before
- * exposing any member to the decoder. */
-export async function readOtiozZip(blob: Blob, signal: AbortSignal): Promise<{
-  text: string; wavs: Map<string, BlobRange>;
-}> {
+type StoredWav = BlobRange & {crc: number};
+
+/** The small resident reader verifies every CRC before any decoding.
+ * Linked import checks the payloads during the mandatory PCM scan. */
+export async function readOtiozZip(blob: BlobRange, signal: AbortSignal) {
+  return indexOtioz(blob, signal, false);
+}
+
+/** Index only. Linked callers must use wavChecksum before staging audio. */
+export async function indexOtioz(blob: BlobRange, signal: AbortSignal, linked = true) {
   signal.throwIfAborted();
-  check(blob.size <= otiozMemoryLimit);
-  const wavs = new Map<string, BlobRange>();
+  const limit = linked ? nativeOutputLimit : otiozMemoryLimit;
+  check(Number.isSafeInteger(blob.size) && blob.size <= limit);
+  const wavs = new Map<string, StoredWav>();
   const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
   const checksum = makeChecksum(signal);
   let text = '';
   try {
-    for (const entry of await zipMembers(blob, signal)) {
+    for (const entry of await zipMembers(blob, signal, limit)) {
       const packed = memberRange(blob, entry.start, entry.packed);
       if (entry.name.startsWith('media/')) {
-        valid(await checksum(packed) === entry.crc);
-        wavs.set(entry.name, packed);
+        if (!linked) valid(await checksum(packed) === entry.crc);
+        wavs.set(entry.name, {...packed, crc: entry.crc});
       } else {
         const bytes = entry.method === 0
           ? await range(packed, 0, entry.size, signal)
@@ -487,4 +507,37 @@ export async function readOtiozZip(blob: Blob, signal: AbortSignal): Promise<{
     if (error instanceof Error && error.message === 'otio.otiozLimit') throw error;
     throw new Error('otio.otiozInvalid', {cause: error});
   }
+}
+
+/** CRC covers the complete stored member, including headers, metadata
+ * chunks and pad bytes. Feed the PCM bytes from the identity pass rather
+ * than rereading gigabytes of audio. Do not publish peaks before finish. */
+export async function wavChecksum(
+  member: StoredWav, dataOffset: number, signal: AbortSignal, progress: (bytes: number) => void,
+) {
+  const checksum = makeChecksum(signal);
+  let pos = 0, crc = 0;
+  function advance(length: number) {
+    pos += length;
+    progress(pos);
+    signal.throwIfAborted();
+  }
+  async function through(end: number) {
+    while (pos < end) {
+      const bytes = await range(member, pos, Math.min(ioChunk, end - pos), signal);
+      crc = await checksum(bytes, crc);
+      advance(bytes.length);
+    }
+  }
+  await through(dataOffset);
+  return async (bytes: ArrayBuffer, last: boolean) => {
+    valid(pos + bytes.byteLength <= member.size);
+    // pcmPeaks already yields between blocks. Avoid a second timer per MiB.
+    crc = updateCrc(crc, new Uint8Array(bytes));
+    advance(bytes.byteLength);
+    if (last) {
+      await through(member.size);
+      valid(crc === member.crc);
+    }
+  };
 }

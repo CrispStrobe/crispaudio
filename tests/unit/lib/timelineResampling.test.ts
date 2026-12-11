@@ -13,7 +13,7 @@ const peaks = {min: new Float32Array(1), max: new Float32Array(1)};
 function recording(sampleRate: number, frames: number, ...samples: ((frame: number) => number)[]) {
   const unused = async (): Promise<never> => { throw Error('Expected paged PCM'); };
   const regions = pcmRegions({
-    sampleRate, channels: samples.length, frames, rf64: false, codec: 3, bits: 32,
+    sampleRate, channels: samples.length, frames, rf64: false, codec: 3, bits: 32, dataOffset: 44,
     decode: unused, readBlock: unused,
     async readFrames(first, count) {
       return samples.map(sample => Float32Array.from({length: count}, (_, i) => sample(first + i)));

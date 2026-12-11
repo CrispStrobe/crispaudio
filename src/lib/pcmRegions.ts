@@ -23,10 +23,16 @@ export function pcmSelection(wav: PcmWav, from: string, to: string) {
   return {first, end, count, bytes: count * wav.channels * 4};
 }
 
+/** A whole archive shares one page budget across all of its recordings. */
+export function pcmPageCache() {
+  return {next: 0, pages: new Map<string, Float32Array[]>()};
+}
+
 /** Private to a File snapshot. Preview and insertion share decoded pages,
  * but an inserted buffer never aliases the cache or retains the original. */
-export function pcmRegions(wav: PcmWav) {
-  const pages = new Map<number, Float32Array[]>();
+export function pcmRegions(wav: PcmWav, cache = pcmPageCache()) {
+  const {pages} = cache;
+  const owner = cache.next++;
 
   async function buffer(first: number, count: number, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -40,13 +46,14 @@ export function pcmRegions(wav: PcmWav) {
     const end = first + count;
     for (let pos = first; pos < end;) {
       const start = Math.floor(pos / pageFrames) * pageFrames;
-      let page = pages.get(start);
+      const key = owner + '/' + start;
+      let page = pages.get(key);
       if (!page) {
         page = await wav.readFrames(start, Math.min(pageFrames, frames - start), signal);
         signal.throwIfAborted();
       }
-      pages.delete(start);
-      pages.set(start, page);
+      pages.delete(key);
+      pages.set(key, page);
       if (pages.size > pageLimit) pages.delete(pages.keys().next().value!);
       const stop = Math.min(start + pageFrames, end);
       for (let ch = 0; ch < channels; ch++) {
@@ -59,4 +66,4 @@ export function pcmRegions(wav: PcmWav) {
   return {wav, buffer};
 }
 
-export type PcmRegions = ReturnType<typeof pcmRegions>;
+export type PcmRegions = ReturnType<typeof pcmRegions> & {otiozMember?: string};

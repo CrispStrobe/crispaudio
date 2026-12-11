@@ -8,10 +8,11 @@ type Props = {
   name: string;
   signal: AbortSignal;
   verify: VerifyPcm;
+  otiozMember?: string;
   finish: (source?: AudioSource) => void;
 };
 
-export function PcmRelink({name, signal, verify, finish}: Props) {
+export function PcmRelink({name, signal, verify, otiozMember, finish}: Props) {
   const {t} = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<number>();
@@ -33,8 +34,9 @@ export function PcmRelink({name, signal, verify, finish}: Props) {
   }
   return <Modal isOpen title={t('workspace.relink')} onClose={() => finish()} initialFocusRef={input}>
     <div className="space-y-3 text-sm text-gray-200 break-words">
-      <label className="block">{t('pcmRegion.relink', {name})}
-        <input ref={input} type="file" accept=".wav,.wave,.rf64,.bwf,audio/wav"
+      <label className="block">{otiozMember
+        ? t('pcmRegion.relinkOtioz', {name, member: otiozMember}) : t('pcmRegion.relink', {name})}
+        <input ref={input} type="file" accept={(otiozMember ? '.otioz,' : '') + '.wav,.wave,.rf64,.bwf,audio/wav'}
           className="block w-full my-3 file:mr-3 file:p-2 file:rounded file:bg-indigo-600 file:text-white"
           disabled={progress !== undefined} onChange={event => {
             const file = event.target.files?.[0];
