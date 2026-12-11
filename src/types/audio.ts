@@ -231,6 +231,7 @@ export interface VideoClip {
 export interface VideoTrack { id:string; name:string; visible:boolean; locked:boolean; rippleEnabled:boolean }
 export interface PictureKeyframe {easing?:'linear'|'step'|'ease-in'|'ease-out'|'ease-in-out';time:number;x:number;y:number;scale:number;rotation:number;opacity:number}
 export interface PictureComposition {
+  fillCrop?:boolean;
   x:number;y:number;scale:number;rotation:number;opacity:number;
   crop:{left:number;top:number;right:number;bottom:number};
   keyframes?:PictureKeyframe[];
@@ -246,7 +247,7 @@ export interface SyncDecision { at: string; reference: string; tracks: { id: str
 
 export interface TitleStyle {
   font:string;size:number;align:'left'|'center'|'right';color:string;
-  background:string;backgroundOpacity:number;boxWidth:number;lineHeight:number;
+  background:string;backgroundOpacity:number;boxWidth:number;lineHeight:number;slant?:number;
 }
 export interface GraphicClip {
   id:string;type:'title'|'image';name:string;startTime:number;duration:number;

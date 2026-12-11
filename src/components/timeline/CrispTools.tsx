@@ -18,14 +18,24 @@ const message=(t:(key:string)=>string,error:unknown)=>t(error instanceof Error?e
 const aborted=(error:unknown)=>error instanceof DOMException&&error.name==='AbortError'||(error instanceof Error&&error.message==='Operation cancelled');
 
 /** Library and model files, chosen explicitly; nothing is bundled or downloaded. */
-export function CrispFiles({kinds}:{kinds:(keyof CrispasrPaths)[]}){
+export function CrispFiles({kinds,status:showStatus=true}:{kinds:(keyof CrispasrPaths)[];status?:boolean}){
  const {t}=useTranslation(),paths=useSettingsStore(s=>s.crispasr),setPath=useSettingsStore(s=>s.setCrispasrPath),[status,setStatus]=useState<CrispStatus|null>(null),desktop=crispDesktop();
- useEffect(()=>{if(!desktop)return;let live=true;void crispStatus(paths.library).then(s=>{if(live)setStatus(s);}).catch(e=>{if(live)setStatus({available:false,error:e instanceof Error?e.message:String(e)});});return()=>{live=false;};},[paths.library,desktop]);
+ useEffect(()=>{if(!desktop||!showStatus)return;let live=true;void crispStatus(paths.library).then(s=>{if(live)setStatus(s);}).catch(e=>{if(live)setStatus({available:false,error:e instanceof Error?e.message:String(e)});});return()=>{live=false;};},[paths.library,desktop,showStatus]);
  if(!desktop)return <p className="text-xs text-gray-400">{t('crisp.desktopOnly')}</p>;
- const choose=async(key:keyof CrispasrPaths)=>{const {open}=await import('../../lib/nativeDialog');const picked=await open({multiple:false,title:t(`crisp.file.${key}`),filters:[{name:t(`crisp.file.${key}`),extensions:key==='library'?['dylib','so','dll']:['gguf','bin']}]});if(typeof picked==='string')setPath(key,picked);};
+ const choose=async(key:keyof CrispasrPaths)=>{
+  const {open}=await import('../../lib/nativeDialog');
+  if(key==='asrCache'){
+   const picked=await open({multiple:false,directory:true,title:t(`crisp.file.${key}`)});
+   if(typeof picked==='string')setPath(key,picked);
+   return;
+  }
+  const extensions=key==='library'?['dylib','so','dll']:key==='executable'?[]:['gguf','bin'];
+  const picked=await open({multiple:false,title:t(`crisp.file.${key}`),...(extensions.length?{filters:[{name:t(`crisp.file.${key}`),extensions}]}:{})});
+  if(typeof picked==='string')setPath(key,picked);
+ };
  return <details className="text-xs" open={!status?.available||kinds.some(k=>!paths[k])}><summary className="min-h-11 content-center cursor-pointer">{t('crisp.files')}</summary><div className="space-y-1">
   {(['library',...kinds] as (keyof CrispasrPaths)[]).map(key=><div key={key} className="flex items-center gap-1 min-w-0"><span className="flex-1 min-w-0 truncate" title={paths[key]||undefined}>{t(`crisp.file.${key}`)}: {paths[key]?fileName(paths[key]):key==='library'?t('crisp.libraryAuto'):t('crisp.none')}</span><ToolButton icon={FolderOpen} label={t('crisp.choose')} onClick={()=>void choose(key)}/>{paths[key]&&<ToolButton icon={X} label={t('crisp.clear')} onClick={()=>setPath(key,'')}/>}</div>)}
-  {status&&<p role="status" className={status.available?'text-gray-400 break-all':'text-amber-300 break-words'}>{status.available?t('crisp.libraryLoaded',{path:status.path??''}):t(status.error??'crisp.libraryMissing')}</p>}
+  {showStatus&&status&&<p role="status" className={status.available?'text-gray-400 break-all':'text-amber-300 break-words'}>{status.available?t('crisp.libraryLoaded',{path:status.path??''}):t(status.error??'crisp.libraryMissing')}</p>}
  </div></details>;
 }
 

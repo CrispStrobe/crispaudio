@@ -417,14 +417,16 @@ and test counts do not describe the current application.
 
 The user's 16 October direction is recording, editing, restoration, mixing and
 audio/video finishing. CometBeat owns music composition/instruments/sequencing;
-CrisperWeaver owns ASR/TTS generation and model management. TTS creation is removed
-in 0.13.22; existing generated clips, transcript import/editing and captions remain.
-ASR launch/setup and its app commands are removed in 0.13.25. Transcript import,
-word editing and old aligned projects remain. CrispASR audio tasks (separation, speech
-regeneration, pause tightening, beat detection) are in scope through the in-process
-C-ABI loader in docs/CRISPASR_AUDIO.md; ASR/TTS creation is not. The independent CLI keeps its existing
-external-helper command for compatibility; do not expand it or build a second
-music composition environment.
+CrisperWeaver remains the broader ASR/TTS workbench and owns TTS creation. TTS
+creation is removed from CrispAudio in 0.13.22; existing generated clips, transcript
+import/editing and captions remain. ASR launch/setup was retired in 0.13.25 and is
+re-exposed through the external CrispASR CLI for word-timed transcription, optional
+VAD and per-recording speaker labels. The GUI streams long audio in bounded chunks,
+requires a lawful-basis/consent affirmation and uses no speaker database. Transcript
+import, word editing and old aligned projects remain. CrispASR audio tasks (separation,
+speech regeneration, pause tightening, beat detection) are in scope through the
+in-process C-ABI loader in docs/CRISPASR_AUDIO.md; TTS creation is not. Do not build
+a second music composition environment.
 
 The [current comparison and gap inventory](docs/DAW_GAP_ANALYSIS.md) covers
 ocenaudio, Ardour, LMMS, openDAW, Waveform, MusE, REAPER and Cubase. Implemented
@@ -577,7 +579,8 @@ Software PCM/synthetic capture pass; this adds no physical device qualification.
 Next: continued source audition/restoration and recording workflow work,
 with external-device/plugin acceptance when the relevant hardware is available.
 
-Local 0.13.25 removes the ASR launch/setup GUI and app bridge. Shared guarded
+Local 0.13.25 removed the ASR launch/setup GUI and app bridge (word-timed ASR is
+later re-exposed through the external CrispASR CLI). Shared guarded
 transcript import supports desktop and browser/mobile file selection, preserves
 source and project clocks and adds a layout guard for genuine word-timed mix
 imports. The current CrisperWeaver standard JSON exporter omits words: its cues
@@ -1313,6 +1316,13 @@ an opacity fade; reopen and export the same composition without moving its sound
 Completion example: deliver the interview with speaker names, opening/closing title
 and corrected German captions. Native picture export includes the selected text
 and graphics; sidecar captions remain separately available.
+
+Follow-up graphics track (see [GRAPHICS_ROADMAP.md](GRAPHICS_ROADMAP.md)):
+- project-owned artwork manifests, relinking and reproducible SVG/PPTX conversion;
+- a proper canvas editor (Konva/react-konva spike) for groups, snapping, shapes,
+  diagonal Bauchbinden, text boxes and presets, editing the same CLI JSON;
+- cross-platform MP4 graphics via pre-rendered RGBA PNG + FFmpeg overlay (or a
+  wgpu compositor), with platform encoders and explicit licensing gates.
 
 ### M5 — Record directly into the arrangement
 

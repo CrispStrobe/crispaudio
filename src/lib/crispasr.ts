@@ -12,6 +12,15 @@ export type CrispModelKind='separation'|'speech'|'vad'|'beats';
 export interface CrispStatus {available:boolean;path?:string|null;error?:string|null}
 export interface CrispStem {name:string;channels:Float32Array[]}
 export interface VadOptions {threshold?:number;minSpeechMs?:number;minSilenceMs?:number;padMs?:number}
+/** Mirrors media::asr::AsrOptions. Model files and the CLI stay user-chosen. */
+export interface AsrOptions {
+ executable:string;model:string;language:string;aligner?:string;backend?:string;
+ modelQuant?:string;hfRepo?:string;cacheDir?:string;autoDownload?:boolean;requireWords?:boolean;
+ vad?:boolean;diarize?:boolean;diarizeMethod?:string;diarizeEmbedder?:string;
+ diarizeNumSpeakers?:number;transcriptMode?:string;threads?:number;
+}
+export interface AsrResult {segments:{startTime:number;endTime:number;text:string;speaker?:string;words?:{word:string;startTime:number;endTime:number}[]}[];crispaudioOffset?:number;backend?:string;language?:string}
+export interface PcmSource {rate:number;frames:number;read:(start:number,end:number,signal:AbortSignal)=>Promise<Float32Array[]>}
 
 export const crispDesktop=()=>typeof window!=='undefined'&&'__TAURI_INTERNALS__' in window;
 export async function crispStatus(library:string):Promise<CrispStatus>{
@@ -26,9 +35,8 @@ function body(channels:Float32Array[]):Uint8Array{
  return new Uint8Array(out.buffer);
 }
 /** Raw-body invoke with cooperative cancellation through cancel_media_job. */
-async function job<T>(command:string,header:Record<string,unknown>,channels:Float32Array[],signal:AbortSignal):Promise<T>{
- signal.throwIfAborted();
- const jobId=crypto.randomUUID();let finished=false,timer:ReturnType<typeof setTimeout>|undefined;
+async function job<T>(command:string,header:Record<string,unknown>,channels:Float32Array[],signal:AbortSignal,jobId=crypto.randomUUID()):Promise<T>{
+ signal.throwIfAborted();let finished=false,timer:ReturnType<typeof setTimeout>|undefined;
  const cancel=()=>{void invoke<boolean>('cancel_media_job',{jobId}).then(done=>{if(!done&&!finished)timer=setTimeout(cancel,100);}).catch(()=>{});};
  signal.addEventListener('abort',cancel,{once:true});
  try{const result=await invoke<T>(command,body(channels),{headers:{'x-crispasr':JSON.stringify({...header,jobId})}});signal.throwIfAborted();return result;}
@@ -64,6 +72,54 @@ export interface BeatGrid {tempoBpm:number;beats:{time:number;downbeat:boolean}[
 export async function crispBeats(library:string,model:string,mono:Float32Array,rate:number,signal:AbortSignal):Promise<BeatGrid>{
  if(!model)throw new Error('crisp.chooseModel');
  return job<BeatGrid>('crispasr_analyze',{task:'beats',library:library||null,model,rate,channels:1},[mono],signal);
+}
+/** Transcribe decoded PCM through the user-installed CrispASR CLI. Word times
+ * and optional speaker labels are preserved; the CLI owns model auto-download. */
+const ASR_CHUNK_SECONDS=300,ASR_CHUNK_BYTES=256*1024*1024;
+export async function crispTranscribe(source:PcmSource,options:AsrOptions,signal:AbortSignal,onProgress?:(done:number,total:number)=>void,workDir?:string):Promise<AsrResult>{
+ if(!options.executable)throw new Error('crisp.executableRequired');
+ if(!options.model)throw new Error('crisp.chooseModel');
+ if(!Number.isFinite(source.rate)||source.rate<=0||!Number.isFinite(source.frames)||source.frames<=0)throw new Error('crisp.invalidAudio');
+ const seconds=Math.max(30,Math.min(ASR_CHUNK_SECONDS,Math.floor(ASR_CHUNK_BYTES/(source.rate*2*4))));
+ const total=Math.max(1,Math.ceil(source.frames/(source.rate*seconds))),jobId=crypto.randomUUID();
+ let completed=false;
+ try{
+  for(let index=0;index<total;index++){
+   signal.throwIfAborted();
+   const start=Math.floor(index*source.rate*seconds),end=Math.min(source.frames,Math.floor((index+1)*source.rate*seconds));
+   const channels=await source.read(start,end,signal);
+   if(!channels.length||channels.length>2||channels.some(c=>c.length!==end-start))throw new Error('crisp.invalidAudio');
+   await job('crispasr_asr_chunk',{rate:source.rate,channels:channels.length,index,workDir},channels,signal,jobId);
+   onProgress?.(index+1,total);
+  }
+  signal.throwIfAborted();
+  const cancel=()=>{void invoke('cancel_media_job',{jobId}).catch(()=>{});};
+  signal.addEventListener('abort',cancel,{once:true});
+  let result:AsrResult;
+  try{result=await invoke<AsrResult>('crispasr_asr_finish',{jobId,asr:options,chunks:total,rate:source.rate,workDir});}
+  finally{signal.removeEventListener('abort',cancel);}
+  if(!Array.isArray(result.segments)||!result.segments.length)throw new Error('crisp.noSpeech');
+  completed=true;
+  return result;
+ }finally{
+  if(!completed)void invoke('crispasr_asr_cancel',{jobId,workDir}).catch(()=>{});
+ }
+}
+
+/** Transcribe a linked media file directly (file-backed long source). */
+export async function crispTranscribeFile(path:string,options:AsrOptions,signal:AbortSignal,start?:number,end?:number):Promise<AsrResult>{
+ if(!options.executable)throw new Error('crisp.executableRequired');
+ if(!options.model)throw new Error('crisp.chooseModel');
+ if(!path)throw new Error('crisp.invalidAudio');
+ const jobId=crypto.randomUUID();let finished=false,timer:ReturnType<typeof setTimeout>|undefined;
+ const cancel=()=>{void invoke<boolean>('cancel_media_job',{jobId}).then(done=>{if(!done&&!finished)timer=setTimeout(cancel,100);}).catch(()=>{});};
+ signal.addEventListener('abort',cancel,{once:true});
+ try{
+  const result=await invoke<AsrResult>('crispasr_transcribe_path',{path,start:start??null,end:end??null,asr:options,jobId});
+  signal.throwIfAborted();
+  if(!Array.isArray(result.segments)||!result.segments.length)throw new Error('crisp.noSpeech');
+  return result;
+ }finally{finished=true;if(timer)clearTimeout(timer);signal.removeEventListener('abort',cancel);}
 }
 
 /** Processing window: selected hull plus context, so models see real surroundings. */

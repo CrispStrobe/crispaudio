@@ -13,7 +13,7 @@ struct Picture: Decodable {
     struct Orientation:Decodable {var rotation:Int;var flipHorizontal:Bool;var flipVertical:Bool}
     struct Crop:Decodable {var left:Double;var top:Double;var right:Double;var bottom:Double}
     struct Keyframe:Decodable {var time:Double;var x:Double;var y:Double;var scale:Double;var rotation:Double;var opacity:Double;var easing:String? = nil}
-    struct Placement:Decodable {var x:Double;var y:Double;var scale:Double;var rotation:Double;var opacity:Double;var crop:Crop;var keyframes:[Keyframe]?;var keyframeOffset:Double?}
+    struct Placement:Decodable {var x:Double;var y:Double;var scale:Double;var rotation:Double;var opacity:Double;var crop:Crop;var fillCrop:Bool?;var keyframes:[Keyframe]?;var keyframeOffset:Double?}
     var colorCorrection:Color?;var transform:Orientation?;var composition:Placement?;var videoTrackId:String?
     func pose(_ local:Double)->Keyframe {
         guard let c=composition else{return Keyframe(time:local,x:0,y:0,scale:1,rotation:0,opacity:1)}
@@ -70,15 +70,29 @@ final class Compositor:NSObject,AVVideoCompositing {
             }
             let pose=clip.pose(local)
             if layered {
-                let bounds=image.extent,sw=bounds.width,sh=bounds.height,turn=clip.transform?.rotation ?? 0
-                let rotated=turn % 180 != 0,fit=min(size.width/(rotated ? sh:sw),size.height/(rotated ? sw:sh))
-                if let c=clip.composition?.crop {image=image.cropped(to:CGRect(x:bounds.minX+c.left*sw,y:bounds.minY+c.bottom*sh,width:sw*(1-c.left-c.right),height:sh*(1-c.top-c.bottom)))}
-                image=image.transformed(by:CGAffineTransform(translationX:-sw/2,y:-sh/2))
-                image=image.transformed(by:CGAffineTransform(rotationAngle:-Double(turn)*Double.pi/180))
-                image=image.transformed(by:CGAffineTransform(scaleX:clip.transform?.flipHorizontal == true ? -1:1,y:clip.transform?.flipVertical == true ? -1:1))
-                image=image.transformed(by:CGAffineTransform(scaleX:fit*pose.scale,y:fit*pose.scale))
-                image=image.transformed(by:CGAffineTransform(rotationAngle:-pose.rotation*Double.pi/180))
-                image=image.transformed(by:CGAffineTransform(translationX:size.width*(0.5+pose.x),y:size.height*(0.5-pose.y)))
+                let turn=clip.transform?.rotation ?? 0
+                if clip.composition?.fillCrop == true, let c=clip.composition?.crop {
+                    let bounds=image.extent
+                    image=image.cropped(to:CGRect(x:bounds.minX+c.left*bounds.width,y:bounds.minY+c.bottom*bounds.height,width:bounds.width*(1-c.left-c.right),height:bounds.height*(1-c.top-c.bottom)))
+                    let cropped=image.extent,rotated=turn % 180 != 0
+                    let fit=max(size.width/(rotated ? cropped.height:cropped.width),size.height/(rotated ? cropped.width:cropped.height))
+                    image=image.transformed(by:CGAffineTransform(translationX:-cropped.midX,y:-cropped.midY))
+                    image=image.transformed(by:CGAffineTransform(rotationAngle:-Double(turn)*Double.pi/180))
+                    image=image.transformed(by:CGAffineTransform(scaleX:clip.transform?.flipHorizontal == true ? -1:1,y:clip.transform?.flipVertical == true ? -1:1))
+                    image=image.transformed(by:CGAffineTransform(scaleX:fit*pose.scale,y:fit*pose.scale))
+                    image=image.transformed(by:CGAffineTransform(rotationAngle:-pose.rotation*Double.pi/180))
+                    image=image.transformed(by:CGAffineTransform(translationX:size.width*(0.5+pose.x),y:size.height*(0.5-pose.y)))
+                } else {
+                    let bounds=image.extent,sw=bounds.width,sh=bounds.height
+                    let rotated=turn % 180 != 0,fit=min(size.width/(rotated ? sh:sw),size.height/(rotated ? sw:sh))
+                    if let c=clip.composition?.crop {image=image.cropped(to:CGRect(x:bounds.minX+c.left*sw,y:bounds.minY+c.bottom*sh,width:sw*(1-c.left-c.right),height:sh*(1-c.top-c.bottom)))}
+                    image=image.transformed(by:CGAffineTransform(translationX:-sw/2,y:-sh/2))
+                    image=image.transformed(by:CGAffineTransform(rotationAngle:-Double(turn)*Double.pi/180))
+                    image=image.transformed(by:CGAffineTransform(scaleX:clip.transform?.flipHorizontal == true ? -1:1,y:clip.transform?.flipVertical == true ? -1:1))
+                    image=image.transformed(by:CGAffineTransform(scaleX:fit*pose.scale,y:fit*pose.scale))
+                    image=image.transformed(by:CGAffineTransform(rotationAngle:-pose.rotation*Double.pi/180))
+                    image=image.transformed(by:CGAffineTransform(translationX:size.width*(0.5+pose.x),y:size.height*(0.5-pose.y)))
+                }
             } else {
             if let t=clip.transform {
                 image=image.transformed(by:CGAffineTransform(rotationAngle:-Double(t.rotation)*Double.pi/180))

@@ -87,6 +87,9 @@ crispaudio edit-video --edit picture.json --mix mix.wav --output native.mp4 --ba
 crispaudio edit-video --edit picture.json --mix mix.wav --output native.mov --backend apple --video-format mov
 
 # Optional installed FFmpeg, with permissively licensed VP9/AV1 codec libraries.
+FFmpeg is an external tool: the app does not bundle it. A `--enable-gpl` build is
+GPL; see [video codec licensing](VIDEO_LICENSING.md) before shipping any FFmpeg
+binary or linked build.
 crispaudio edit-video --edit picture.json --mix mix.wav --output vp9.webm --backend ffmpeg --video-format vp9
 crispaudio edit-video --edit picture.json --mix mix.wav --output av1.webm --backend ffmpeg --video-format av1
 crispaudio render-project --input saved.crispaudio --video --output project.webm --video-format vp9 --backend ffmpeg

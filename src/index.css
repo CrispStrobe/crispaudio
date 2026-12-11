@@ -653,3 +653,63 @@ input[type="range"].slider-styled.slider-amber::-moz-range-thumb {
 }
 
 @media (pointer: coarse) { .number-field { min-height: 44px; } }
+
+/* Titles / graphics editor: a compact two-pane workspace instead of a form wall. */
+.graphics-editor button { min-height: 36px; min-width: 36px; }
+.graphics-editor label { min-height: 0; }
+.graphics-editor input, .graphics-editor select, .graphics-editor textarea { min-height: 36px; }
+.graphics-editor .number-field { padding: .35rem .5rem; }
+.graphics-editor .gfx-icon { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; min-width: 32px; padding: 4px; border: 1px solid transparent; border-radius: 6px; color: #9ca3af; }
+.graphics-editor .gfx-icon:hover { background: #374151; color: #f3f4f6; }
+.graphics-editor .gfx-icon.is-active { background: #312e81; color: #c7d2fe; }
+.graphics-editor .gfx-icon.is-danger:hover { background: #7f1d1d; color: #fecaca; }
+.graphics-editor .gfx-icon:disabled { opacity: .35; }
+.graphics-editor .gfx-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 9px; background: #111827; border: 1px solid #374151; width: fit-content; }
+.graphics-editor .gfx-tab { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 14px; border-radius: 6px; color: #9ca3af; }
+.graphics-editor .gfx-tab[aria-selected="true"] { background: #374151; color: #f9fafb; }
+.graphics-editor .gfx-layout { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.graphics-editor .gfx-sidebar { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.graphics-editor .gfx-main { min-width: 0; }
+.graphics-editor .gfx-section { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid #374151; border-radius: 10px; background: #111827; }
+.graphics-editor .gfx-section > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.graphics-editor .gfx-section h3 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #9ca3af; }
+.graphics-editor .gfx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.graphics-editor .gfx-span-2 { grid-column: span 2; }
+.graphics-editor .gfx-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.graphics-editor .gfx-field > input, .graphics-editor .gfx-field > select, .graphics-editor .gfx-field > textarea { width: 100%; padding: .4rem .55rem; border-radius: 6px; background: #1f2937; border: 1px solid #374151; color: #f3f4f6; }
+.graphics-editor .gfx-label { font-size: 11px; line-height: 1.2; color: #9ca3af; }
+.graphics-editor .gfx-help { margin: 0; font-size: 11px; line-height: 1.4; color: #9ca3af; }
+.graphics-editor .gfx-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 38px; padding: 6px 12px; border-radius: 7px; background: #4f46e5; color: white; font-weight: 600; }
+.graphics-editor .gfx-primary:hover { background: #4338ca; }
+.graphics-editor .gfx-primary:disabled { opacity: .45; }
+.graphics-editor .gfx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.graphics-editor .gfx-inline-check { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 12px; }
+.graphics-editor .gfx-details { border-top: 1px solid #374151; padding-top: 8px; }
+.graphics-editor .gfx-details > summary { min-height: 32px; cursor: pointer; font-size: 12px; color: #cbd5e1; }
+.graphics-editor .gfx-preset-list { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.graphics-editor .gfx-preset-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 32px; padding-left: 8px; border-radius: 5px; background: #1f2937; }
+.graphics-editor .gfx-track-list { display: flex; flex-direction: column; gap: 8px; }
+.graphics-editor .gfx-track { border: 1px solid #374151; border-radius: 8px; padding: 6px; background: #0f172a; }
+.graphics-editor .gfx-track-head { display: flex; align-items: center; gap: 1px; }
+.graphics-editor .gfx-clip-list { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.graphics-editor .gfx-clip { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 34px; padding: 5px 8px; border-radius: 5px; border: 1px solid transparent; text-align: left; color: #e5e7eb; }
+.graphics-editor .gfx-clip:hover { background: #1f2937; }
+.graphics-editor .gfx-clip[aria-pressed="true"] { background: #312e81; border-color: #6366f1; }
+.graphics-editor .gfx-time { flex-shrink: 0; font-size: 10px; color: #9ca3af; font-variant-numeric: tabular-nums; }
+.graphics-editor .gfx-empty { margin: 6px 2px; font-size: 11px; color: #6b7280; }
+.graphics-editor .gfx-inspector { display: flex; flex-direction: column; gap: 12px; }
+.graphics-editor .gfx-inspector-head { display: flex; align-items: center; gap: 8px; }
+.graphics-editor .gfx-inspector-head input { min-width: 0; flex: 1; padding: .4rem .55rem; border-radius: 6px; background: #1f2937; border: 1px solid #374151; color: #f3f4f6; font-weight: 600; }
+.graphics-editor .gfx-badge { flex-shrink: 0; padding: 3px 7px; border-radius: 4px; background: #374151; color: #d1d5db; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+.graphics-editor .gfx-inspector-footer { display: flex; justify-content: flex-end; gap: 6px; padding-top: 4px; }
+.graphics-editor .gfx-empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 260px; border: 1px dashed #374151; border-radius: 10px; color: #6b7280; }
+.graphics-editor .gfx-caption-pane { max-width: 900px; }
+.graphics-editor .gfx-cue-list { display: flex; flex-direction: column; gap: 10px; max-height: 52vh; overflow-y: auto; padding-right: 4px; }
+.graphics-editor .gfx-cue { display: flex; flex-direction: column; gap: 8px; padding: 9px; border: 1px solid #374151; border-radius: 8px; background: #111827; }
+.graphics-editor .gfx-keyframe { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+.graphics-editor .gfx-link { min-height: 32px; color: #a5b4fc; text-align: left; }
+.graphics-editor .gfx-align-end { justify-content: flex-end; }
+@media (max-width: 900px) {
+ .graphics-editor .gfx-layout { grid-template-columns: 1fr; }
+ .graphics-editor .gfx-cue-list { max-height: none; }
+}

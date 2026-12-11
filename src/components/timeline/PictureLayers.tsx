@@ -77,7 +77,7 @@ export function PictureLayers(){
           ctx.scale(orientation?.flipHorizontal?-1:1,orientation?.flipVertical?-1:1);ctx.rotate((orientation?.rotation??0)*Math.PI/180);
           ctx.filter=videoColorFilter(clip.colorCorrection)||'none';
           const crop=value.crop,sw=element.videoWidth,sh=element.videoHeight,left=crop.left*sw,top=crop.top*sh,cw=sw*(1-crop.left-crop.right),ch=sh*(1-crop.top-crop.bottom);
-          ctx.drawImage(element,left,top,cw,ch,(-sw/2+left)*fit,(-sh/2+top)*fit,cw*fit,ch*fit);ctx.restore();
+          if(value.fillCrop===true){const fill=Math.max(width/cw,height/ch);ctx.drawImage(element,left,top,cw,ch,-cw*fill/2,-ch*fill/2,cw*fill,ch*fill);}else ctx.drawImage(element,left,top,cw,ch,(-sw/2+left)*fit,(-sh/2+top)*fit,cw*fit,ch*fit);ctx.restore();
           if(index>0&&p<1){drawPictureTransition(blend,layer,scratch,clip.transition,p);layerContext.clearRect(0,0,width,height);layerContext.drawImage(blend,0,0);}else layerContext.drawImage(scratch,0,0);
         }
         ctx.drawImage(layer,0,0);
@@ -86,7 +86,7 @@ export function PictureLayers(){
         const value=pictureAt(graphicAsVideo(clip),state.playheadPosition);
         ctx.save();ctx.translate(width*(.5+value.x),height*(.5+value.y));ctx.rotate(value.rotation*Math.PI/180);ctx.scale(value.scale,value.scale);ctx.globalAlpha=value.opacity;
         if(clip.type==='title'){ctx.translate(-width/2,-height/2);ctx.beginPath();ctx.rect(value.crop.left*width,value.crop.top*height,width*(1-value.crop.left-value.crop.right),height*(1-value.crop.top-value.crop.bottom));ctx.clip();drawTitle(ctx,clip.text!,clip.style!,width,height);}
-        else {const image=imageMap.get(clip.id);if(image?.complete&&image.naturalWidth){const sw=image.naturalWidth,sh=image.naturalHeight,fit=Math.min(width/sw,height/sh),crop=value.crop,left=crop.left*sw,top=crop.top*sh,cw=sw*(1-crop.left-crop.right),ch=sh*(1-crop.top-crop.bottom);ctx.drawImage(image,left,top,cw,ch,(-sw/2+left)*fit,(-sh/2+top)*fit,cw*fit,ch*fit);}}
+        else {const image=imageMap.get(clip.id);if(image?.complete&&image.naturalWidth){const sw=image.naturalWidth,sh=image.naturalHeight,fit=Math.min(width/sw,height/sh),crop=value.crop,left=crop.left*sw,top=crop.top*sh,cw=sw*(1-crop.left-crop.right),ch=sh*(1-crop.top-crop.bottom);if(value.fillCrop===true){const fill=Math.max(width/cw,height/ch);ctx.drawImage(image,left,top,cw,ch,-cw*fill/2,-ch*fill/2,cw*fill,ch*fill);}else ctx.drawImage(image,left,top,cw,ch,(-sw/2+left)*fit,(-sh/2+top)*fit,cw*fit,ch*fit);}}
         ctx.restore();
       }
       const caption=video.captions;

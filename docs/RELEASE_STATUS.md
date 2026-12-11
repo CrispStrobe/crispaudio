@@ -792,7 +792,9 @@ Apple upload is claimed.
 
 ASR launch/setup controls, model/executable discovery and app-side ASR commands
 are removed. Existing aligned projects and speech edits remain supported; the
-independent CLI retains its previous helper command for scripts. Timeline and
+independent CLI retains its previous helper command for scripts. Word-timed
+transcription is later re-exposed through the external CrispASR CLI (Workspace →
+Text and Source transcript). Timeline and
 source views share JSON/SRT/VTT import with desktop and browser/mobile pickers,
 stale-read guards, destination bounds and timeline word-layout checks.
 

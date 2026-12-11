@@ -56,8 +56,9 @@ acceptance. Current next work is scoped in [WORK_HANDOFF.md](WORK_HANDOFF.md).
 TTS creation is removed from CrispAudio in 0.13.22, including its server settings,
 iOS synthesis commands and menus. Existing generated audio is ordinary source
 media and remains editable. Transcript import, correction, captions and word-based
-editing stay in CrispAudio. ASR launch/setup and app commands are removed in
-0.13.25; guarded transcript import replaces them. CrispASR's audio-only tasks (stem separation, generative speech
+editing stay in CrispAudio. ASR is re-exposed through the external CrispASR CLI
+(desktop) for word-timed transcripts and speaker labels; guarded transcript
+import still supports external tools. CrispASR's audio-only tasks (stem separation, generative speech
 regeneration, pause detection, beat tracking) run in-process through its C ABI;
 see [CrispASR audio tools](CRISPASR_AUDIO.md). The independent CLI retains
 its existing external-helper command for compatibility, with no new generation
@@ -176,7 +177,8 @@ open. The comparison below retains its earlier feature-level execution order.
 
 1. **Release qualification and scope cleanup.** Keep the current CI run alive long
    enough to finish, refresh Apple state, remove TTS creation and retain old audio.
-   Update release notes and listing drafts; publish no new parity claims. ASR launch/setup is retired in 0.13.25, retaining existing aligned transcripts
+   Update release notes and listing drafts; publish no new parity claims. ASR launch/setup was retired in 0.13.25 and is
+   re-exposed through the external CrispASR CLI, retaining existing aligned transcripts
    and word editing. Cue import is verified against the current CrisperWeaver
    export schema; its missing word export remains a separate cross-app task.
 2. **Complete-session acceptance.** Exercise audio-only editing, sound-for-video,

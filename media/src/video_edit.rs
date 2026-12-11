@@ -98,6 +98,61 @@ pub struct VideoSource {
     pub id: String,
     pub path: String,
 }
+/// One excerpt from an audio recording, on that recording's clock.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioSegment {
+    pub source_offset: f64,
+    pub duration: f64,
+}
+/// A timeline mix assembled from source excerpts, used when no edited mix exists.
+/// Segments are concatenated in order; optional silence pads title cards.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioCut {
+    pub path: String,
+    pub segments: Vec<AudioSegment>,
+    #[serde(default)]
+    pub leading_silence: f64,
+    #[serde(default)]
+    pub trailing_silence: f64,
+    /// Optional EBU R128 target; omitted keeps the source levels unchanged.
+    #[serde(default)]
+    pub loudness_target: Option<f64>,
+    #[serde(default = "default_true_peak")]
+    pub true_peak_db: f64,
+}
+fn default_true_peak() -> f64 {
+    -1.5
+}
+impl AudioCut {
+    fn valid(&self) -> bool {
+        !self.path.trim().is_empty()
+            && !self.segments.is_empty()
+            && self.segments.len() <= 256
+            && self.leading_silence.is_finite()
+            && self.leading_silence >= 0.0
+            && self.trailing_silence.is_finite()
+            && self.trailing_silence >= 0.0
+            && self
+                .loudness_target
+                .is_none_or(|v| v.is_finite() && (-40.0..=-5.0).contains(&v))
+            && self.true_peak_db.is_finite()
+            && (-9.0..=0.0).contains(&self.true_peak_db)
+            && self.segments.iter().all(|s| {
+                s.source_offset.is_finite()
+                    && s.source_offset >= 0.0
+                    && s.duration.is_finite()
+                    && s.duration > 0.0
+            })
+    }
+    /// Total arrangement duration, including title-card silence.
+    pub fn duration(&self) -> f64 {
+        self.leading_silence
+            + self.segments.iter().map(|s| s.duration).sum::<f64>()
+            + self.trailing_silence
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoEdit {
@@ -117,6 +172,9 @@ pub struct VideoEdit {
     pub output_format: Option<String>,
     #[serde(default)]
     pub export_preset: Option<String>,
+    /// Source-excerpt mix for CLI cut plans; independent of picture sources.
+    #[serde(default)]
+    pub audio: Option<AudioCut>,
     pub path: String,
     #[serde(default)]
     pub sources: Vec<VideoSource>,
@@ -163,6 +221,9 @@ pub struct PictureComposition {
     pub rotation: f64,
     pub opacity: f64,
     pub crop: Crop,
+    /// Scale/centre the cropped region to fill the frame.
+    #[serde(default)]
+    pub fill_crop: bool,
     #[serde(default)]
     pub keyframes: Vec<PictureKeyframe>,
     #[serde(default)]
@@ -235,6 +296,9 @@ const TRANSITIONS: &[&str] = &[
 
 pub fn validate(edit: &VideoEdit, source_duration: f64) -> Result<Vec<VideoClip>> {
     crate::graphics::validate(&edit.graphics, edit.captions.as_ref())?;
+    if edit.audio.as_ref().is_some_and(|audio| !audio.valid()) {
+        return Err("Invalid audio cut specification".into());
+    }
     if edit
         .export_preset
         .as_deref()
@@ -404,6 +468,114 @@ fn ffmpeg_canvas(edit: &VideoEdit) -> Result<Option<(u64, u64)>> {
     )
 }
 
+/// Render an AudioCut to a 48 kHz stereo PCM WAV on the arrangement clock.
+/// Used by CLI cut plans that assemble picture and sound from the same excerpt list.
+pub fn render_audio_cut(audio: &AudioCut, output: &str) -> Result<()> {
+    if !audio.valid() {
+        return Err("Invalid audio cut specification".into());
+    }
+    if Path::new(output).exists() {
+        return Err("Audio cut output already exists; choose a new filename".into());
+    }
+    let info = crate::probe(&audio.path)?;
+    if info.channels == 0 {
+        return Err("Audio cut source has no audio stream".into());
+    }
+    if audio
+        .segments
+        .iter()
+        .any(|segment| segment.source_offset + segment.duration > info.duration + 1e-6)
+    {
+        return Err("Audio cut segment exceeds its source recording".into());
+    }
+    let mut args = crate::strings(&["-hide_banner", "-nostdin", "-v", "error", "-i", &audio.path]);
+    let mut input = 1;
+    let mut filters = Vec::new();
+    if audio.segments.len() > 1 {
+        let outputs: String = (0..audio.segments.len())
+            .map(|i| format!("[s{i}]"))
+            .collect();
+        filters.push(format!("[0:a]asplit={}{outputs}", audio.segments.len()));
+    }
+    let mut parts = Vec::new();
+    if audio.leading_silence > 0.0 {
+        args.extend(crate::strings(&[
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("anullsrc=r=48000:cl=stereo:d={}", audio.leading_silence),
+        ]));
+        filters.push(format!("[{input}:a]asetpts=PTS-STARTPTS[lead]"));
+        parts.push("[lead]".to_owned());
+        input += 1;
+    }
+    for (i, segment) in audio.segments.iter().enumerate() {
+        let source = if audio.segments.len() > 1 {
+            format!("[s{i}]")
+        } else {
+            "[0:a]".to_owned()
+        };
+        filters.push(format!(
+            "{source}atrim=start={}:end={},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo[a{i}]",
+            segment.source_offset,
+            segment.source_offset + segment.duration
+        ));
+        parts.push(format!("[a{i}]"));
+    }
+    if audio.trailing_silence > 0.0 {
+        args.extend(crate::strings(&[
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("anullsrc=r=48000:cl=stereo:d={}", audio.trailing_silence),
+        ]));
+        filters.push(format!("[{input}:a]asetpts=PTS-STARTPTS[trail]"));
+        parts.push("[trail]".to_owned());
+    }
+    let count = parts.len();
+    filters.push(format!("{}concat=n={count}:v=0:a=1[mix]", parts.join("")));
+    let duration = audio.duration();
+    if let Some(target) = audio.loudness_target {
+        // loudnorm can shorten its output by up to one frame. Pad back to the
+        // arrangement length; -t adds headroom because FFmpeg counts from PTS.
+        filters.push(format!(
+            "[mix]loudnorm=I={target}:TP={}:LRA=11,apad=whole_dur={duration}[out]",
+            audio.true_peak_db
+        ));
+    } else {
+        filters.push(format!("[mix]apad=whole_dur={duration}[out]"));
+    }
+    args.extend(crate::strings(&[
+        "-filter_complex",
+        &filters.join(";"),
+        "-map",
+        "[out]",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        "-c:a",
+        "pcm_s16le",
+        "-t",
+        &(duration + 0.1).to_string(),
+        output,
+    ]));
+    let mut command = std::process::Command::new(crate::tool("ffmpeg"));
+    command.args(&args);
+    let result = crate::run_command(&mut command)?;
+    if !result.status.success() {
+        return Err(format!(
+            "ffmpeg failed to assemble the audio cut: {}",
+            String::from_utf8_lossy(&result.stderr)
+        ));
+    }
+    let rendered = crate::probe(output)?;
+    if (rendered.duration - audio.duration()).abs() > 0.1 {
+        return Err("Assembled audio cut has the wrong duration".into());
+    }
+    Ok(())
+}
+
 /// Mix clock is explicit: full-project or already cropped to [start,end].
 /// Source camera audio is never silently reused.
 pub fn export_edit(
@@ -464,6 +636,22 @@ pub fn export_edit(
             &edit.graphics,
             edit.captions.as_ref(),
         ));
+    if let Some(audio) = &edit.audio {
+        let info = crate::probe_with_backend(&audio.path, backend)?;
+        if info.channels == 0 {
+            return Err("Audio cut source has no audio stream".into());
+        }
+        if audio
+            .segments
+            .iter()
+            .any(|segment| segment.source_offset + segment.duration > info.duration + 1e-6)
+        {
+            return Err("Audio cut segment exceeds its source recording".into());
+        }
+        if (audio.duration() - total).abs() > 0.05 {
+            return Err("Audio cut duration must match the edited picture".into());
+        }
+    }
     if !start.is_finite() || !end.is_finite() || start < 0.0 || end <= start || end > total + 1e-6 {
         return Err("Invalid edited video range".into());
     }
@@ -853,6 +1041,59 @@ fn transition_filter(kind: &str, duration: f64, offset: f64) -> String {
 mod tests {
     use super::*;
     #[test]
+    fn audio_cut_spec_parses_and_matches_the_picture_clock() {
+        let edit: VideoEdit = serde_json::from_value(serde_json::json!({
+            "path": "source.mp4",
+            "duration": 20.0,
+            "clips": [{
+                "id": "c1", "startTime": 4.0, "sourceOffset": 100.0,
+                "duration": 13.0, "transition": "cut", "transitionDuration": 0
+            }],
+            "graphics": [{
+                "id": "g", "name": "Intro", "visible": true, "locked": false,
+                "rippleEnabled": true,
+                "clips": [{
+                    "id": "gc", "type": "image", "name": "Card",
+                    "startTime": 0.0, "duration": 4.0, "path": "card.png",
+                    "composition": {
+                        "x": 0.0, "y": 0.0, "scale": 1.0, "rotation": 0.0,
+                        "opacity": 1.0,
+                        "crop": {"left":0,"top":0,"right":0,"bottom":0},
+                        "keyframes": []
+                    }
+                }]
+            }, {
+                "id": "e", "name": "Outro", "visible": true, "locked": false,
+                "rippleEnabled": true,
+                "clips": [{
+                    "id": "ec", "type": "image", "name": "Card",
+                    "startTime": 17.0, "duration": 3.0, "path": "end.png",
+                    "composition": {
+                        "x": 0.0, "y": 0.0, "scale": 1.0, "rotation": 0.0,
+                        "opacity": 1.0,
+                        "crop": {"left":0,"top":0,"right":0,"bottom":0},
+                        "keyframes": []
+                    }
+                }]
+            }],
+            "audio": {
+                "path": "mix.mp4",
+                "segments": [{"sourceOffset": 100.0, "duration": 13.0}],
+                "leadingSilence": 4.0,
+                "trailingSilence": 3.0,
+                "loudnessTarget": -16.0,
+                "truePeakDb": -1.5
+            }
+        }))
+        .unwrap();
+        assert_eq!(edit.audio.as_ref().unwrap().duration(), 20.0);
+        assert!(validate(&edit, 5000.0).is_ok());
+
+        let mut invalid = edit.clone();
+        invalid.audio.as_mut().unwrap().segments[0].duration = 0.0;
+        assert!(validate(&invalid, 5000.0).is_err());
+    }
+    #[test]
     #[ignore = "Requires native Apple export and FFmpeg reference decoding"]
     #[cfg(target_os = "macos")]
     fn linked_project_section_keeps_full_clock_audio() {
@@ -908,6 +1149,7 @@ mod tests {
             backend: Some("apple".into()),
             output_format: Some("mp4".into()),
             export_preset: None,
+            audio: None,
             path: source.to_string_lossy().into_owned(),
             sources: vec![],
             frame_rate: Some(25.0),
@@ -1019,6 +1261,7 @@ mod tests {
             backend: None,
             output_format: None,
             export_preset: None,
+            audio: None,
             path: "unused".into(),
             sources: vec![],
             frame_rate: None,
@@ -1077,6 +1320,7 @@ mod tests {
             backend: None,
             output_format: None,
             export_preset: None,
+            audio: None,
             path: source.to_string_lossy().into(),
             sources: vec![],
             frame_rate: Some(25.0),
@@ -1120,6 +1364,7 @@ mod tests {
             backend: None,
             output_format: None,
             export_preset: None,
+            audio: None,
             path: "unused".into(),
             sources: vec![],
             frame_rate: None,
@@ -1213,6 +1458,7 @@ mod tests {
             backend: None,
             output_format: None,
             export_preset: None,
+            audio: None,
             path: source.to_string_lossy().into(),
             sources: vec![],
             frame_rate: Some(25.0),
@@ -1262,6 +1508,7 @@ mod tests {
             backend: None,
             output_format: None,
             export_preset: None,
+            audio: None,
             path: source.to_string_lossy().into(),
             sources: vec![],
             frame_rate: Some(25.0),
@@ -1352,6 +1599,7 @@ mod tests {
             backend: Some("apple".into()),
             output_format: Some("mov".into()),
             export_preset: None,
+            audio: None,
             path: source.to_string_lossy().into_owned(),
             sources: vec![],
             frame_rate: Some(25.0),
@@ -1568,6 +1816,7 @@ mod tests {
                 backend: Some("apple".into()),
                 output_format: Some("mp4".into()),
                 export_preset: None,
+                audio: None,
                 path: a.to_string_lossy().into_owned(),
                 sources: vec![VideoSource {
                     id: "b".into(),

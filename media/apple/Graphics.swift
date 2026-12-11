@@ -3,7 +3,7 @@ import Foundation
 import CoreGraphics
 import CoreImage
 import CoreText
-struct TitleStyle:Decodable {var font:String;var size:Double;var align:String;var color:String;var background:String;var backgroundOpacity:Double;var boxWidth:Double;var lineHeight:Double}
+struct TitleStyle:Decodable {var font:String;var size:Double;var align:String;var color:String;var background:String;var backgroundOpacity:Double;var boxWidth:Double;var lineHeight:Double;var slant:Double?}
 struct Graphic:Decodable {
     var id:String;var type:String;var name:String;var startTime:Double;var duration:Double;var text:String?;var path:String?;var style:TitleStyle?;var composition:Picture.Placement
     func picture()->Picture {Picture(id:id,sourceId:nil,startTime:startTime,sourceOffset:0,duration:duration,fadeIn:nil,fadeOut:nil,transition:"cut",transitionDuration:nil,colorCorrection:nil,transform:nil,composition:composition,videoTrackId:nil)}
@@ -32,7 +32,15 @@ func titleImage(_ text:String,_ style:TitleStyle,_ size:CGSize)throws->CIImage {
       };lines.append(current)
     }
     let lineHeight=style.size*size.height*style.lineHeight,block=Double(lines.count)*lineHeight+2*pad
-    ctx.setFillColor(graphicColor(style.background,style.backgroundOpacity));ctx.fill(CGRect(x:(size.width-box)/2,y:(size.height-block)/2,width:box,height:block))
+    let boxX=(size.width-box)/2,boxY=(size.height-block)/2
+    let cut=min(box*0.45,max(0,(style.slant ?? 0)*box))
+    let path=CGMutablePath()
+    path.move(to:CGPoint(x:boxX,y:boxY))
+    path.addLine(to:CGPoint(x:boxX+box,y:boxY))
+    path.addLine(to:CGPoint(x:boxX+box-cut,y:boxY+block))
+    path.addLine(to:CGPoint(x:boxX,y:boxY+block))
+    path.closeSubpath()
+    ctx.setFillColor(graphicColor(style.background,style.backgroundOpacity));ctx.addPath(path);ctx.fillPath()
     for (i,text) in lines.enumerated(){let value=line(text),width=measure(text),x=style.align=="left" ? (size.width-box)/2+pad : style.align=="right" ? (size.width+box)/2-pad-width : (size.width-width)/2
       let baseline=size.height/2-(Double(i)-(Double(lines.count)-1)/2)*lineHeight-(CTFontGetAscent(font)-CTFontGetDescent(font))/2
       ctx.textPosition=CGPoint(x:x,y:baseline);CTLineDraw(value,ctx)
@@ -45,7 +53,7 @@ func renderGraphics(_ tracks:[GraphicTrack],_ captions:CaptionTrack?,_ size:CGSi
       result.append(RenderGraphic(clip:clip))
     }}
     if let track=captions,track.visible && track.burnIn {for cue in track.cues {
-      let placement=Picture.Placement(x:0,y:0.38,scale:1,rotation:0,opacity:1,crop:Picture.Crop(left:0,top:0,right:0,bottom:0),keyframes:nil,keyframeOffset:nil)
+      let placement=Picture.Placement(x:0,y:0.38,scale:1,rotation:0,opacity:1,crop:Picture.Crop(left:0,top:0,right:0,bottom:0),fillCrop:nil,keyframes:nil,keyframeOffset:nil)
       let clip=Graphic(id:cue.id,type:"title",name:"",startTime:cue.start,duration:cue.end-cue.start,text:cue.text,path:nil,style:track.style,composition:placement)
       result.append(RenderGraphic(clip:clip))
     }}
@@ -62,8 +70,14 @@ func graphicFrame(_ item:RenderGraphic,_ time:Double,_ size:CGSize,_ cache:inout
       if cache.values.reduce(0,{$0+$1.extent.width*$1.extent.height})+pixels>32*1024*1024{cache.removeAll()}
       cache[clip.id]=image
     }
-    let bounds=image.extent,sw=bounds.width,sh=bounds.height,fit=min(size.width/sw,size.height/sh)
-    image=image.cropped(to:CGRect(x:bounds.minX+crop.left*sw,y:bounds.minY+crop.bottom*sh,width:sw*(1-crop.left-crop.right),height:sh*(1-crop.top-crop.bottom)))
-    image=image.transformed(by:CGAffineTransform(translationX:-bounds.minX-sw/2,y:-bounds.minY-sh/2)).transformed(by:CGAffineTransform(scaleX:fit*pose.scale,y:fit*pose.scale)).transformed(by:CGAffineTransform(rotationAngle:-pose.rotation*Double.pi/180)).transformed(by:CGAffineTransform(translationX:size.width*(0.5+pose.x),y:size.height*(0.5-pose.y)))
+    let bounds=image.extent
+    image=image.cropped(to:CGRect(x:bounds.minX+crop.left*bounds.width,y:bounds.minY+crop.bottom*bounds.height,width:bounds.width*(1-crop.left-crop.right),height:bounds.height*(1-crop.top-crop.bottom)))
+    if clip.composition.fillCrop == true {
+      let cropped=image.extent,fit=max(size.width/cropped.width,size.height/cropped.height)
+      image=image.transformed(by:CGAffineTransform(translationX:-cropped.midX,y:-cropped.midY)).transformed(by:CGAffineTransform(scaleX:fit*pose.scale,y:fit*pose.scale)).transformed(by:CGAffineTransform(rotationAngle:-pose.rotation*Double.pi/180)).transformed(by:CGAffineTransform(translationX:size.width*(0.5+pose.x),y:size.height*(0.5-pose.y)))
+    } else {
+      let fit=min(size.width/bounds.width,size.height/bounds.height)
+      image=image.transformed(by:CGAffineTransform(translationX:-bounds.minX-bounds.width/2,y:-bounds.minY-bounds.height/2)).transformed(by:CGAffineTransform(scaleX:fit*pose.scale,y:fit*pose.scale)).transformed(by:CGAffineTransform(rotationAngle:-pose.rotation*Double.pi/180)).transformed(by:CGAffineTransform(translationX:size.width*(0.5+pose.x),y:size.height*(0.5-pose.y)))
+    }
     return image.applyingFilter("CIColorMatrix",parameters:["inputAVector":CIVector(x:0,y:0,z:0,w:pose.opacity)])
 }

@@ -117,6 +117,13 @@ Select a clip and open **Source Editor** for detailed work on its source window.
 - Under **CrispASR audio tools** (desktop), separate dialogue from music or keep
   any stem of the selection, split a whole clip into stem tracks, or resynthesise
   damaged speech with a generative model. Models are local files you choose.
+- In **Workspace → Text** or a source transcript, transcribe with CrispASR using
+  native word timestamps and optional speaker labels. The default Cohere
+  Transcribe 2 Nano preset downloads on first use; Cohere, Parakeet, Whisper and
+  other backends are selectable. Long recordings are streamed in five-minute
+  disk-backed chunks, and the panel requires a lawful-basis/consent affirmation.
+  Diarization is per recording only — no 1:n identification, voiceprints or
+  speaker database.
 - Inspect peak, RMS, DC offset, clipping, loudness and true-peak readings. Open a
   spectrum or spectrogram and adjust its analysis settings.
 - Save selections as named regions for later delivery. On macOS, apply supported
@@ -265,14 +272,18 @@ when needed.
 - Trim source In/Out points and insert, overwrite or append footage. Edit
   transitions, color, orientation, position, scale, rotation, crop and opacity;
   keyframes animate supported transforms.
-- Add titles, lower thirds, still images and reusable title presets. Edit captions,
+- Add titles, lower thirds, still images and reusable title presets. Use light,
+  accent, minimal and diagonal-cut lower-third designs, any installed font,
+  editable colours, opacity and a diagonal cut, and import
+  PNG/JPEG/TIFF/SVG/PDF/PPTX/PPT artwork; presentations can fill a whole slide
+  sequence. Edit captions,
   import/export SRT or VTT, and choose caption sidecars or burned-in subtitles.
   Preview safe-area guides help place text.
 - Synchronize separate recordings and correct offset/drift. For aligned cameras,
   build a multicam scene and switch angles while the independently mixed audio
   continues.
 
-[Media workspace](docs/MEDIA_WORKSPACE.md) · [Picture layers, graphics and multicam](docs/EDITOR_CHECKPOINT.md) · [Color](docs/VIDEO_COLOR.md) · [Orientation](docs/VIDEO_ORIENTATION.md)
+[Media workspace](docs/MEDIA_WORKSPACE.md) · [Picture layers, graphics and multicam](docs/EDITOR_CHECKPOINT.md) · [Title cards and lower thirds](docs/TITLE_CARDS.md) · [Graphics and platform roadmap](docs/GRAPHICS_ROADMAP.md) · [Title templates](docs/TITLE_TEMPLATES.md) · [Video codec licensing](docs/VIDEO_LICENSING.md) · [Color](docs/VIDEO_COLOR.md) · [Orientation](docs/VIDEO_ORIENTATION.md)
 
 ## Edit speech and voiceovers
 
@@ -283,11 +294,10 @@ words and speaker labels, search occurrences and organize named sections.
 **Tighten pauses** finds silences between speech with a local voice-activity model
 and shortens them across every lane in one reviewed edit, with or without a transcript.
 
-Generate speech and transcripts in **CrisperWeaver**, then import the audio and
-timed text into CrispAudio for editing, captions and mixing. Existing voiceovers
-remain ordinary editable audio clips. CrispAudio no longer creates text-to-speech.
-CrispAudio no longer launches ASR or manages its executables/models. Import
-JSON, SRT or VTT on desktop, mobile or the web. CrisperWeaver’s current standard
+Transcribe in the app with **CrispASR** (Workspace → Text, or Source transcript),
+or import JSON, SRT or VTT from CrisperWeaver and other tools. TTS remains in
+CrisperWeaver; CrispAudio no longer creates text-to-speech.
+Import JSON, SRT or VTT on desktop, mobile or the web. CrisperWeaver’s current standard
 JSON export supplies cue times; word cuts require a genuinely word-timed JSON
 file. Imported word timing is guarded against later arrangement changes.
 
