@@ -136,15 +136,19 @@ def check(folder, page, hz, native):
     results = page.evaluate("""async input => (await import('/scripts/render-levels.mjs')).exchange(input)""",
                             dict(project=project, name=path.name, linkedPath=str(path) if native else None,
                                  wav=base64.b64encode(path.read_bytes()).decode()))
-    assert len(results) == (6 if native else 4)
+    assert len(results) == (8 if native else 6)
     evidence = []
     for key, result in results.items():
-        profile = 'otio' if key.startswith('Clip.') else key
+        packed = key.startswith('OTIOZ-')
+        profile = 'otio' if packed or key.startswith('Clip.') else key
         if key == 'combined':
             profile = 'aaf'
-        suffix = 'xml' if key == 'xmeml' else profile
+        suffix = 'otioz' if packed else 'xml' if key == 'xmeml' else profile
         edit = folder / f'{key}-{hz}.{suffix}'
-        if profile != 'aaf':
+        if packed:
+            edit.write_bytes(base64.b64decode(result['archive'], validate=True))
+            assert result['pcm'] == results[key.removeprefix('OTIOZ-')]['pcm'], (key, hz)
+        elif profile != 'aaf':
             edit.write_text(result['text'], encoding='utf-8')
         expected = reference(hz, source, profile)
         baseline = folder / f'{profile}-{hz}-reference.wav'
@@ -164,7 +168,7 @@ def check(folder, page, hz, native):
 
 
 def run(folder, native):
-    folder = folder.absolute()
+    folder = folder.resolve()
     with vite() as url, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'))
         try:

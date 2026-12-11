@@ -1,14 +1,21 @@
 # Engineering checkpoint and remaining work
 
-### 11 December 2026 · OTIOZ audio export
+### 11 December 2026 · OTIOZ audio import and return
 
 - In [Delivery](DELIVERY.md#single-file-otioz-audio) compare ordinary OTIO,
   original audio with speed metadata and a packed edit with rendered WAVs.
   Keep full-source disclosure and approval specific to the current snapshot.
   Check `scripts/verify-otioz.py` with the official reader. Preserve the
   relative media names after moving the archive.
-- Physical desktop writes, third-party editor playback, direct OTIOZ import,
-  larger sessions and video packaging remain open.
+- Use **Import OTIOZ audio** on a fresh destination with a different
+  sample rate. Check the edit after Apply, Undo and Redo. Keep filenames
+  literal. Different reel clocks can share one WAV. Repeat with an official
+  archive and save the destination as a linked or portable project.
+- Run `python3 scripts/verify-otioz.py` and the [level comparisons](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
+  Recheck original speed after changing trim, source or derivative. Ensure
+  switching modes clears approval. Test a damaged member before Apply.
+- Physical desktop writes, third-party editor playback, larger sessions
+  and video packaging remain open.
 
 ### 11 December 2026 · OTIO constant-speed audio
 
@@ -19,7 +26,7 @@
   profile separate from picture timing, linked A/V changes and ramps.
 - Run [the waveform checks](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings)
   before changing the resampler or the sample-grid tests. Check commercial
-  interpretation of source duration and pitch. OTIOZ collects rendered WAVs.
+  interpretation of source duration and pitch. OTIOZ also supports both returns.
   Physical file-picker acceptance remains open.
 
 ### 11 December 2026 · AAF gain and automation

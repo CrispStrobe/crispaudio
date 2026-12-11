@@ -1,0 +1,54 @@
+import {prepareDecodedAudio} from '../audioImport';
+import {readOtio} from './readOtio';
+import {inspectOtiozWav} from './otiozWav';
+import {readOtiozZip} from './otiozZip';
+import type {StagedMedia} from './stageMedia';
+
+export interface PackedAudioReview {
+  bytes: number;
+  files: {name: string; bytes: number; frames: number; sampleRate: number; channels: number; clips: number}[];
+}
+
+/** Stage a complete cut list and its recordings without opening any paths
+ * or consulting the destination project's sources. Publish only on Apply. */
+export async function readOtioz(blob: Blob, language: 'en' | 'de', signal: AbortSignal) {
+  const {text, wavs} = await readOtiozZip(blob, signal);
+  signal.throwIfAborted();
+  const recordings = new Map<string, ReturnType<typeof inspectOtiozWav>>();
+  for (const [name, bytes] of wavs) recordings.set(name, inspectOtiozWav(bytes));
+  const cuts = readOtio(text, language, recordings);
+  const names = new Map(cuts.media.map(m => [m.key, m.url!]));
+  const counts = new Map<string, number>();
+  for (const track of cuts.tracks) {
+    for (const clip of track.clips) {
+      const name = names.get(clip.mediaKey)!;
+      const {frames, sampleRate} = recordings.get(name)!;
+      // A reference with no available_range still needs a real end trim.
+      const end = clip.sourceOffset + clip.duration * (clip.speed ?? 1);
+      if (end > frames / sampleRate + 1e-9) throw new Error('otio.otiozMismatch');
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+  }
+  if (counts.size !== recordings.size) throw new Error('otio.otiozReferences');
+
+  // The ZIP budget and supported PCM widths bound the decoded data to
+  // 128 MiB. One recording may supply several distinct timecode origins.
+  const archive: PackedAudioReview = {bytes: blob.size, files: []};
+  const byName = new Map<string, StagedMedia>();
+  let last = performance.now();
+  for (const [name, {frames, sampleRate, channels, decode}] of recordings) {
+    // Many short recordings can finish below each decoder's yield threshold.
+    if (performance.now() - last >= 8) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      last = performance.now();
+    }
+    signal.throwIfAborted();
+    const buffer = await decode(signal);
+    const source = await prepareDecodedAudio(buffer, {name: name.slice('media/'.length)}, signal);
+    byName.set(name, {kind: 'Audio', source});
+    archive.files.push({name, frames, channels, sampleRate, bytes: wavs.get(name)!.byteLength, clips: counts.get(name)!});
+  }
+  signal.throwIfAborted();
+  const staged = new Map(cuts.media.map(m => [m.key, byName.get(m.url!)!]));
+  return {cuts, staged, archive};
+}

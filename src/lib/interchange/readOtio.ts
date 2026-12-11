@@ -36,8 +36,11 @@ function tooDeep(text: string): boolean {
   return false;
 }
 
-/** Parse only flat cut lists. URLs remain inert identifiers until the user assigns local media. */
-export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimeline {
+/** URLs are inert identifiers. A selected OTIOZ can supply exact WAV clocks in memory. */
+export function readOtio(
+  text: string, language: 'en' | 'de' = 'en',
+  packedAudio?: ReadonlyMap<string, {frames: number; channels: number; sampleRate: number}>,
+): CutTimeline {
   const tr = (en: string, de: string) => language === 'de' ? de : en;
   let context = '';
   function fail(en: string, de: string): never {
@@ -251,6 +254,22 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
     const fields = kind === 'Audio'
       ? {sampleRate: positive(data.sample_rate) ?? (inferAudio ? inferred : undefined), channels: positive(data.channels)}
       : {width: positive(data.width), height: positive(data.height)};
+    if (packedAudio) {
+      // Check each occurrence before coalescing aliases. A later occurrence
+      // can disagree with the first about the length of the same recording.
+      if (kind !== 'Audio') throw new Error('otio.otiozAudio');
+      const wav = packedAudio.get(url);
+      if (!wav) throw new Error('otio.otiozReferences');
+      if ((data.sample_rate !== undefined && data.sample_rate !== wav.sampleRate) ||
+          (fields.channels !== undefined && fields.channels !== wav.channels) ||
+          (available && Math.abs(available.duration - wav.frames / wav.sampleRate) > epsilon)) {
+        throw new Error('otio.otiozMismatch');
+      }
+      // OTIO times can use a picture or project clock. Without an explicit
+      // source sample rate, use the WAV header even for LinearTimeWarp.
+      fields.sampleRate = wav.sampleRate;
+      fields.channels = wav.channels;
+    }
     // Treat ordinary cuts and speed effects on the same media as one
     // assignment. Infer a binding rate only when a speed effect needs one.
     const identityFields = kind === 'Audio' ? {...fields, sampleRate: fields.sampleRate ?? inferred} : fields;

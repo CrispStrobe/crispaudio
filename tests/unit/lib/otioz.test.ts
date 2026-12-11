@@ -160,3 +160,28 @@ it('propagates cancellation and fails closed on non-finite PCM', async () => {
   source.buffer.getChannelData(1)[0] = NaN;
   await expect(plan.build(new AbortController().signal)).rejects.toThrow('otio.otiozSource');
 });
+
+it('rechecks editable speed after review and never silently falls back to a different file', async () => {
+  const {project, sources, source, clip, original} = fixture(1);
+  const {verifySpeedExport} = await import('../../../src/lib/interchange/otioSpeed');
+  const signal = new AbortController().signal;
+  original.buffer.getChannelData(0).fill(.125);
+  source.buffer.getChannelData(0).fill(.125);
+  clip.sourceEdit = undefined;
+  clip.sourceOffset = 0;
+  clip.duration = source.duration;
+  clip.retime = {rate: 2, preservePitch: false, semitones: 0, reverse: false, renderDuration: source.duration,
+    original: {sourceId: original.id, offset: 0, duration: original.duration}};
+  const editable = () => reviewOtioz(project, sources, 'Clip.2', 'en', true);
+  expect(editable).toThrow('otio.speedChanged');
+  await verifySpeedExport(project, sources, signal);
+  const plan = editable();
+  expect(plan.files.map(f => f.source)).toEqual(['Original']);
+  expect(reviewOtioz(project, sources, 'Clip.2', 'en').files.map(f => f.source)).toEqual(['Edited']);
+  const members = await unpack(await plan.build(signal));
+  const text = decode(members.get('content.otio')!);
+  expect(text).not.toContain('/fixture/');
+  expect(readOtio(text).tracks[0].clips[0].speed).toBe(2);
+  source.buffer.getChannelData(0)[100] = 0;
+  await expect(plan.build(signal)).rejects.toThrow('otio.speedChanged');
+});

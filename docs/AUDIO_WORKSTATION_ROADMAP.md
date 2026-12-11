@@ -144,8 +144,11 @@ slate and stereo reference.
 [IX-09c](DELIVERY.md#constant-speed-otio-audio) adds reversible constant
 speed for individual OTIO audio cuts. Check pitch and trim in the target
 editor. Picture retiming and ramps remain open.
-[IX-08b](DELIVERY.md#single-file-otioz-audio) packages rendered speed changes
-and referenced recordings in a single audio-only OTIOZ file up to 64 MiB.
+[IX-08b/e](DELIVERY.md#single-file-otioz-audio) exchanges audio-only
+OTIOZ packages up to 64 MiB. Review each complete recording before
+export and import. The default includes rendered speed changes. Verified
+originals with editable speed are optional. Packed and loose OTIO mixes
+matched sample for sample in both schemas at three sample rates.
 
 [CMX 3600](DELIVERY.md#cmx-3600-picture-edls) adds explicit EDL frame
 rates, reel mapping and a single picture lane. Selected nested FCPXML

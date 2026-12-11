@@ -91,10 +91,48 @@ def verify_speed(browser, url, folder, lang):
         returned, = otio.adapters.read_from_file(str(packed)).find_clips()
         assert not returned.effects and returned.media_reference.target_url == 'media/0001.wav'
         assert returned.source_range == plain.source_range
-    print('PASS OTIOZ', lang, '375px, two schemas, checked approval, exact WAV and official reopen')
+    # Switching from the rendered excerpt to the full original needs new
+    # approval, even if the archive still contains just one file.
+    panel.get_by_role('checkbox', name='Originalton prüfen' if de else 'Verify and export original').check()
+    approve.wait_for()
+    assert not approve.is_checked()
+    original_review = json.loads(download(report, 'original-packed.json').read_text(encoding='utf-8'))
+    assert original_review['originalSpeed'] and original_review['otioz']['files'][0]['seconds'] == 5
+    approve.check()
+    editable = download(export, 'editable.otioz')
+    original, = otio.adapters.read_from_file(str(editable)).find_clips()
+    assert original.effects[0].time_scalar == .5 and original.source_range == clip.source_range
+    assert original.media_reference.target_url == 'media/0001.wav'
+
+    load_archive = 'OTIOZ-Audio importieren' if de else 'Import OTIOZ audio'
+    # A broken member must leave no Apply or Save button in the review.
+    damaged = folder / 'damaged.otioz'
+    data = bytearray(packed.read_bytes())
+    data[data.index(b'RIFF') + 56] ^= 1
+    damaged.write_bytes(data)
+    pick(load_archive, damaged)
+    panel.get_by_role('alert').filter(has_text='OTIOZ').wait_for()
+    assert apply.count() == 0 and panel.get_by_role('button', name=export).count() == 0
+    for path, frames in [(packed, 24000), (editable, 240000)]:
+        pick(load_archive, path)
+        panel.get_by_text('media/0001.wav', exact=True).wait_for()
+        assert panel.evaluate('(el) => el.scrollWidth <= el.clientWidth + 1')
+        result = json.loads(download(report, f'import-{frames}.json').read_text(encoding='utf-8'))
+        assert result['format'] == 'OTIOZ' and result['missing'] == 0 and result['clips'] == 1
+        recording, = result['otioz']['files']
+        assert (recording['sampleRate'], recording['frames'], recording['channels']) == (48000, frames, 2)
+        assert result['otioz']['bytes'] == path.stat().st_size
+        if path == editable:
+            assert apply.is_disabled() and not consent.is_checked()
+            assert result['audioSpeeds']['clips'][0]['speed'] == .5
+            consent.check()
+        else:
+            assert consent.count() == 0 and 'audioSpeeds' not in result
+        apply.click()
+        panel.get_by_text('Spuren hinzugefügt.' if de else 'Tracks added.').wait_for()
+    print('PASS OTIOZ', lang, '375px, two schemas, damaged file, rendered and editable returns')
     # In the 44.1 kHz default project the derivative still has its native
     # 48 kHz length. A second import must not resample it or apply speed twice.
-    panel.get_by_role('button', name='Abbrechen' if de else 'Cancel', exact=True).click()
     pick('OTIO-Schnitte importieren' if de else 'Import OTIO cuts', flat)
     pick('Datei wählen · Audio' if de else 'Choose file · Audio', folder / f'{lang}-speed-render.wav')
     assert consent.count() == 0

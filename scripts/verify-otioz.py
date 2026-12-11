@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Build OTIOZ in Chromium, delete the originals and reopen with OpenTimelineIO.
+"""Exchange relocated OTIOZ archives between Chromium and OpenTimelineIO.
 
 Check every decoded sample including unused handles, stereo headroom, a muted
-mono source and a rendered slow clip. --output NEW_DIRECTORY retains bundles
-and the independent reader's relocated extractions.
+mono source and a rendered slow clip. Import the official writer's 24-bit
+recording at a different project rate. --output NEW_DIRECTORY retains the
+original bundles, the app's re-exports and independent reader extractions.
 """
 import argparse
 import base64
@@ -113,7 +114,15 @@ def verify(bundle, review, hz, schema, expected):
     edit = otio.adapters.read_from_file(str(bundle), adapter_name='otioz', extract_to_directory=str(dest))
     assert edit.global_start_time == RT(90000, 25) and edit.duration() == RT(512, hz)
     assert [track.enabled for track in edit.tracks] == [True, False, True]
-    assert edit.tracks[0].name == 'Studio Ä' and edit.tracks.markers[0].marked_range.start_time == RT(1, hz)
+    # Re-exported markers and gaps can have a fractional count at the new
+    # project rate. Compare them in source samples, without rounding.
+    assert edit.tracks[0].name == 'Studio Ä'
+    assert abs(edit.tracks.markers[0].marked_range.start_time.value_rescaled_to(hz) - 1) < 1e-9
+    mix = edit.tracks[0].metadata['crispaudio']['mix']
+    assert mix['volume'] == .75 and len(mix['automation']) == 2
+    first, second = mix['automation']
+    assert first['time'] == 0 and first['value'] == .5 and first['curve'] == 'step'
+    assert abs(second['time'] * hz - 129) < 1e-9 and second['value'] == 1
     clips = list(edit.find_clips())
     assert len(clips) == 5
     assert clips[0].metadata['crispaudio']['audio']['gain'] == .375
@@ -121,7 +130,8 @@ def verify(bundle, review, hz, schema, expected):
     assert clips[1].metadata['crispaudio']['audio']['gain'] == 0
     for clip, index, start, trim, frames in zip(clips, [0, 0, 0, 1, 2], [0, 129, 257, 0, 0],
                                                 [3, 33, 307, 17, 0], [128, 128, 128, 300, 512]):
-        assert not clip.effects and clip.range_in_parent() == TR(RT(start, hz), RT(frames, hz))
+        assert not clip.effects and clip.range_in_parent().duration == RT(frames, hz)
+        assert abs(clip.range_in_parent().start_time.value_rescaled_to(hz) - start) < 1e-9
         ref = clip.media_reference
         assert isinstance(ref, otio.schema.ExternalReference) and ref.target_url == FILES[index]
         origin = 10 * hz if trim == 307 else 0
@@ -132,7 +142,102 @@ def verify(bundle, review, hz, schema, expected):
         assert len(wav) == review['files'][index]['size']
         assert review['files'][index]['seconds'] == len(samples) / channels / hz
         check_wav(wav, hz, channels, samples)
-    print(f'PASS {schema} {hz} Hz, 5 cuts, 3 WAVs, {bundle.stat().st_size} bytes')
+    print(f'PASS {bundle.name}, 5 cuts, 3 WAVs, {bundle.stat().st_size} bytes')
+
+
+def reopen(page, bundle, schema, hz, names, expected, output_prefix=''):
+    # The browser gets no file path, no project state and no loose recordings.
+    rate = 48000 if hz == 44100 else 44100
+    result = page.evaluate("async input => (await import('/scripts/render-otioz.mjs')).reopen(input)",
+                           dict(data=base64.b64encode(bundle.read_bytes()).decode(), schema=schema, rate=rate))
+    files = {item['name']: item for item in result['archive']['files']}
+    assert sorted(files) == sorted(names)
+    edit = otio.adapters.read_from_file(str(bundle), adapter_name='otioz')
+    placements = [clip.media_reference.target_url for clip in edit.find_clips()]
+    with zipfile.ZipFile(bundle) as archive:
+        for name, (channels, samples) in zip(names, expected, strict=True):
+            f = files[name]
+            assert (f['sampleRate'], f['channels'], f['frames']) == (hz, channels, len(samples) // channels)
+            assert f['bytes'] == archive.getinfo(name).file_size
+            assert f['clips'] == placements.count(name)
+    outputs = {}
+    for mode, data in result['results'].items():
+        returned = bundle.with_name(output_prefix + mode + '-' + bundle.name.removeprefix('Editable-'))
+        returned.write_bytes(base64.b64decode(data['data'], validate=True))
+        assert data['review']['size'] == returned.stat().st_size
+        outputs[mode] = returned, data['review']
+    return outputs
+
+
+def official_bundle(page, moved, hz):
+    # Deliberately use all 24 bits, positive and negative extrema and an
+    # adjacent pair of cuts ending at the last sample of a stereo recording.
+    frames = 997
+    samples = [(i * 104729) % (1 << 24) - (1 << 23) for i in range(2 * frames)]
+    samples[-1] = (1 << 23) - 1
+    # Reuse this exact 17-frame region at half speed on a separate lane.
+    # The rendered derivative must not include either neighbouring sample.
+    samples[2 * 13:2 * 30] = [1 << 21, -(1 << 22)] * 17
+    expected = [n / (1 << 23) for n in samples]
+    origin = 7200 * hz + .5
+    bundle = moved / f'Official-{hz}.otioz'
+    with TemporaryDirectory(prefix='PrivateSession ') as source:
+        path = Path(source) / 'Studio Ä #1 50%.wav'
+        with wave.open(str(path), 'wb') as out:
+            out.setparams((2, 3, hz, 0, 'NONE', ''))
+            out.writeframes(b''.join(n.to_bytes(3, 'little', signed=True) for n in samples))
+        ref = otio.schema.ExternalReference(target_url=path.as_uri(),
+            available_range=TR(RT(origin, hz), RT(frames, hz)))
+        spans = [(1, 125), (126, frames - 126)]
+        clips = [otio.schema.Clip(name=f'Take {trim}', media_reference=ref,
+            source_range=TR(RT(origin + trim, hz), RT(count, hz))) for trim, count in spans]
+        slow = otio.schema.Clip(name='Slow', media_reference=ref, effects=[otio.schema.LinearTimeWarp(time_scalar=.5)],
+                                source_range=TR(RT(origin + 13, hz), RT(34, hz)))
+        edit = otio.schema.Timeline(tracks=[otio.schema.Track(kind='Audio', children=clips),
+                                            otio.schema.Track(kind='Audio', children=[slow])],
+                                    global_start_time=RT(90001, 25))
+        otio.adapters.write_to_file(edit, str(bundle), adapter_name='otioz')
+    assert not path.exists()
+    with zipfile.ZipFile(bundle) as archive:
+        for name in ('content.otio', 'version.txt'):
+            assert archive.getinfo(name).compress_type == zipfile.ZIP_DEFLATED
+        assert archive.getinfo('media/' + path.name).compress_type == zipfile.ZIP_STORED
+    schema = 'Clip.1' if hz == 48000 else 'Clip.2'
+    outputs = reopen(page, bundle, schema, hz, ['media/' + path.name], [(2, expected)])
+    assert set(outputs) == {'Return', 'Editable'}
+    # Close the loop. Reapplying the retained speed effect must recreate
+    # precisely the same derivative, without applying a second time warp.
+    again = reopen(page, outputs['Editable'][0], schema, hz, FILES[:1], [(2, expected)], 'Second-')
+    assert set(again) == set(outputs)
+    for mode, (returned, review) in [*outputs.items(), *again.items()]:
+        editable = mode == 'Editable'
+        names = FILES[:1] if editable else FILES[:2]
+        assert [f['name'] for f in review['files']] == names
+        edit = otio.adapters.read_from_file(str(returned), adapter_name='otioz')
+        assert edit.global_start_time == RT(90001, 25)
+        assert len(edit.tracks) == 2 and len(edit.tracks[1]) == 1
+        for clip, (trim, count) in zip(edit.tracks[0], spans, strict=True):
+            assert not clip.effects and clip.media_reference.target_url == FILES[0]
+            assert clip.source_range.start_time.rate == clip.media_reference.available_range.start_time.rate == hz
+            assert clip.media_reference.available_range == TR(RT(origin, hz), RT(frames, hz))
+            assert clip.source_range == TR(RT(origin + trim, hz), RT(count, hz))
+            assert clip.range_in_parent() == TR(RT(trim - 1, hz), RT(count, hz))
+        slow = edit.tracks[1][0]
+        if editable:
+            assert len(slow.effects) == 1 and isinstance(slow.effects[0], otio.schema.LinearTimeWarp)
+            assert slow.effects[0].time_scalar == .5 and slow.media_reference.target_url == FILES[0]
+            assert slow.source_range == TR(RT(origin + 13, hz), RT(34, hz))
+            assert slow.media_reference.available_range == TR(RT(origin, hz), RT(frames, hz))
+        else:
+            assert not slow.effects and slow.media_reference.target_url == FILES[1]
+            assert slow.source_range == slow.media_reference.available_range == TR(RT(0, hz), RT(34, hz))
+        with zipfile.ZipFile(returned) as archive:
+            assert sorted(archive.namelist()) == sorted(['version.txt', 'content.otio', *names])
+            assert archive.read('content.otio').count(schema.encode()) == 3
+            check_wav(archive.read(FILES[0]), hz, 2, expected)
+            if not editable:
+                check_wav(archive.read(FILES[1]), hz, 2, [.25, -.5] * 34)
+        print(f'PASS {returned.name}, {schema}, 24-bit stereo, fractional clock and half-speed return')
 
 
 def run(folder):
@@ -156,7 +261,13 @@ def run(folder):
                         (moved / bundle.name).write_bytes(bundle.read_bytes())
                 assert not Path(source).exists()
                 for schema, result in results.items():
-                    verify(moved / f'{schema}-{hz}.otioz', result['review'], hz, schema, expected)
+                    bundle = moved / f'{schema}-{hz}.otioz'
+                    outputs = reopen(page, bundle, schema, hz, FILES, expected)
+                    assert set(outputs) == {'Return'}
+                    returned, review = outputs['Return']
+                    verify(bundle, result['review'], hz, schema, expected)
+                    verify(returned, review, hz, schema, expected)
+                official_bundle(page, moved, hz)
         finally:
             browser.close()
 

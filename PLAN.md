@@ -47,6 +47,10 @@ up to 1,984 MiB of embedded PCM through the desktop writer and extractor.
 [IX-08](docs/DELIVERY.md#portable-edit-packages) collects complete originals
 once for any combination of OTIO, FCPXML and linked AAF. A moved package
 can regenerate all included edits from verified media in place.
+[IX-08e](docs/DELIVERY.md#single-file-otioz-audio) extends IX-08b with
+direct OTIOZ import. Review one copy of each recording and add the edit
+in a single operation. Choose rendered audio or verified originals with
+editable constant speed on export. Both schemas pass the stereo mix checks.
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.
 [IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain
@@ -83,9 +87,8 @@ extraction picker, moved packages and long recordings on each desktop OS.
 Check Mac-to-Windows and Windows-to-Mac moves. Compare real XML gain,
 mute and fade returns with the [stereo references](docs/TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
 Verify real DAW gain and compare actual Final Cut angle switches
-against a continuous external recording. [IX-08b](docs/DELIVERY.md#single-file-otioz-audio)
-collects referenced audio and rendered speed derivatives into OTIOZ.
-Direct archive import, picture packaging and OMF 2 remain open. For IX-07b/c compare more native
+against a continuous external recording. Picture packaging, larger archives
+and OMF 2 remain open. For IX-07b/c compare more native
 Premiere projects with matching editor-exported XML and OTIO files,
 especially mixed camera audio and nested timelines. Verify ALE in Media Composer. Desktop
 picker tests on each OS and full rendered sync qualification remain open.

@@ -3,6 +3,7 @@ import {writeOtio} from '../cutInterchange';
 import {videoClips} from '../videoEditing';
 import {encodeSourceBufferWav} from '../wavExport';
 import {otiozSize, otiozZip} from './otiozZip';
+import {verifySpeedExport} from './otioSpeed';
 import {projectCuts} from './projectCuts';
 import {OTIO_MAX_BYTES, readOtio} from './readOtio';
 
@@ -20,9 +21,10 @@ function label(value: string | undefined, fallback: string) {
 }
 
 /** Package the current decoded sources of the flat audio edit. Never open a
- * path, follow source history or substitute a retained speed original. */
+ * path. Opt-in editable speed requires a verified original and derivative. */
 export function reviewOtioz(
   project: TimelineProject, sources: Map<string, AudioSource>, schema: 'Clip.1' | 'Clip.2', language: 'en' | 'de',
+  originalSpeed = false,
 ) {
   if (videoClips(project.video).length || project.video?.graphics?.some(t => t.clips.length) ||
       project.video?.captions?.cues.length) throw new Error('otio.otiozAudio');
@@ -30,31 +32,39 @@ export function reviewOtioz(
   const virtual = new Map<string, AudioSource>();
   const references = new Map<string, AudioSource>();
   const links = new Map<string, string>();
+  function register(id: string) {
+    const src = sources.get(id);
+    requireSource(id && src && src.id === id && src.buffer);
+    if (!virtual.has(id)) {
+      const {buffer, channels, sampleRate, duration} = src;
+      requireSource(validRate(sampleRate) && sampleRate === buffer.sampleRate &&
+        (channels === 1 || channels === 2) && channels === buffer.numberOfChannels &&
+        Number.isSafeInteger(buffer.length) && buffer.length > 0 &&
+        Math.abs(duration - buffer.length / sampleRate) <= 1e-9 &&
+        Math.abs(buffer.duration - duration) <= 1e-9);
+      const path = 'asset-' + virtual.size;
+      const copy = {...src, name: label(src.name, 'Audio ' + (virtual.size + 1)), filePath: path};
+      virtual.set(id, copy);
+      references.set(path, copy);
+    }
+    return src;
+  }
   let rendered = false;
   const tracks = project.tracks.map((track, index) => ({
     ...track, name: label(track.name, 'Track ' + (index + 1)),
     segments: track.kind === 'bus' ? [] : track.segments.map((clip, i) => {
       const id = clip.sourceId;
-      const src = sources.get(id);
-      requireSource(id && src && src.id === id && src.buffer);
-      if (!virtual.has(id)) {
-        const {buffer, channels, sampleRate, duration} = src;
-        requireSource(validRate(sampleRate) && sampleRate === buffer.sampleRate &&
-          (channels === 1 || channels === 2) && channels === buffer.numberOfChannels &&
-          Number.isSafeInteger(buffer.length) && buffer.length > 0 &&
-          Math.abs(duration - buffer.length / sampleRate) <= 1e-9 &&
-          Math.abs(buffer.duration - duration) <= 1e-9);
-        const path = 'asset-' + virtual.size;
-        const copy = {...src, name: label(src.name, 'Audio ' + (virtual.size + 1)), filePath: path};
-        virtual.set(id, copy);
-        references.set(path, copy);
+      const src = register(id);
+      if (originalSpeed && clip.retime) {
+        requireSource(clip.retime.original.sourceId);
+        register(clip.retime.original.sourceId);
       }
       requireSource(clip.sourceOffset + clip.duration <= src.duration + 1e-9);
       if (clip.linkGroup && !links.has(clip.linkGroup)) links.set(clip.linkGroup, 'link-' + links.size);
       rendered ||= !!clip.retime;
       // The archive supplies the derivative, so the loose-file instruction
       // to save and relink that WAV separately does not apply.
-      return {...clip, name: label(clip.name, 'Clip ' + (i + 1)), retime: undefined,
+      return {...clip, name: label(clip.name, 'Clip ' + (i + 1)), retime: originalSpeed ? clip.retime : undefined,
         linkGroup: clip.linkGroup ? links.get(clip.linkGroup) : undefined};
     }),
   }));
@@ -63,8 +73,8 @@ export function reviewOtioz(
     ...project, video: undefined, tracks, name: label(project.name, 'OTIO'),
     markers: project.markers?.map(m => ({...m, name: label(m.name, 'Marker')})),
     sections: project.sections?.map(s => ({...s, name: label(s.name, 'Section')})),
-  }, virtual, language);
-  if (rendered) cuts.warnings.unshift(language === 'de'
+  }, virtual, language, 'flat', originalSpeed);
+  if (rendered && !originalSpeed) cuts.warnings.unshift(language === 'de'
     ? 'Tempoänderungen sind in den enthaltenen WAV-Dateien bereits gerendert. Mit normalem Tempo abspielen.'
     : 'Speed changes are rendered into the included WAVs. Play these files at normal speed.');
 
@@ -104,6 +114,8 @@ export function reviewOtioz(
 
   async function build(signal: AbortSignal) {
     signal.throwIfAborted();
+    // The save dialog may have stayed open while a recording changed.
+    if (originalSpeed) await verifySpeedExport(project, sources, signal);
     const members = [...headers];
     for (const [buffer, file] of audio) {
       try {

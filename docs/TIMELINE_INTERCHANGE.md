@@ -117,6 +117,7 @@ Local Linux checks on 11 December 2026. Each row covers only the stated path.
 | Path | Evidence | Remaining limits |
 | --- | --- | --- |
 | IX-09a audio render | [Chromium offline mixes](../scripts/verify-level-renders.py) cover 12 returns at 44.1, 48 and 96 kHz across both OTIO schemas and both XML formats. Compared 1,504,800 stereo frames with independent equations. Largest error below 1.6 × 10⁻⁷ of full scale locally. | Each reference contains only its format’s supported settings. Commercial playback and renders are open. |
+| IX-08e OTIOZ | [12 direct imports](../scripts/verify-otioz.py), 24 app archives checked by OpenTimelineIO 0.18.1 and Python. Both schemas, three rates, fractional source origins and rendered and editable speed. Six packed mixes over 752,400 stereo frames matched loose OTIO exactly. Peak absolute error below 1.4 × 10⁻⁷ against independent equations. | Audio-only ZIP32 profile. Actual editor playback and physical transfers remain open. |
 | OTIO levels | [OpenTimelineIO 0.18.1](../scripts/verify-otio.py) retained versioned metadata on four returns. Four one-sample source slips and four timeline moves triggered the expected omissions. | The OTIO library does not render these private settings. |
 | xmeml levels | [Adapter 1.0.0](../scripts/test-xmeml-levels.py) read 24 exported placements across 36 channel records. Six independent v4 imports and 12 mono rewrites passed. | Stereo rewrite loses reciprocal links. Independent fades are not transferred. |
 | FCPXML levels | [28 synthetic outputs](../scripts/test-fcpxml-levels.py) checked under each of the three DTDs. 84 validations, 168 audio placements, split A/V, connected audio, mute and one-sample fades. | DTD checks cover syntax. Test actual volume, mute and curve behavior in Final Cut. |
@@ -523,18 +524,32 @@ audio. The [ZIP writer](../src/lib/interchange/otiozZip.ts) accepts only
 the ordered version file, `content.otio` and numbered media entries.
 Version 1.0.0 uses stored members with CRC-32. The 64 MiB budget includes
 the central directory. Cancellation applies during encoding and CRC
-calculation. The desktop writer uses exclusive creation. No untrusted
-ZIP is unpacked by the application.
+calculation. The desktop writer uses exclusive creation.
 
-Run `python3 scripts/verify-otioz.py` with the OTIO and Playwright test
-environment. It moves six archives, removes the originals, opens both
-schemas through the official OTIOZ adapter and compares every sample in
-18 floating-point WAVs at 44.1, 48 and 96 kHz. Check shared sources, raw
-audio behind mute, disabled tracks, rendered speed changes, missing files
-and the names in the resulting documents. The production UI test checks
-both schemas, the exact archive budget and consent reset after switching.
+**IX-08e · [OTIOZ return](../src/lib/interchange/readOtioz.ts)** checks
+one complete ZIP32 in memory. Accept stored files and the official adapter’s
+raw DEFLATE text members via `DecompressionStream`. Match contiguous
+local headers to directory records and verify all CRCs. Reject extra
+fields, descriptors, comments, ambiguous names and non-file entries.
+Cap encoded and expanded data at 64 MiB each. Check every active reference
+against the [RIFF header](../src/lib/interchange/otiozWav.ts) before
+coalescing aliases. Decoded Float32 samples require at most 128 MiB
+plus waveform data and optional speed derivatives. No paths are opened.
+Apply adds new tracks and sources together. Export uses rendered copies
+unless the user requests verified originals with LinearTimeWarp.
 
-- Extend collection to video and larger archives. Test direct archive import.
+Run `python3 scripts/verify-otioz.py --output Archives` with the OTIO and
+Playwright test environment. Move six edits, delete their source files and
+check three more from the official adapter with 24-bit stereo and a
+two-hour origin plus half a sample. Reopen the projects before returning
+both forms of the speed edit. Reimport the editable form and check a
+second generation. Compare every WAV sample, the final trim, mute, gain,
+fades, automation and shared recordings. The production UI test covers
+both languages, reports, damaged audio, Apply and renewed approval.
+The [mix check](../scripts/verify-level-renders.py) compares the two
+packed schemas with unpacked OTIO and independent reference samples.
+
+- Extend collection to video and larger archives.
   Keep reference-only delivery and trimmed handles available separately.
   Exercise actual cross-platform filesystem moves and interrupted copies.
 - **Done when** moving the package to a new root relinks correctly on Mac and

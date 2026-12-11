@@ -1159,3 +1159,79 @@ it.each(['cancel', 'play'])('discards the entire staged speed render on %s', asy
     expect(useProjectStore.temporal.getState().pastStates).toHaveLength(0);
   } finally {vi.unstubAllGlobals();}
 });
+
+async function packedEdit() {
+  const {otiozZip} = await import('../../../src/lib/interchange/otiozZip');
+  const {encodeAudioBufferToWav} = await import('../../../src/audio/utils/audioBufferUtils');
+  const lane = track('Audio', 'media/0001.wav');
+  lane.children[0].source_range = {OTIO_SCHEMA: 'TimeRange.1', start_time: rt(1), duration: rt(479)};
+  const buffer = new RecallBuffer({length: 480, sampleRate: 48000, numberOfChannels: 2});
+  buffer.getChannelData(1)[479] = -1.5;
+  const text = new TextEncoder();
+  return otiozZip([
+    {name: 'version.txt', bytes: text.encode('1.0.0')},
+    {name: 'content.otio', bytes: text.encode(timeline(lane))},
+    {name: 'media/0001.wav', bytes: new Uint8Array(encodeAudioBufferToWav(buffer as unknown as AudioBuffer, 32, true))},
+  ], new AbortController().signal);
+}
+
+const choosePacked = (file: object) =>
+  fireEvent.change(document.querySelector('input[accept=".otioz"]')!, {target: {files: [file]}});
+
+it.each([true, false])('stages a packed edit as one additive, undoable operation (desktop %s)', async desktop => {
+  vi.stubGlobal('AudioBuffer', RecallBuffer);
+  try {
+    const initial = useProjectStore.getState();
+    const blob = await packedEdit();
+    render(<CutExchangeControls desktop={desktop}/>);
+    choosePacked(blob);
+    await screen.findByText('media/0001.wav');
+    expect(screen.queryByText('otio.clear')).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(useProjectStore.getState()).toBe(initial);
+    saveText.mockResolvedValue(undefined);
+    fireEvent.click(button('otio.report'));
+    expect(JSON.parse(saveText.mock.calls[0][0])).toMatchObject({
+      direction: 'import', format: 'OTIOZ', missing: 0, clips: 1,
+      otioz: {bytes: blob.size, files: [{name: 'media/0001.wav', sampleRate: 48000, frames: 480, channels: 2, clips: 1}]},
+    });
+    fireEvent.click(button('common.cancel'));
+    expect(useProjectStore.getState()).toBe(initial);
+    choosePacked(blob);
+    await screen.findByText('media/0001.wav');
+    fireEvent.click(button('otio.apply'));
+    const next = useProjectStore.getState();
+    expect(next.sources.size).toBe(initial.sources.size + 1);
+    const source = next.sources.get(next.project.tracks[0].segments[0].sourceId)!;
+    expect(source.filePath).toBeUndefined();
+    expect(source.buffer.getChannelData(1)[479]).toBe(-1.5);
+    expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
+    act(() => useProjectStore.temporal.getState().undo());
+    expect(useProjectStore.getState().project).toBe(initial.project);
+    act(() => useProjectStore.temporal.getState().redo());
+    expect(useProjectStore.getState().project).toBe(next.project);
+    expect(useProjectStore.getState().sources.get(source.id)).toBe(source);
+  } finally {vi.unstubAllGlobals();}
+});
+
+it.each(['cancel', 'play'])('ignores a late OTIOZ read after %s', async action => {
+  const initial = useProjectStore.getState();
+  const blob = await packedEdit();
+  let resolve!: (input: ArrayBuffer) => void;
+  const result = new Promise<ArrayBuffer>(done => {resolve = done;});
+  render(<CutExchangeControls desktop={false}/>);
+  choosePacked({size: blob.size, arrayBuffer: () => result});
+  if (action === 'cancel') fireEvent.click(button('common.cancel'));
+  else act(() => {
+    useProjectStore.setState({isPlaying: true});
+    useProjectStore.setState({isPlaying: false});
+  });
+  await act(async () => {resolve(await blob.arrayBuffer());});
+  expect(screen.queryByText('otio.apply')).toBeNull();
+  expect(screen.queryByText('media/0001.wav')).toBeNull();
+  expect(useProjectStore.getState().sources).toBe(initial.sources);
+  expect(useProjectStore.getState().project).toBe(initial.project);
+  if (action === 'play') expect(screen.getByRole('alert')).toHaveTextContent('otio.stale');
+});

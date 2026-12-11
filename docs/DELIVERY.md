@@ -668,16 +668,44 @@ labels may remain visible. For shorter source windows consider
 
 The archive contains the flat edit and numbered 32-bit float WAVs made
 from the loaded audio. Repeated uses of one buffer share a file. Speed
-changes refer to the rendered recording at normal speed. The retained
-original is included only if another cut references it directly. Audio
-levels and fades use OTIO metadata and may be ignored by other editors.
+changes use the rendered recording at normal speed by default. The retained
+original is then included only when another clip uses it directly. To keep
+speed editable, select **Verify and export original audio with OTIO speed
+effects**. Review the new list before approving it. This can replace a
+short rendered excerpt with the entire original recording. CrispAudio
+replays the edit and checks the samples before writing. Check pitch and
+speed in the receiving editor. Audio levels and fades use OTIO metadata
+which other editors may ignore.
 
-Use a receiving application with OTIOZ support. CrispAudio exports this
-format. To import a trusted archive through the ordinary OTIO dialog,
-extract it first, open `content.otio` and assign the numbered WAVs from
-`media/`. The archive limit is 64 MiB including the edit and ZIP headers.
-Use up to 512 mono or stereo recordings at 8–192 kHz. Picture, captions
-and graphics are outside the audio-only profile.
+#### Reopen a packed edit
+
+1. In **Delivery → Timeline exchange**, choose **Import OTIOZ audio**
+   and select the archive itself. CrispAudio checks the package in memory.
+   It never opens paths from the timeline or writes extracted WAV files.
+2. Review the recording names, channel counts, sample rates, frame counts
+   per channel and number of cuts. Check the clock, mix settings and
+   warnings. **Save review report** stores these details as JSON.
+3. For editable speed, review the input and output samples and enable
+   rendering. For a rendered copy the effect is already in the audio.
+   Choose **Add as new tracks** or **Cancel**. Undo removes the edit in
+   one step. As with ordinary imports, the source pool retains audio for Redo.
+4. Save the project to keep these recordings. Even a linked project embeds
+   the imported audio because archive members have no external file paths.
+   A new OTIOZ export can carry them to a second machine.
+
+Use OTIOZ 1.0.0 with a flat audio edit and up to 512 mono or stereo WAVs
+at 8–192 kHz. The ZIP and expanded contents each have a 64 MiB limit.
+The timeline limit is 8 MiB. The reader accepts signed 16-, 24- and 32-bit
+PCM and 32-bit float. Web Audio stores samples as Float32, so low bits of
+32-bit integer PCM may round. The recording rate stays independent of the
+project rate. Every active reference must match a WAV under `media/` by
+exact name and every WAV must be used. Declared lengths, rates, channels
+and cut bounds must agree with the recordings.
+
+Use the regular OTIO dialog and separately supplied media for external
+references, picture edits or other file formats. ZIP64, compressed WAV
+members, nested directories and general-purpose ZIP layouts are outside
+this profile. See [archive limits](TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery).
 
 ### Trimmed AAF packages
 

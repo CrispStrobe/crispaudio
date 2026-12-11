@@ -62,3 +62,11 @@ it('reports write failure and releases the publishing state', async () => {
   expect(setPublishing).toHaveBeenLastCalledWith(false);
   expect(screen.queryByRole('status')).toBeNull();
 });
+
+it('explains a failed original-speed verification before native publication', async () => {
+  const {build, setPublishing} = session();
+  build.mockRejectedValueOnce(new Error('otio.speedChanged'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('otio.speedChanged');
+  expect(setPublishing).not.toHaveBeenCalledWith(true);
+  expect(writeFile).not.toHaveBeenCalled();
+});
