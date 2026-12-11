@@ -110,7 +110,7 @@ it('refuses invalid ranges, missing media, changing channel layouts and unsuppor
     const project = {...req.project, tracks: [{...a, ...patch} as TimelineTrack]};
     expect(() => streamingMixPlan({...req, project})).toThrow('streamingMix.unsupported');
   }
-  a.segments[0].effects = [{type: 'reverb', enabled: true, params: {}}];
+  a.segments[0].effects = [{type: 'reverb', enabled: true, params: {mix: NaN}}];
   expect(() => streamingMixPlan(req)).toThrow('streamingMix.unsupported');
   expect(read).not.toHaveBeenCalled();
 });
@@ -172,4 +172,126 @@ it('intercepts export only when a referenced clip requires file-backed media', a
   expect(openStreamingMixdown(project, sources)).toBe(true);
   project.tracks.shift();
   expect(openStreamingMixdown(project, sources)).toBe(false);
+});
+
+const echo = {type: 'delay' as const, enabled: true, params: {time: .125, feedback: 0, mix: 1}};
+const bus = (id: string): TimelineTrack => ({
+  id, kind: 'bus', name: id, segments: [], muted: false, solo: false, volume: 1, pan: 0,
+});
+
+it('sums pre- and post-fader sends, follows a bus solo and keeps upstream processing audible', async () => {
+  const req = await request(), [track] = req.project.tracks;
+  const group = bus('group'), sub = bus('sub');
+  group.solo = true;
+  sub.output = group.id;
+  track.output = sub.id;
+  track.sends = [
+    {target: group.id, gain: .5, preFader: true, id: 'pre'},
+    {target: group.id, gain: 2, preFader: false, id: 'post'},
+  ];
+  track.volume = .25;
+  track.pan = -1;
+  track.automation = [{time: 0, value: .5}];
+  sub.volume = 2;
+  group.volume = .5;
+  req.project.tracks.unshift(group, sub);
+  // Pre is [.5,-.25]. Post is [.125,0] twice via the sub and twice via send.
+  const [left, right] = await pull(req, 400, 1);
+  expect(left[0]).toBeCloseTo(.5, 7);
+  expect(right[0]).toBeCloseTo(-.125, 7);
+  sub.muted = true;
+  expect((await pull(req, 400, 1))[0][0]).toBeCloseTo(.375, 7);
+  group.output = sub.id;
+  expect(() => streamingMixPlan(req)).toThrow('streamingMix.unsupported');
+});
+
+it('adds only missing tail time along the clip, track, bus and master path and keeps ranges exact', async () => {
+  const req = await request(), [track] = req.project.tracks;
+  const group = bus('group');
+  req.project.tracks = [group, track];
+  track.output = group.id;
+  track.segments[0].effects = [echo];
+  track.effects = [echo];
+  group.effects = [echo];
+  req.project.masterEffects = [echo];
+  req.project.duration = 2.25;
+  const plain = streamingMixPlan(req), extended = streamingMixPlan(req, true);
+  expect(plain.end).toBe(rate * 2.25);
+  expect(plain.tailFrames).toBe(rate * .25);
+  expect(extended.end).toBe(rate * 2.5);
+  const pair = [new Float32Array(2), new Float32Array(2)];
+  await extended.pcm.fill(extended.end - 2, pair, signal);
+  expect(pair).toEqual([Float32Array.of(2, 2), Float32Array.of(-1, -1)]);
+  expect(streamingMixPlan({...req, range: {start: 1, end: 1.125}}, true).end).toBe(rate * 1.125);
+  track.segments[0].fadeOutDuration = .5;
+  expect(streamingMixPlan(req, true).end).toBe(rate * 2.375);
+});
+
+it('crops stateful ranges and restarts a reused reader without losing detector, insert or limiter history', async () => {
+  const req = await request(), [program, voice] = req.project.tracks;
+  program.effects = [{...echo, params: {...echo.params, feedback: .5, mix: .5}}];
+  voice.segments[0].effects = [{type: 'compressor', enabled: true, params: {}}];
+  program.ducking = {source: voice.id, threshold: -30, ratio: 3, attack: .02, release: .15, maximum: 15};
+  req.project.outputLimiter = {enabled: true, ceiling: -9, release: .3};
+  const full = await pull(req, 0, 96000);
+  const start = 32769, n = 34000;
+  const plan = streamingMixPlan({...req, range: {start: start / rate, end: (start + n) / rate}});
+  expect(plan.preroll).toBe(start);
+  for (const ends of [[1, 1234, 32768, n], [n]]) {
+    let offset = 0;
+    for (const end of ends) {
+      const pair = [new Float32Array(end - offset), new Float32Array(end - offset)];
+      await plan.pcm.fill(offset, pair, signal);
+      pair.forEach((side, ch) => {
+        expect(side.every((v, i) => v === full[ch][start + offset + i])).toBe(true);
+        expect(side.every(v => Math.abs(v) <= 10 ** (-9 / 20) + 1e-7)).toBe(true);
+      });
+      offset = end;
+    }
+  }
+});
+
+it('stops a cancelled pre-roll before writing a header and gives retries fresh DSP state', async () => {
+  const req = await request();
+  req.project.masterEffects = [echo];
+  req.range = {start: 1.9, end: 2};
+  const plan = streamingMixPlan(req);
+  const controller = new AbortController(), output = sink();
+  await expect(writeStreamingMix(plan, output, controller.signal, () => controller.abort()))
+    .rejects.toMatchObject({name: 'AbortError'});
+  expect(output.abort).toHaveBeenCalledOnce();
+  expect(output.write).not.toHaveBeenCalled();
+  await writeStreamingMix(plan, output, signal, vi.fn());
+  expect(output.close).toHaveBeenCalledOnce();
+  expect(output.write).toHaveBeenCalledOnce();
+});
+
+it('rejects project-wide resource overflow, native inserts and excessive feedback before reading', async () => {
+  const req = await request();
+  const read = vi.spyOn(req.sources.get('file')!.regions!, 'buffer');
+  const project = req.project;
+  project.nativeEffects = [{enabled: true}] as typeof project.nativeEffects;
+  expect(() => streamingMixPlan(req)).toThrow('streamingMix.unsupported');
+  delete project.nativeEffects;
+  project.masterEffects = [{...echo, params: {time: 2, feedback: .95, mix: 1}}];
+  expect(() => streamingMixPlan(req)).toThrow('streamingMix.tailLimit');
+  project.masterEffects = [];
+  project.tracks.push(...Array.from({length: 130}, (_, i) => bus('extra-' + i)));
+  expect(() => streamingMixPlan(req)).toThrow('streamingMix.memory');
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('requests abort immediately during a stalled write without waiting for storage to return', async () => {
+  const req = await request();
+  const file = sink(), controller = new AbortController();
+  let release!: () => void;
+  file.write.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const task = writeStreamingMix(streamingMixPlan(req), file, controller.signal, vi.fn());
+  await vi.waitFor(() => expect(file.write).toHaveBeenCalledOnce());
+  controller.abort();
+  expect(file.abort).toHaveBeenCalledOnce();
+  release();
+  await expect(task).rejects.toMatchObject({name: 'AbortError'});
+  expect(file.abort).toHaveBeenCalledOnce();
+  expect(file.close).not.toHaveBeenCalled();
 });

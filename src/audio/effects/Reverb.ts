@@ -19,23 +19,28 @@ export function generateImpulseResponse(
 
   for (let ch = 0; ch < 2; ch++) {
     const channelData = impulse.getChannelData(ch);
-    // Independent fixed seeds keep stereo diffusion reproducible across renders.
-    let seed = (0x9e3779b9 ^ Math.imul(ch + 1, 0x85ebca6b)) >>> 0;
-    for (let i = 0; i < length; i++) {
-      const t = i / ctx.sampleRate;
-      const envelope = Math.exp(-3 * t / Math.max(0.001, decay));
-      const earlyReflection = Math.exp(-t / 0.1) * 0.3;
-      const lateTail = Math.exp(-t / Math.max(0.001, decay * 0.5)) * 0.7;
-      // xorshift32, converted to uniform [0, 1) noise.
-      seed ^= seed << 13;
-      seed ^= seed >>> 17;
-      seed ^= seed << 5;
-      const diffusion = ((seed >>> 0) / 0x100000000 * 2 - 1) * 0.1;
-      channelData[i] = (earlyReflection + lateTail + diffusion) * envelope;
-    }
+    fillImpulseChannel(channelData, ch, ctx.sampleRate, decay);
   }
 
   return impulse;
+}
+
+// Also used by the streaming renderer without an AudioContext.
+export function fillImpulseChannel(channelData: Float32Array, ch: number, sampleRate: number, decay: number) {
+  // Independent fixed seeds keep stereo diffusion reproducible across renders.
+  let seed = (0x9e3779b9 ^ Math.imul(ch + 1, 0x85ebca6b)) >>> 0;
+  for (let i = 0; i < channelData.length; i++) {
+    const t = i / sampleRate;
+    const envelope = Math.exp(-3 * t / Math.max(0.001, decay));
+    const earlyReflection = Math.exp(-t / 0.1) * 0.3;
+    const lateTail = Math.exp(-t / Math.max(0.001, decay * 0.5)) * 0.7;
+    // xorshift32, converted to uniform [0, 1) noise.
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    const diffusion = ((seed >>> 0) / 0x100000000 * 2 - 1) * 0.1;
+    channelData[i] = (earlyReflection + lateTail + diffusion) * envelope;
+  }
 }
 
 // Only createReverb uses this cache: the public generator returns caller-owned
