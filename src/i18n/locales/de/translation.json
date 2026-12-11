@@ -1,4 +1,23 @@
 {
+  "pcmRegion": {
+    "title": "WAV oder RF64 durchsuchen",
+    "help": "Eine lange Aufnahme vorhören und nur den gewünschten Ausschnitt einfügen. Unterstützt werden Mono und Stereo in PCM und 32-Bit-Float.",
+    "whole": "Ganze Datei in den Arbeitsspeicher laden",
+    "back": "Zurück zu den Importoptionen",
+    "move": "Auswahl verschieben",
+    "scan": "Wellenform berechnen und zwischenspeichern",
+    "hint": "Auswahl durch Ziehen verschieben oder Zeiten in Sekunden bzw. Stunden, Minuten und Sekunden eingeben. Die optionale Wellenformberechnung liest die ganze Datei und speichert die Spitzenwerte lokal.",
+    "to": "Ende (exklusiv)",
+    "summary": "{{frames}} Abtastzeitpunkte · {{mib}} MiB im Editor",
+    "invalid": "Anfang und späteres Ende innerhalb der Aufnahme eingeben.",
+    "limit": "Vorhören ist möglich. Zum Einfügen die Auswahl auf höchstens {{seconds}} Sekunden kürzen ({{mib}} MiB je Ausschnitt).",
+    "preview": "Auswahl vorhören",
+    "insert": "Auswahl einfügen",
+    "unreadable": "Aufnahme nicht lesbar. Prüfen Sie, ob die Datei noch verfügbar ist und Mono- oder Stereo-Audio in PCM16, PCM24, PCM32 oder Float32 mit 8–192 kHz enthält.",
+    "underrun": "Die Wiedergabe wurde unterbrochen, weil der nächste Abschnitt noch nicht bereit war. Versuchen Sie es mit einem lokalen Laufwerk.",
+    "destination": "Eine entsperrte, nicht eingefrorene Audiospur wählen oder eine neue Spur anlegen.",
+    "from": "Anfang"
+  },
   "premiereInspector": {
     "title": "Premiere-Projekt prüfen (.prproj)",
     "note": "Die Prüfung liest ein lokales Projekt als XML oder gzip. Medien bleiben geschlossen und die Zeitleiste unverändert. Für die Datei und das entpackte XML gilt jeweils eine Grenze von 8 MiB.",

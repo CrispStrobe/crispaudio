@@ -41,6 +41,7 @@ import {CommandSearch} from './CommandSearch';
 import {adjacentEdit} from '../../lib/trimEdits';
 import { deleteSelection } from '../../lib/timelineEditing';
 import { projectClips, projectSelection, splitClips } from '../../lib/projectEdits';
+import {PcmRegionImport} from './PcmRegionImport';
 import { SessionMemoryNotice } from './SessionMemoryNotice';
 import { prepareAudioImport, type AudioImportInput, type ImportPhase } from '../../lib/audioImport';
 import { TimelineHelp } from './TimelineHelp';
@@ -360,6 +361,8 @@ export const TimelinePanel: React.FC = () => {
   const handleRedo = useCallback(() => useProjectStore.temporal.getState().redo(), []);
 
   const [importOpen,setImportOpen]=useState(false);
+  const [browseFile, setBrowseFile] = useState<File>();
+  const wavPicker = useRef<HTMLInputElement>(null);
   const [importTarget,setImportTarget]=useState('new');
   const importTargetRef=useRef('new');
   const [pendingImport,setPendingImport]=useState<File[]|null>(null);
@@ -388,7 +391,19 @@ export const TimelinePanel: React.FC = () => {
     finally{if(importAbort.current===abort){setImportProgress(null);importAbort.current=null;}}
   },[audioEngine,t]);
   const fileInputs=(files:File[])=>files.map(file=>({name:file.name,read:()=>file.arrayBuffer()}));
-  const askImport=(files?:File[])=>{setPendingImport(files??null);setImportOpen(true);};
+  const singleWav = (files?: File[] | null) =>
+    files?.length === 1 && /\.(wav|wave|rf64)$/i.test(files[0].name) ? files[0] : undefined;
+  const askImport = (files?: File[]) => {
+    const wav = singleWav(files);
+    setBrowseFile(wav && wav.size > 256 * 1024 * 1024 ? wav : undefined);
+    setPendingImport(files ?? null);
+    setImportOpen(true);
+  };
+  const closeImport = () => {
+    setBrowseFile(undefined);
+    setPendingImport(null);
+    setImportOpen(false);
+  };
   const chooseImport=async()=>{
     setImportOpen(false);importTargetRef.current=importTarget;
     if(pendingImport){void handleImportFiles(fileInputs(pendingImport),importTarget);setPendingImport(null);return;}
@@ -635,7 +650,12 @@ export const TimelinePanel: React.FC = () => {
 
       <div className="timeline-main-tools flex flex-wrap items-center gap-2 px-3 py-2 border-b border-gray-800 bg-gray-900 shrink-0">
         <input ref={fileInputRef} type="file" accept="audio/*" multiple className="hidden"
-          onChange={(e) => { void handleImportFiles(fileInputs(Array.from(e.target.files??[]))); e.target.value = ''; }} />
+          onChange={e => {
+            const files = Array.from(e.target.files ?? []);
+            if ((singleWav(files)?.size ?? 0) > 256 * 1024 * 1024) askImport(files);
+            else void handleImportFiles(fileInputs(files));
+            e.target.value = '';
+          }} />
 
         <ToolButton data-help="import" icon={Upload} label={t('timeline.import')} onClick={() => askImport()}/>
         <ToolButton data-help="files" icon={Save} label={t('timeline.saveProject')} onClick={() => void handleSaveProject()}/>
@@ -665,7 +685,7 @@ export const TimelinePanel: React.FC = () => {
       <TimelineCommandMenus/>
       <Modal isOpen={waveformOpen} onClose={()=>setWaveformOpen(false)} title={t('nativeMenu.Waveform Display')} widthClass="max-w-xs"><WaveformModeControl/></Modal>
       {helpOpen&&<TimelineHelp open onClose={()=>setHelpOpen(false)}/>}
-      <Modal isOpen={importOpen} onClose={()=>setImportOpen(false)} title={t('timeline.importAudio')}>
+      <Modal isOpen={importOpen} onClose={closeImport} title={t('timeline.importAudio')}>
         <p className="text-sm text-gray-300 mb-3">{t('usability.importDestinationHelp')}</p>
         <label className="text-sm text-gray-300">{t('usability.destination')}
           <select aria-label={t('usability.destination')} value={importTarget} onChange={e=>setImportTarget(e.target.value)} className="block w-full bg-gray-800 rounded p-3 my-3">
@@ -673,7 +693,27 @@ export const TimelinePanel: React.FC = () => {
             {store.project.tracks.map(track=><option key={track.id} value={track.id}>{track.name}</option>)}
           </select>
         </label>
-        <button className="timeline-tool" onClick={()=>void chooseImport()}>{t('usability.chooseFiles')}</button>
+        {browseFile
+          ? <PcmRegionImport file={browseFile} audio={audioEngine} target={importTarget}
+              onClose={closeImport} onBack={() => setBrowseFile(undefined)}/>
+          : <>
+            <button className="timeline-tool" onClick={() => void chooseImport()}>
+              {singleWav(pendingImport) ? t('pcmRegion.whole') : t('usability.chooseFiles')}
+            </button>
+            {(!pendingImport || singleWav(pendingImport)) && <div className="border-t border-gray-700 mt-4 pt-4">
+              <input ref={wavPicker} type="file" accept=".wav,.wave,.rf64" hidden
+                onChange={event => {
+                  setBrowseFile(event.target.files?.[0]);
+                  event.target.value = '';
+                }}/>
+              <button className="timeline-tool" onClick={() => {
+                const wav = singleWav(pendingImport);
+                if (wav) setBrowseFile(wav);
+                else wavPicker.current?.click();
+              }}>{t('pcmRegion.title')}</button>
+              <p className="text-xs text-gray-400 mt-2">{t('pcmRegion.help')}</p>
+            </div>}
+          </>}
       </Modal>
       {importProgress&&<div role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-gray-300">
         <span>{importProgress.index}/{importProgress.total} · {importProgress.name} · {t(`usability.${importProgress.phase}`)}</span>
