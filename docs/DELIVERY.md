@@ -106,7 +106,10 @@ does not include the referenced recordings.
 3. Confirm each media choice. Unique, exact local paths may match already
    loaded media of the same kind. For other references select a loaded source
    or **Choose file**. A document cannot initiate file or network reads.
-   Audio is decoded in memory. Desktop video selection attaches picture only.
+   Audio is decoded in memory. For files chosen in review, a declared
+   recording rate from 8 to 192 kHz takes precedence over the project rate.
+   This preserves the last sample of a full-length edit. Check that the
+   recording matches the declared rate. Desktop video selection attaches picture only.
    Link the corresponding audio explicitly, using a separate audio file if
    necessary. On the web, use audio-only import for edits with offline video.
 4. Choose **Add as new tracks**. Undo/Redo covers the arrangement in one step.

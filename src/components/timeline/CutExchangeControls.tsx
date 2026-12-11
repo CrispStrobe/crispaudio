@@ -463,12 +463,12 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setError('');
     try {
       const speed = speeds.some(c => c.mediaKey === media.key);
-      // A flat OTIO may link to a rendered WAV at a different rate from
-      // the project. Avoid silently resampling it and shortening the last cut.
-      const otio = !premiere && !edl && !sequences && !importedAaf;
-      const preserveRate = importedAaf || speed || (otio && media.kind === 'Audio' &&
-        media.sampleRate && media.sampleRate >= 8000 && media.sampleRate <= 192000);
-      const rate = preserveRate ? media.sampleRate ?? review.project.sampleRate : review.project.sampleRate;
+      // Decode at the source clock whenever it is known. Chromium can
+      // shorten a 48 kHz file by one frame on conversion to 44.1 kHz,
+      // making an exact end trim fail the media bounds check.
+      const declared = media.kind === 'Audio' ? media.sampleRate : undefined;
+      const knownRate = declared && Number.isInteger(declared) && declared >= 8000 && declared <= 192000;
+      const rate = importedAaf || speed || knownRate ? declared ?? review.project.sampleRate : review.project.sampleRate;
       const asset = await chooseCutMedia(media.kind, rate, token.signal, file, speed);
       if (!token.signal.aborted && asset) bind(media.key, '', asset);
     } catch (error) {

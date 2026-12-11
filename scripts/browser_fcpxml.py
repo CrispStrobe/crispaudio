@@ -1,5 +1,8 @@
 """A full sound-only hierarchy with a dormant camera and no linked browser paths."""
 import json
+import struct
+import wave
+import zipfile
 from xml.etree import ElementTree as ET
 
 
@@ -29,14 +32,18 @@ def verify_hierarchy(browser, url, folder, lang):
       </sync-clip>
       <ref-clip offset="1s" ref="take" start="1s" duration="1s"/>
     </spine></sequence></project></fcpxml>''', encoding='utf-8')
-    page = browser.new_page(viewport={'width': 375, 'height': 780}, locale='de-DE' if de else 'en-US')
-    errors = []
-    page.on('pageerror', lambda e: errors.append(str(e)))
-    page.add_init_script(f"localStorage.setItem('i18nextLng', '{lang}')")
-    page.goto(url)
-    page.get_by_role('button', name='Ablage' if de else 'File', exact=True).first.click()
-    page.get_by_text('Ausgabe…' if de else 'Delivery…', exact=True).first.click()
-    panel = page.get_by_role('region', name='Schnittaustausch' if de else 'Timeline exchange', exact=True)
+    def fresh():
+        page = browser.new_page(viewport={'width': 375, 'height': 780}, locale='de-DE' if de else 'en-US')
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.add_init_script(f"localStorage.setItem('i18nextLng', '{lang}')")
+        page.goto(url)
+        page.get_by_role('button', name='Ablage' if de else 'File', exact=True).first.click()
+        page.get_by_text('Ausgabe…' if de else 'Delivery…', exact=True).first.click()
+        panel = page.get_by_role('region', name='Schnittaustausch' if de else 'Timeline exchange', exact=True)
+        return page, panel, errors
+
+    page, panel, errors = fresh()
 
     def pick(label, path):
         with page.expect_file_chooser() as picker:
@@ -83,6 +90,45 @@ def verify_hierarchy(browser, url, folder, lang):
     review = json.loads(download(report, 'review.json').read_text(encoding='utf-8'))
     assert review['fcpxml']['containers'] == info['fcpxml']['containers']
     assert review['missing'] == 1 and review['clips'] == 2
+    assert not errors, errors
+    page.context.close()
+    page, panel, errors = fresh()
+    # A two-second 48 kHz WAV can decode one frame short when forced
+    # through Chromium's default 44.1 kHz project clock. A real one-sample
+    # shortage must still fail. Exercise the two files on the same boundary.
+    source.write_text('''<fcpxml version="1.10"><resources>
+      <format id="f" frameDuration="1/25s"/>
+      <asset id="r" name="Field" duration="2s" hasAudio="1" audioRate="48000" audioChannels="2">
+        <media-rep src="file:///recorder.wav"/>
+      </asset>
+    </resources><project name="Last sample"><sequence format="f" duration="2s"><spine>
+      <asset-clip ref="r" name="First" duration="1s"/>
+      <asset-clip ref="r" name="Last" start="1s" offset="1s" duration="1s"/>
+    </spine></sequence></project></fcpxml>''', encoding='utf-8')
+    pick(load, source)
+    for frames in (95999, 96000):
+        path = folder / f'recorder-{frames}.wav'
+        with wave.open(str(path), 'wb') as out:
+            out.setparams((2, 3, 48000, 0, 'NONE', ''))
+            out.writeframes(bytes((frames - 1) * 6) + bytes([0, 0, 32, 0, 0, 16]))
+        pick('Datei wählen · Audio' if de else 'Choose file · Audio', path)
+        panel.get_by_role('button', name='Als neue Spuren hinzufügen' if de else 'Add as new tracks').click()
+        if frames == 95999:
+            panel.get_by_text('Ein Schnitt reicht' if de else 'A cut extends beyond').wait_for()
+            panel.get_by_role('button', name='Quelle ändern' if de else 'Change source').click()
+    panel.get_by_text('Spuren hinzugefügt.' if de else 'Tracks added.').wait_for()
+    panel.get_by_role('button', name='Schnittaustausch prüfen' if de else 'Review cut exchange').click()
+    panel.get_by_role('combobox').select_option('otioz2')
+    panel.get_by_role('checkbox', name='Die aufgeführten Aufnahmen' if de else 'Include the complete').check()
+    archive = download('OTIOZ-Archiv speichern' if de else 'Save OTIOZ archive', 'otioz')
+    with zipfile.ZipFile(archive) as z:
+        assert z.namelist() == ['version.txt', 'content.otio', 'media/0001.wav']
+        data = z.read('media/0001.wav')
+        assert struct.unpack_from('<HHI', data, data.index(b'fmt ') + 8) == (3, 2, 48000)
+        pcm = data[data.index(b'data') + 8:]
+        assert len(pcm) == 96000 * 8 and not any(pcm[:-8])
+        assert max(abs(v - w) for v, w in zip(struct.unpack('<ff', pcm[-8:]), (.25, .125))) < 1e-6
+    print('PASS FCPXML', lang, '95999 rejected, 96000 accepted, final stereo sample retained in OTIOZ')
     assert not errors, errors
     print('PASS', lang, browser.version, 'FCPXML hierarchy export, offline media and reopen at 375px')
     page.context.close()
