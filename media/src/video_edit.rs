@@ -379,6 +379,31 @@ pub fn export_linked_project(
     export_edit(edit, output, Some(&mix), start, end, false)
 }
 
+/// Resolve only flat edits after validate() has checked track references
+/// and even dimensions. An imported edit can name its one base lane.
+/// Match the preview and Apple canvas defaults, while preserving display
+/// dimensions for a legacy edit without any explicit canvas or tracks.
+fn ffmpeg_canvas(edit: &VideoEdit) -> Result<Option<(u64, u64)>> {
+    let flat = match edit.tracks.as_slice() {
+        [] => true,
+        [lane] => lane.id == "picture" && lane.visible,
+        _ => false,
+    };
+    if !flat
+        || !edit.graphics.is_empty()
+        || edit.captions.is_some()
+        || edit.clips.iter().any(|c| c.composition.is_some())
+    {
+        return Err("Layered picture export currently requires the Apple MP4/MOV backend".into());
+    }
+    Ok(
+        (!edit.tracks.is_empty() || edit.width.is_some() || edit.height.is_some()).then_some((
+            u64::from(edit.width.unwrap_or(1920)),
+            u64::from(edit.height.unwrap_or(1080)),
+        )),
+    )
+}
+
 /// Mix clock is explicit: full-project or already cropped to [start,end].
 /// Source camera audio is never silently reused.
 pub fn export_edit(
@@ -489,15 +514,7 @@ pub fn export_edit(
     if edit.export_preset.is_some() {
         return Err("Delivery quality presets require Apple video export".into());
     }
-    if !edit.graphics.is_empty()
-        || edit.captions.is_some()
-        || !edit.tracks.is_empty()
-        || edit.width.is_some()
-        || edit.height.is_some()
-        || edit.clips.iter().any(|c| c.composition.is_some())
-    {
-        return Err("Layered picture export currently requires the Apple MP4/MOV backend".into());
-    }
+    let canvas = ffmpeg_canvas(edit)?;
     let geometry = run(
         "ffprobe",
         &strings(&[
@@ -565,7 +582,11 @@ pub fn export_edit(
         .as_array()
         .and_then(|list| list.iter().find_map(|item| item["rotation"].as_f64()))
         .unwrap_or(0.0);
-    let (width, height) = if (rotation.abs() % 180.0 - 90.0).abs() < 1.0 {
+    // Source orientation affects only the implicit canvas. The scale
+    // and pad filters fit the displayed picture inside a fixed canvas.
+    let (width, height) = if let Some(size) = canvas {
+        size
+    } else if (rotation.abs() % 180.0 - 90.0).abs() < 1.0 {
         (height, width)
     } else {
         (width, height)
@@ -944,6 +965,49 @@ mod tests {
             transition_duration: 0.0,
         }
     }
+    #[test]
+    fn ffmpeg_respects_flat_canvas_defaults_and_visibility() {
+        let mut edit: VideoEdit = serde_json::from_value(serde_json::json!({
+            "path":"camera.mov", "clips":[clip(0.0, 2.0)]
+        }))
+        .unwrap();
+        assert_eq!(ffmpeg_canvas(&edit).unwrap(), None);
+        edit.height = Some(720);
+        assert_eq!(ffmpeg_canvas(&edit).unwrap(), Some((1920, 720)));
+        edit.height = None;
+        edit.width = Some(640);
+        assert_eq!(ffmpeg_canvas(&edit).unwrap(), Some((640, 1080)));
+        edit.width = None;
+        let base = VideoTrack {
+            id: "picture".into(),
+            name: "Camera".into(),
+            visible: true,
+            locked: true,
+            ripple_enabled: false,
+        };
+        edit.tracks.push(base.clone());
+        edit.clips[0].video_track_id = Some("picture".into());
+        validate(&edit, 2.0).unwrap();
+        assert_eq!(ffmpeg_canvas(&edit).unwrap(), Some((1920, 1080)));
+        edit.width = Some(360);
+        edit.height = Some(640);
+        assert_eq!(ffmpeg_canvas(&edit).unwrap(), Some((360, 640)));
+        edit.width = Some(361);
+        assert!(validate(&edit, 2.0).is_err());
+        edit.width = Some(360);
+        edit.tracks[0].visible = false;
+        assert!(ffmpeg_canvas(&edit).is_err());
+        edit.tracks[0].visible = true;
+        edit.tracks.push(VideoTrack {
+            id: "overlay".into(),
+            ..base
+        });
+        assert!(ffmpeg_canvas(&edit).is_err());
+        edit.tracks.remove(0);
+        assert!(validate(&edit, 2.0).is_err());
+        assert!(ffmpeg_canvas(&edit).is_err());
+    }
+
     #[test]
     fn ambiguous_overlap_and_invalid_fades_are_rejected() {
         let mut edit = VideoEdit {
