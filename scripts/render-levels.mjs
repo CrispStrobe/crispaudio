@@ -7,23 +7,32 @@ import {openFcpxml} from '../src/lib/interchange/readFcpxml.ts';
 import {openXmeml} from '../src/lib/interchange/readXmeml.ts';
 import {writeFcpxml} from '../src/lib/interchange/writeFcpxml.ts';
 import {writeXmeml} from '../src/lib/interchange/writeXmeml.ts';
+import {aafWarnings, fromAaf, toAaf} from '../src/lib/interchange/aaf.ts';
 import {projectCuts} from '../src/lib/interchange/projectCuts.ts';
 
-export async function exchange({project, wav, name}) {
+export async function exchange({project, wav, name, linkedPath}) {
   const ctx = new OfflineAudioContext(2, 1, project.sampleRate);
   const input = Uint8Array.from(atob(wav), c => c.charCodeAt(0));
   const buffer = await ctx.decodeAudioData(input.buffer);
   const sources = new Map([['src', {
-    id:'src', name, filePath:'/CrispAudio-Levels/' + name, buffer,
+    id:'src', name, filePath:linkedPath ?? '/CrispAudio-Levels/' + name, buffer,
     duration:buffer.duration, sampleRate:buffer.sampleRate, channels:buffer.numberOfChannels,
   }]]);
   const engine = new TimelineEngine(ctx);
   engine.setSources(sources);
   const clean = {...project, tracks:[], duration:0, minimumDuration:0};
   const results = {};
-  for (const target of ['fcpxml', 'xmeml', 'Clip.1', 'Clip.2']) {
+  const targets = ['fcpxml', 'xmeml', 'Clip.1', 'Clip.2'];
+  if (linkedPath) targets.push('aaf', 'combined');
+  for (const target of targets) {
     let text, cuts, warnings;
-    if (target === 'fcpxml') {
+    if (target === 'aaf' || target === 'combined') {
+      const mode = target === 'combined' ? 'combined' : 'separate';
+      const inputCuts = projectCuts(project, sources);
+      const edit = await window.exchangeAaf(JSON.stringify(toAaf(inputCuts, mode)), target);
+      warnings = aafWarnings(inputCuts, 'en', mode);
+      cuts = fromAaf(edit, '');
+    } else if (target === 'fcpxml') {
       ({text, warnings} = writeFcpxml(projectCuts(project, sources)));
       cuts = openFcpxml(text).read(0);
     } else if (target === 'xmeml') {

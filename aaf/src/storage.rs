@@ -312,6 +312,14 @@ impl Storage {
         Ok(Object::new(path, kind))
     }
     pub fn index(&mut self, base: &str, n: usize, ids: Option<(u16, &[Id])>) -> Result<()> {
+        self.strong_index(base, n, ids)
+    }
+    pub fn strong_index<const N: usize>(
+        &mut self,
+        base: &str,
+        n: usize,
+        ids: Option<(u16, &[[u8; N]])>,
+    ) -> Result<()> {
         let n = n as u32;
         let mut bytes = Vec::from(n.to_le_bytes());
         bytes.extend(n.to_le_bytes());
@@ -319,7 +327,7 @@ impl Storage {
         if let Some((key, values)) = ids {
             check(values.len() == n as usize)?;
             bytes.extend(key.to_le_bytes());
-            bytes.push(32);
+            bytes.push(N as u8);
         }
         for i in 0..n {
             bytes.extend(i.to_le_bytes());

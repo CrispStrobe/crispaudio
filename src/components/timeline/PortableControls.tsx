@@ -3,6 +3,7 @@ import {useTranslation} from 'react-i18next';
 import {invoke} from '@tauri-apps/api/core';
 import {open} from '../../lib/nativeDialog';
 import {saveText} from '../../lib/transcript';
+import {AafLevelOptions} from './AafLevelOptions';
 import {aafFolderPath, validAafFolder} from '../../lib/interchange/aaf';
 import {mediaUrl} from '../../lib/interchange/projectCuts';
 import {portableDocuments, type PortableFormats, type Snapshot} from '../../lib/interchange/portable';
@@ -177,7 +178,7 @@ export function PortableControls({session, busy, setBusy, publishing, setPublish
     if (!summary) return;
     const {media, documents, bytes} = summary;
     const details = {profile: 'crispaudio-portable-review-1', action: collecting ? 'collect' : 'relink',
-      saved, warnings, media, documents, bytes, formats: collecting ? formats : undefined};
+      saved, warnings, media, documents, bytes, formats: collecting ? {...formats, aafLevels: formats.aaf ? formats.aafLevels ?? 'separate' : undefined} : undefined};
     void saveText(JSON.stringify(details, null, 2), folder + '.report', 'json').catch(() => {
       if (!signal.aborted) setError('otio.saveError');
     });
@@ -201,6 +202,8 @@ export function PortableControls({session, busy, setBusy, publishing, setPublish
         <option>Clip.1</option><option>Clip.2</option>
       </select>}
     </fieldset>}
+    {collecting && formats.aaf && <AafLevelOptions value={formats.aafLevels} disabled={busy}
+      onChange={aafLevels => {clear(); setFormats({...formats, aafLevels});}}/>}
     <div className="max-h-44 space-y-1 overflow-y-auto" tabIndex={0} role="region" aria-label={t('otio.notices')}>
       {warnings.map(message => <p key={message} className="break-words text-amber-200">{message}</p>)}
     </div>

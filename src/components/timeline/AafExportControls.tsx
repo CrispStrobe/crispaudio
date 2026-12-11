@@ -60,16 +60,18 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
   const ready = approved.size === links.length && !busy;
   const validFolder = validAafFolder(folder);
   const hasStereo = edit.sources.some(src => src.channels === 2);
-  let tracks = edit.tracks.length, clips = 0;
+  let tracks = edit.tracks.length, clips = 0, points = 0;
   for (const track of edit.tracks) {
+    const count = track.gainPoints?.length ?? 0;
+    points += count;
     clips += track.clips.length;
     if (options?.channels === 'split') {
       const pairs = track.clips.filter(c => edit.sources[c.source].channels === 2).length;
       clips += pairs;
-      if (pairs) tracks++;
+      if (pairs) { tracks++; points += count; }
     }
   }
-  const tooMany = clips > 512 || tracks > 128;
+  const tooMany = clips > 512 || tracks > 128 || points > 50000;
   const bytes = plan?.summary.embedded ? plan.summary.pcmBytes : plan?.summary.copiedWavBytes ?? 0;
 
   function invalidate(next: Options | undefined) {
@@ -224,7 +226,7 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
         </label>
       </div>
       {!validFolder && <p role="alert">{t('otio.aafFolderError')}</p>}
-      {tooMany && <p role="alert">{t('otio.aafPackageLimit')}</p>}
+      {tooMany && <p role="alert">{t(points > 50000 ? 'otio.aafPoints' : 'otio.aafPackageLimit')}</p>}
       <button className="timeline-tool" disabled={!ready || !validFolder || tooMany}
         onClick={() => void preview()}>{t('otio.aafPreview')}</button>
       {plan && <div className="space-y-1 rounded border border-gray-700 p-2">

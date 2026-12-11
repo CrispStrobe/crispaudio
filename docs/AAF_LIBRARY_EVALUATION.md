@@ -7,13 +7,41 @@ the [Python converter](../scripts/aaf_exchange.py) and the
 writer. The existing OTIO AAF adapter uses the same pyaaf2 binary reader as
 the converter.
 
-The [IX-09a audio settings](DELIVERY.md#editable-audio-levels) transfer
-through OTIO and selected XML profiles. The AAF profile still uses dry PCM.
-Delivery reports omitted clip gains, fade edges, faders and automation.
-The optional Python OTIO converter also flags dropped level metadata.
-For zero gain, check audible content and privacy before sending media.
-A future AAF gain implementation needs independent operation and parameter
-checks as well as PCM and DAW returns.
+## Editable gain
+
+[IX-09b](DELIVERY.md#aaf-levels-and-fades) uses native AAF
+`OperationGroup` wrappers with the Amplitude parameter as a linear
+Rational. Mono Audio Gain applies to mono signals and Stereo Audio Gain
+to interleaved stereo. The [writer](../aaf/src/gain/encode.rs) uses
+`ConstantValue` for static settings and `VaryingValue` with linear
+interpolation for ramps. Point time is the sample position divided by
+operation length. A wrapper around the sequence includes all filler.
+A clip envelope uses its own length. A separately muted ramp keeps
+a unit envelope inside a zero-gain operation. Processing never changes
+the linked or embedded sample bytes.
+
+The [reader](../aaf/src/gain/decode.rs) checks dictionary IDs, reference
+paths, types, operation nesting, lengths, channel layout and point order.
+The dictionary is reproducible with `scripts/aaf-dictionary.py` and
+pyaaf2 1.7.1. Its operation and interpolation definitions add no runtime
+dependency. Stereo and nested operations go beyond the mono example in
+[AMWA AS-01 §12.17](https://static.amwa.tv/as-01-aaf-edit-protocol-spec.pdf).
+No Edit Protocol conformance or commercial DAW acceptance is claimed.
+
+| Reader or exercise | Observed result |
+| --- | --- |
+| [pyaaf2 and OTIO AAF adapter](../scripts/test-aaf-levels.py) | Six native outputs, nine lanes and 54 clips. pyaaf2 resolved the graph and evaluated 4,347 sample gains. OTIO retained effect metadata. The tests also read a separately authored file, rejected seven unsupported edits and reopened an edited two-hour 96 kHz file. |
+| [Portable collection](../scripts/test-portable.py) | After relocation the independently inspected AAFs retained clip gain, the one-sample fade, zero gain, the track fader and the adjacent points for a step. |
+| [Chromium](../scripts/verify-level-renders.py) | Both separate and combined faders at 44.1, 48 and 96 kHz passed the stereo PCM check after native linked write, reopen and Apply. Peak error was below 0.000001 of full scale. |
+| [LibAAF](https://github.com/agfline/LibAAF/tree/7925dff4026be06b4edfacdfe458887c2d6503ca) offline aaftool | For the three split-mono embedded files with combined faders, all 24 clip windows and extracted channel payloads matched. The probe reported all six muted clips and six automation lanes. It missed interleaved stereo processing and dropped the inner track automation when a separate fader was present. |
+| Pinned Craft turnover reader | Accepted dry controls but rejected gain groups. Use the cuts-only option for this reader. |
+
+The LibAAF probe was an isolated manual check outside the application
+and CI. To repeat it on a generated `split-48000.aaf`, use
+`aaftool --no-color --aaf-clips --show-automation --pos-format samples --verb 0 --extract-essences --extract-format wav --extract-path NEW_DIR split-48000.aaf`
+with an empty output directory. Compare the extracted channels with
+the source windows. Check actual DAW rendering separately. A reader
+that ignores the mute will play the original audio.
 
 ## Reproduce
 
@@ -26,6 +54,7 @@ speech-free media and removes it before the independent Craft reader runs.
 python3 -m pip install pyaaf2==1.7.1
 cargo build --locked --manifest-path aaf/Cargo.toml --example exchange
 python3 scripts/test-embedded-aaf.py aaf/target/debug/examples/exchange
+python3 scripts/test-aaf-levels.py aaf/target/debug/examples/exchange
 python3 scripts/verify-craft-aaf.py --native aaf/target/debug/examples/exchange
 ```
 

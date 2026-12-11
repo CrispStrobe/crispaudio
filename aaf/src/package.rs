@@ -261,7 +261,7 @@ pub fn preview_with(
     embedded: bool,
     channels: Channels,
 ) -> Result<Plan> {
-    edit.validate()?;
+    edit.prepare_export()?;
     check(
         matches!(handles, 0 | 1 | 2 | 5 | 10)
             && edit.tracks.iter().map(|t| t.clips.len()).sum::<usize>() <= 512,
@@ -293,6 +293,8 @@ pub fn preview_with(
                 name: format!("{}{suffix}", original.name),
                 rate: original.rate,
                 length: original.length,
+                volume: original.volume,
+                gain_points: original.gain_points.clone(),
                 clips: vec![],
             };
             for clip in &original.clips {
@@ -340,6 +342,9 @@ pub fn preview_with(
                     start: clip.start,
                     offset: clip.offset - first,
                     length: clip.length,
+                    gain: clip.gain,
+                    fade_in: clip.fade_in,
+                    fade_out: clip.fade_out,
                 });
                 sources.push(Source {
                     name: name.clone(),

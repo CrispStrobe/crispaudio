@@ -287,8 +287,9 @@ fn graph(db: &mut Storage<impl Read + Seek>, embedded: bool) -> Result<(Edit, Ve
     };
     let mut cache = HashMap::new();
     let mut budget = 10000;
+    let mut levels = gain::Reader::new(&header);
     for slot in composition.audio {
-        let seq = slot.part;
+        let (seq, mix) = levels.peel(db, slot.part, true)?;
         seq.expect(0xf)?;
         let mut start = 0u64;
         let mut clips = vec![];
@@ -300,6 +301,7 @@ fn graph(db: &mut Storage<impl Read + Seek>, embedded: bool) -> Result<(Edit, Ve
             let length = part.long(0x202)?;
             check(length > 0 && length <= MAX_SECONDS * rate as u64)?;
             if part.kind != 9 {
+                let (part, envelope) = levels.peel(db, part, false)?;
                 let (id, sid, offset) = plain(&part)?;
                 let index = match cache.get(&(id, sid, rate)) {
                     Some(i) => *i,
@@ -312,6 +314,10 @@ fn graph(db: &mut Storage<impl Read + Seek>, embedded: bool) -> Result<(Edit, Ve
                         i
                     }
                 };
+                let channels = edit.sources[index].channels;
+                mix.check_channels(channels)?;
+                envelope.check_channels(channels)?;
+                let (gain, fade_in, fade_out) = envelope.clip(length)?;
                 let name = comments(db, &part, 0x204)?
                     .remove("Clip Name")
                     .unwrap_or_else(|| edit.sources[index].name.clone());
@@ -321,16 +327,22 @@ fn graph(db: &mut Storage<impl Read + Seek>, embedded: bool) -> Result<(Edit, Ve
                     start,
                     offset,
                     length,
+                    gain,
+                    fade_in,
+                    fade_out,
                 });
             }
             start += length;
         }
-        check(start == seq.long(0x202)?)?;
+        // A gain on a filler-only lane has no source channel layout to verify.
+        check(start == seq.long(0x202)? && (mix.channels.is_none() || !clips.is_empty()))?;
         edit.tracks.push(Track {
             name: slot.name,
             rate,
             length: start,
             clips,
+            volume: mix.level,
+            gain_points: mix.points,
         });
     }
     edit.validate_profile(embedded)?;

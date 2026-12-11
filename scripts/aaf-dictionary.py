@@ -10,6 +10,26 @@ with TemporaryDirectory() as temp:
     with aaf2.open(str(path), 'w', extensions=False) as f:
         # DataDefinition and ContainerFormat weak references use entries 2 and 3.
         assert f.weakref_index([2, 0x3b04, 0x2608]) == 3
+        # Reserve the indices used by the native writer before registering
+        # parameters, whose weak references can extend the table too.
+        assert f.weakref_index([2, 0x3b04, 0x2603]) == 4
+        assert f.weakref_index([2, 0x3b04, 0x2609]) == 5
+        # AMWA AS-01 §12.17 defines the mono operation. Stereo uses the
+        # separate SDK definition for one interleaved two-channel signal.
+        amplitude = f.create.ParameterDef('e4962321-2267-11d3-8a4c-0050040ef7d2',
+                                          'Amplitude multiplier', 'Amplitude multiplier', 'Rational')
+        f.dictionary.register_def(amplitude)
+        for uid, name in [('9d2ea894-0968-11d3-8a38-0050040ef7d2', 'Mono Audio Gain'),
+                          ('9d2ea895-0968-11d3-8a38-0050040ef7d2', 'Stereo Audio Gain')]:
+            operation = f.create.OperationDef(uid, name, name)
+            operation.media_kind = 'sound'
+            operation.number_inputs = 1
+            operation['Bypass'].value = 1
+            operation['IsTimeWarp'].value = False
+            operation.parameters.append(amplitude)
+            f.dictionary.register_def(operation)
+        f.dictionary.register_def(f.create.InterpolationDef(
+            '5b6c85a4-0ede-11d3-80a9-006008143e6f', 'Linear', 'Linear interpolation'))
         ident = f.header['IdentificationList'][0]
         ident['ProductName'].value = 'CrispAudio'
         ident['CompanyName'].value = 'CrispStrobe'
@@ -20,5 +40,9 @@ with TemporaryDirectory() as temp:
         ident['Date'].value = f.header['LastModified'].value = datetime.datetime(2000, 1, 1)
     with aaf2.open(str(path), 'r') as f:
         assert not list(f.content.mobs) and not list(f.content.essencedata)
-        assert f.weakref_table[2:] == [[2, 0x3b04, 0x2605], [2, 0x3b04, 0x2608]]
+        assert f.weakref_table[2:] == [[2, 0x3b04, pid]
+                                       for pid in (0x2605, 0x2608, 0x2603, 0x2609, 0x2604)]
+        for name in ('Mono Audio Gain', 'Stereo Audio Gain'):
+            parameter, = f.dictionary.lookup_operationdef(name).parameters
+            assert parameter.typedef == f.dictionary.lookup_typedef('Rational')
     (Path(__file__).resolve().parents[1] / 'aaf' / 'dictionary.aaf').write_bytes(path.read_bytes())

@@ -104,7 +104,7 @@ impl Collection {
             self.add("edit.fcpxml", fcpxml(&text, &mut links)?)?;
         }
         if let Some(mut edit) = docs.aaf {
-            edit.validate()?;
+            edit.prepare_export()?;
             let mut summaries = Vec::new();
             for source in &mut edit.sources {
                 checkpoint(&cancelled)?;

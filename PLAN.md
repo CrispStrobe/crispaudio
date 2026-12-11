@@ -62,6 +62,10 @@ both XML formats, independent linear edge fades to modern FCPXML and
 editable clip levels, fades, track volume and gain automation to OTIO
 through versioned CrispAudio metadata. Review imported levels and
 format-specific omissions before Apply or export.
+[IX-09b](docs/DELIVERY.md#aaf-levels-and-fades) exchanges editable AAF
+gain, mute, linear edge fades, track volume and automation. Choose separate
+faders, combined envelopes or dry cuts. Check the reader-specific losses
+in the [AAF matrix](docs/AAF_LIBRARY_EVALUATION.md#editable-gain).
 See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 for exact coverage and omissions.
 
@@ -72,7 +76,7 @@ channels, split panning, one-sample slips and actual handles. Test the
 extraction picker, moved packages and long recordings on each desktop OS.
 Check Mac-to-Windows and Windows-to-Mac moves. Compare real XML gain,
 mute and fade returns with the [stereo references](docs/TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
-Qualify editable AAF gain and compare actual Final Cut angle switches
+Verify real DAW gain and compare actual Final Cut angle switches
 against a continuous external recording. OTIOZ, collected derivatives
 and OMF 2 remain separate work. For IX-07b/c compare more native
 Premiere projects with matching editor-exported XML and OTIO files,

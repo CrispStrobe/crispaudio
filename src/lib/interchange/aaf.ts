@@ -1,4 +1,5 @@
-import type {CutTimeline} from './model';
+import type {CutAudio, CutMix, CutTimeline} from './model';
+import {mixLossWarnings, validCutAudio, validCutMix} from './audioLevels';
 import {supportsDropFrame, xmemlRate} from './xmemlTime';
 
 // Mirrors aaf/src/lib.rs. The Rust boundary validates every count and range.
@@ -19,6 +20,9 @@ interface Source {
   clock: Clock | null;
 }
 interface Clip {
+  gain?: number;
+  fadeIn?: number;
+  fadeOut?: number;
   name: string;
   source: number;
   start: number;
@@ -26,11 +30,14 @@ interface Clip {
   length: number;
 }
 interface Track {
+  volume?: number;
+  gainPoints?: {sample: number; value: number}[];
   name: string;
   rate: number;
   length: number;
   clips: Clip[];
 }
+export type AafLevels = 'separate' | 'combined' | 'dry';
 export interface AafEdit {
   name: string;
   clock: Clock | null;
@@ -55,6 +62,27 @@ function seconds(clock: Clock) {
   return (clock.frame + (clock.sub ? clock.sub[0] / clock.sub[1] : 0)) * clock.den / clock.num;
 }
 
+function clipAudio(c: Clip, rate: number): CutAudio | undefined {
+  if (c.gain === undefined && c.fadeIn === undefined && c.fadeOut === undefined) return;
+  const audio: CutAudio = {
+    gain: c.gain ?? 1, fadeInCurve: 'linear', fadeOutCurve: 'linear',
+    fadeInDuration: (c.fadeIn ?? 0) / rate, fadeOutDuration: (c.fadeOut ?? 0) / rate,
+  };
+  requireAaf(validCutAudio(audio, c.length / rate) && [c.fadeIn, c.fadeOut].every(n =>
+    n === undefined || Number.isSafeInteger(n)) && (c.fadeIn ?? 0) + (c.fadeOut ?? 0) <= c.length, 'invalidLevels');
+  return audio;
+}
+
+function trackMix(t: Track): CutMix | undefined {
+  if (t.volume === undefined && !t.gainPoints?.length) return;
+  const mix = {volume: t.volume ?? 1, automation: (t.gainPoints ?? []).map(({sample, value}) => {
+    requireAaf(Number.isSafeInteger(sample) && sample <= t.length, 'invalidLevels');
+    return {time: sample / t.rate, value};
+  })};
+  requireAaf(validCutMix(mix), 'invalidLevels');
+  return mix;
+}
+
 /** The same reviewed bindings, duration checks and Apply transaction as OTIO. */
 export function fromAaf(edit: AafEdit, warning: string): CutTimeline {
   const {clock} = edit;
@@ -70,9 +98,9 @@ export function fromAaf(edit: AafEdit, warning: string): CutTimeline {
       sourceDropFrame: src.clock?.drop, sourceStart: src.clock ? seconds(src.clock) : undefined,
     })),
     tracks: edit.tracks.map(track => ({
-      name: track.name, kind: 'Audio', enabled: true,
+      name: track.name, kind: 'Audio', enabled: true, mix: trackMix(track),
       clips: track.clips.map(c => ({
-        name: c.name, mediaKey: String(c.source), startTime: c.start / track.rate,
+        name: c.name, mediaKey: String(c.source), audio: clipAudio(c, track.rate), startTime: c.start / track.rate,
         sourceOffset: c.offset / track.rate, duration: c.length / track.rate,
       })),
     })),
@@ -82,9 +110,9 @@ export function fromAaf(edit: AafEdit, warning: string): CutTimeline {
 function requireAaf(ok: unknown, reason: string): asserts ok {
   if (!ok) throw new Error('otio.' + reason);
 }
-function samples(seconds: number, rate: number) {
+function samples(seconds: number, rate: number, reason = 'aafGrid') {
   const n = seconds * rate;
-  requireAaf(Number.isSafeInteger(Math.round(n)) && n >= 0 && Math.abs(n - Math.round(n)) <= 0.00005, 'aafGrid');
+  requireAaf(Number.isSafeInteger(Math.round(n)) && n >= 0 && Math.abs(n - Math.round(n)) <= 0.00005, reason);
   return Math.round(n);
 }
 function clock(start: number, fps: number, drop = false, hz?: number): Clock {
@@ -121,8 +149,67 @@ function clock(start: number, fps: number, drop = false, hz?: number): Clock {
   return {num, den, drop, frame: Number(units / divisor), sub: [Number(units % divisor), Number(divisor)]};
 }
 
+// AAF control times are normalized signed 32-bit rationals. Never round a
+// position to a different sample, even on long high-rate recordings.
+function requireTime(sample: number, length: number) {
+  let a = length, b = sample;
+  while (b) [a, b] = [b, a % b];
+  requireAaf(length / a <= 0x7fffffff, 'aafLevelGrid');
+}
+
+function level(value: number) {
+  const n = Math.round(value * 1e8);
+  requireAaf(n > 0 || value === 0, 'aafLevelRange');
+  return n / 1e8;
+}
+
+function setClipAudio(clip: Clip, audio: CutAudio, rate: number) {
+  requireAaf(validCutAudio(audio, clip.length / rate), 'invalidLevels');
+  const gain = level(audio.gain);
+  if (gain !== 1) clip.gain = gain;
+  const start = samples(audio.fadeInDuration, rate, 'aafLevelGrid');
+  const end = samples(audio.fadeOutDuration, rate, 'aafLevelGrid');
+  requireAaf((!start || audio.fadeInCurve === 'linear') && (!end || audio.fadeOutCurve === 'linear') &&
+    start + end <= clip.length, 'aafFadeShape');
+  if (start) { requireTime(start, clip.length); clip.fadeIn = start; }
+  if (end) { requireTime(end, clip.length); clip.fadeOut = end; }
+}
+
+function setTrackMix(track: Track, mix: CutMix, duration: number, combine: boolean) {
+  requireAaf(validCutMix(mix), 'invalidLevels');
+  // Readers which only apply one effect per track can use a combined
+  // envelope. Multiplication by a constant preserves every linear span.
+  const fold = combine && mix.automation.length > 0;
+  const volume = fold ? 1 : level(mix.volume);
+  if (volume !== 1) track.volume = volume;
+  if (!mix.automation.length) return;
+  const points: NonNullable<Track['gainPoints']> = [];
+  for (const [i, point] of mix.automation.entries()) {
+    const sample = samples(point.time, track.rate, 'aafLevelGrid');
+    const factor = fold ? mix.volume : 1;
+    const amplitude = point.value * factor;
+    requireAaf(amplitude <= 4 && (amplitude > 0 || factor === 0 || point.value === 0), 'aafCombinedRange');
+    const value = level(amplitude);
+    const previous = points.at(-1);
+    requireAaf(!previous || sample > previous.sample, 'aafLevelGrid');
+    // A one-sample linear segment preserves a step on the source sample
+    // grid. Do not add a duplicate point when the step is already adjacent.
+    if (previous && mix.automation[i - 1].curve === 'step' &&
+        sample > previous.sample + 1 && value !== previous.value) {
+      points.push({sample: sample - 1, value: previous.value});
+    }
+    points.push({sample, value});
+  }
+  requireAaf(points.length <= 10000, 'aafPoints');
+  const end = points.at(-1)!.sample;
+  requireAaf(end <= duration * track.rate + 0.00005, 'aafLevelGrid');
+  track.length = Math.max(track.length, end);
+  track.gainPoints = points;
+}
+
 /** Only enabled sound lanes are written. Keep any longer picture/mute tail as filler. */
-export function toAaf(cuts: CutTimeline): AafEdit {
+export function toAaf(cuts: CutTimeline, mode: AafLevels = 'separate'): AafEdit {
+  const dry = mode === 'dry';
   const fps = cuts.frameRate ?? 25;
   const edit: AafEdit = {
     name: cuts.name, clock: clock(cuts.globalStart, fps, cuts.dropFrame), tracks: [], sources: [],
@@ -146,7 +233,7 @@ export function toAaf(cuts: CutTimeline): AafEdit {
     used.set(key, index);
     return index;
   }
-  let items = 0;
+  let items = 0, points = 0;
   for (const track of cuts.tracks) {
     if (track.kind !== 'Audio' || !track.enabled || !track.clips.length) continue;
     const rate = edit.sources[source(track.clips[0].mediaKey)].rate;
@@ -159,16 +246,52 @@ export function toAaf(cuts: CutTimeline): AafEdit {
       requireAaf(start >= end && length > 0 && offset + length <= src.frames, 'aafGrid');
       items += start === end ? 1 : 2;
       end = start + length;
-      return {source: id, start, offset, length, name: c.name};
+      const clip: Clip = {source: id, start, offset, length, name: c.name};
+      if (c.audio && !dry) setClipAudio(clip, c.audio, rate);
+      return clip;
     });
-    edit.tracks.push({name: track.name, rate, length: end, clips});
+    const lane: Track = {name: track.name, rate, length: end, clips};
+    if (!dry && track.mix) {
+      requireAaf(clips.every(c => edit.sources[c.source].channels === edit.sources[clips[0].source].channels),
+        'aafLevelChannels');
+      setTrackMix(lane, track.mix, cuts.duration, mode === 'combined');
+      points += lane.gainPoints?.length ?? 0;
+      requireAaf(points <= 50000, 'aafPoints');
+    }
+    edit.tracks.push(lane);
   }
   requireAaf(edit.tracks.length, 'aafLinks');
   const longest = edit.tracks.reduce((a, b) => a.length / a.rate >= b.length / b.rate ? a : b);
   if (cuts.duration > longest.length / longest.rate) {
     const length = samples(cuts.duration, longest.rate);
-    if (length > longest.length) { longest.length = length; items++; }
+    longest.length = Math.max(length, longest.length);
+  }
+  for (const lane of edit.tracks) {
+    const last = lane.clips.at(-1)!;
+    if (last.start + last.length < lane.length) items++;
+    for (const point of lane.gainPoints ?? []) requireTime(point.sample, lane.length);
   }
   requireAaf(edit.tracks.length <= 128 && edit.sources.length <= 512 && items <= 10000, 'aafLimit');
   return edit;
+}
+
+/** Report exactly the processing delivered by the chosen desktop profile. */
+export function aafWarnings(cuts: CutTimeline, language: 'en' | 'de', mode: AafLevels = 'separate') {
+  if (mode === 'dry') return mixLossWarnings(cuts, 'AAF', language);
+  const tracks = cuts.tracks.filter(t => t.enabled && t.kind === 'Audio' && t.clips.length);
+  if (!tracks.some(t => t.mix || t.clips.some(c => c.audio))) return [];
+  const warnings = [language === 'de'
+    ? 'AAF lässt die PCM-Daten unverändert. Manche Programme ignorieren Stereopegel, Stummschaltung oder mehrere Pegeländerungen. Prüfe die Mischung und teste bei Bedarf getrennte Monospuren.'
+    : 'AAF leaves PCM unchanged. Some editors ignore stereo gain, mutes or stacked operations. Check the mix and try split mono tracks if needed.'];
+  if (mode === 'combined' && tracks.some(t => t.mix?.automation.length && t.mix.volume !== 1)) {
+    warnings.push(language === 'de'
+      ? 'AAF enthält den Spurpegel in den Automationspunkten. Der getrennte Spurregler steht nach dem Import auf 1.'
+      : 'AAF includes the track volume in each automation point. The separate fader returns at unity.');
+  }
+  if (tracks.some(t => t.mix?.automation.some(p => p.curve === 'step' || p.shapeReview))) {
+    warnings.push(language === 'de'
+      ? 'AAF überträgt die Pegelpunkte linear. Sprünge werden zu Rampen über ein Sample. Bearbeitungshinweise zur Kurvenform entfallen.'
+      : 'AAF uses linear gain points. Steps become one-sample ramps. Curve editing notes are omitted.');
+  }
+  return warnings;
 }

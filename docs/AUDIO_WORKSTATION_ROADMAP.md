@@ -135,8 +135,10 @@ selected media and adds tracks in one Undo step. The
 [independent checks](TIMELINE_INTERCHANGE.md#verification-matrix) cover
 basic xmeml dissolves, Premiere source ticks, FCPXML connected lanes and
 sample-level timing. [IX-09a](DELIVERY.md#editable-audio-levels) adds
-reviewed gains, fades and OTIO track envelopes. Twelve Chromium stereo
-renders cover both XML and both OTIO profiles at three rates.
+reviewed gains, fades and OTIO track envelopes.
+[IX-09b](DELIVERY.md#aaf-levels-and-fades) adds native AAF clip and track
+gain with independent and combined faders. Eighteen Chromium stereo
+renders cover both XML, both OTIO and both processed AAF profiles at three rates.
 Compare real editor returns against the generated
 slate and stereo reference.
 

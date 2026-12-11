@@ -24,6 +24,7 @@ def verify_aaf(browser, url, folder, lang, native):
     source = root / 'Tür #1.wav'
     moved = root / 'moved' / source.name
     original = root / 'source.aaf'
+    processed = root / 'processed.aaf'
     output = root / 'export.aaf'
     portable = Path(native).with_name('portable' + Path(native).suffix)
     collected = root / 'Übergabe #3'
@@ -44,6 +45,14 @@ def verify_aaf(browser, url, folder, lang, native):
             Cut('', None, 0, 1), Cut('End', audio, 4095, 1)]
     expected = Edit('AAF review', Clock(Fraction(3600), Fraction(25), False), [Track('Boom', 48000, cuts)])
     write_aaf(original, expected, {audio.url: read_pcm(source).summary})
+    # Exercise the actual writer and reader on both sides of the Delivery
+    # workflow. Check a dry compatibility export and an editable split return.
+    wet = json.loads(subprocess.check_output([native, 'read', original], timeout=20))
+    lane, = wet['tracks']
+    lane.update(volume=.5, gainPoints=[dict(sample=0, value=.5), dict(sample=83, value=1)])
+    lane['clips'][0].update(gain=.75, fadeIn=1, fadeOut=97)
+    lane['clips'][1].update(gain=0)
+    subprocess.run([native, 'write', processed, source], input=json.dumps(wet).encode(), check=True, timeout=20)
     source.rename(moved)
     calls = []
     errors = []
@@ -58,7 +67,7 @@ def verify_aaf(browser, url, folder, lang, native):
                 return [str(moved)]
             name = options['filters'][0]['name']
             if name == 'AAF' and not options['multiple']:
-                return str(returned_aaf if returned_aaf.exists() else original)
+                return str(returned_aaf if returned_aaf.exists() else processed)
             if name == 'Audio' and not options['multiple']:
                 return str(moved)
             if name == 'WAV' and options['multiple']:
@@ -89,8 +98,8 @@ def verify_aaf(browser, url, folder, lang, native):
         if cmd == 'export_portable':
             subprocess.check_output([portable], input=pending.pop(args['token']), timeout=20)
             return None
-        if cmd == 'import_linked_aaf' and args['path'] == str(original):
-            return json.loads(subprocess.check_output([native, 'read', original], timeout=20))
+        if cmd == 'import_linked_aaf' and args['path'] == str(processed):
+            return json.loads(subprocess.check_output([native, 'read', processed], timeout=20))
         if cmd == 'export_linked_aaf' and args['output'] == str(output) and args['selected'] == [str(moved)]:
             assert [s['url'] for s in args['edit']['sources']] == [moved.as_uri()]
             subprocess.run([native, 'write', output, moved], input=json.dumps(args['edit']).encode(),
@@ -122,6 +131,11 @@ def verify_aaf(browser, url, folder, lang, native):
             assert args.pop('requestId') and args == {'path': str(returned_aaf), 'output': str(extracted)}
             edit = json.loads(subprocess.check_output([native, 'extract', returned_aaf, extracted], timeout=20))
             assert len(edit['tracks']) == 2
+            for track in edit['tracks']:
+                assert 'volume' not in track
+                assert track['gainPoints'] == [dict(sample=0, value=.25), dict(sample=83, value=.5)]
+                a, b = track['clips']
+                assert (a['gain'], a['fadeIn'], a['fadeOut'], b['gain']) == (.75, 1, 97, 0)
             assert [s['url'] for s in edit['sources']] == [p.as_uri() for p in extracted_files]
             return edit
         errors.append(cmd)
@@ -146,12 +160,19 @@ def verify_aaf(browser, url, folder, lang, native):
         button('Import linked AAF', 'Verknüpftes AAF importieren').click()
         panel.get_by_text('AAF review', exact=True).wait_for()
         apply = button('Add as new tracks', 'Als neue Spuren hinzufügen')
+        assert panel.get_by_role('checkbox', name='Importierte Pegel' if de else 'Apply imported gain').is_checked()
         assert apply.is_disabled() and calls == ['plugin:dialog|open', 'import_linked_aaf']
         panel.get_by_role('button', name='Datei wählen · Audio' if de else 'Choose file · Audio').click()
         apply.click()
         panel.get_by_text('Spuren hinzugefügt.' if de else 'Tracks added.').wait_for()
         button('Review cut exchange', 'Schnittaustausch prüfen').click()
         panel.get_by_role('combobox').select_option('aaf')
+        def mode(en, german):
+            return panel.get_by_role('radio', name=german if de else en, exact=True)
+        assert mode('Keep track faders and automation separate', 'Spurregler und Automation getrennt übernehmen').is_checked()
+        dry = mode('Cuts and gaps only', 'Nur Schnitte und Pausen')
+        dry.check()
+        panel.get_by_text('Stumme Abschnitte' if de else 'Silent passages').wait_for()
         save = button('Save linked AAF', 'Verknüpftes AAF speichern')
         assert save.is_disabled() and not output.exists()
         button('Select original recordings', 'Originalaufnahmen auswählen').click()
@@ -179,6 +200,9 @@ def verify_aaf(browser, url, folder, lang, native):
                 assert copied.readframes(frames) == samples[44 + 4 * offset:44 + 4 * (offset + frames)]
         trimmed, = read_aaf(package / 'edit.aaf', set()).tracks
         assert [(item.offset, item.source.frames) for item in trimmed.items if item.source] == [(0, 2049), (0, 1)]
+        mode('Combine each track fader with its automation', 'Spurregler in die Automation einrechnen').check()
+        assert save.is_disabled()
+        button('Select original recordings', 'Originalaufnahmen auswählen').click()
         panel.get_by_role('radio', name='Gekürzten PCM-Ton mit Schnittreserven einbetten' if de
                           else 'Embed trimmed PCM with handles').check()
         panel.get_by_role('combobox', name='Stereoaufnahmen' if de else 'Stereo recordings').select_option('split')
@@ -196,6 +220,7 @@ def verify_aaf(browser, url, folder, lang, native):
         button('Collect originals', 'Originaldateien sammeln').click()
         panel.get_by_role('checkbox', name='FCPXML 1.10').check()
         panel.get_by_role('checkbox', name='AAF · PCM').check()
+        dry.check()
         panel.get_by_role('textbox', name='Neuer Ordnername' if de else 'New folder name').fill(collected.name)
         check = button('Choose destination and check files', 'Ziel wählen und Dateien prüfen')
         assert check.is_disabled()
@@ -220,6 +245,8 @@ def verify_aaf(browser, url, folder, lang, native):
         copy, = (relocated / 'media').iterdir()
         assert copy.read_bytes() == samples
         timeline = otio.adapters.read_from_file(str(relinked / 'edit.otio'))
+        assert timeline.tracks[0].metadata['crispaudio']['mix']['volume'] == .5
+        assert list(timeline.find_clips())[1].metadata['crispaudio']['audio']['gain'] == 0
         assert [c.media_reference.target_url for c in timeline.find_clips()] == [copy.as_uri()] * 2
         xml = ET.parse(relinked / 'edit.fcpxml')
         assert [r.get('src') for r in xml.iter('media-rep')] == [copy.as_uri()]

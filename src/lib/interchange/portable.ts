@@ -1,7 +1,6 @@
 import type {AudioSource, TimelineProject} from '../../types/audio';
-import {mixLossWarnings} from './audioLevels';
 import {writeOtio} from '../cutInterchange';
-import {toAaf, type AafEdit} from './aaf';
+import {aafWarnings, toAaf, type AafEdit, type AafLevels} from './aaf';
 import {projectCuts} from './projectCuts';
 import {OTIO_MAX_BYTES} from './readOtio';
 import {writeFcpxml} from './writeFcpxml';
@@ -15,6 +14,7 @@ export interface PortableFormats {
   schema: 'Clip.1' | 'Clip.2';
   fcpxml: boolean;
   aaf: boolean;
+  aafLevels?: AafLevels;
 }
 
 interface Documents {
@@ -35,8 +35,10 @@ export function portableDocuments({project, sources}: Snapshot, formats: Portabl
       warnings.add(value.startsWith(format) ? value : format + ' · ' + value);
     }
   }
-  if (formats.aaf) addWarnings('AAF', mixLossWarnings(cuts, 'AAF', language));
-  if (formats.aaf) documents.aaf = toAaf(cuts);
+  if (formats.aaf) {
+    documents.aaf = toAaf(cuts, formats.aafLevels);
+    addWarnings('AAF', aafWarnings(cuts, language, formats.aafLevels));
+  }
   const media = formats.otio || formats.fcpxml ? cuts.media : documents.aaf!.sources;
   if (!media.length) throw new Error('otio.portableEmpty');
   const links = new Set<string>();

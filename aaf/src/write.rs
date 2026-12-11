@@ -27,7 +27,7 @@ fn uid() -> Id {
 fn rate(n: u32, d: u32) -> Vec<u8> {
     [n.to_le_bytes(), d.to_le_bytes()].concat()
 }
-fn weak(index: u8, id: [u8; 16]) -> Vec<u8> {
+pub(super) fn weak(index: u8, id: [u8; 16]) -> Vec<u8> {
     let mut v = vec![index, 0, 1, 27, 16];
     v.extend(id);
     v
@@ -87,7 +87,7 @@ fn timecode(
     part.set(0x1503, [tc.drop as u8]);
     db.store(part)
 }
-fn sound(ob: &mut Object, len: u64) {
+pub(super) fn sound(ob: &mut Object, len: u64) {
     ob.put(0x201, 2, weak(2, SOUND));
     ob.set(0x202, len.to_le_bytes());
 }
@@ -179,8 +179,26 @@ fn streams(db: &mut Storage, ids: &[Id]) -> Result<Vec<String>> {
     Ok(paths)
 }
 
-fn sequence(db: &mut Storage, path: &str, t: &Track, masters: &[Id]) -> Result<()> {
-    let mut seq = db.create(path, 0xf)?;
+fn sequence(
+    db: &mut Storage,
+    path: String,
+    t: &Track,
+    masters: &[Id],
+    sources: &[Source],
+) -> Result<()> {
+    let path = if let Some(first) = t.clips.first() {
+        gain::wrap(
+            db,
+            path,
+            t.length,
+            sources[first.source].channels,
+            t.volume,
+            &t.gain_points,
+        )?
+    } else {
+        path
+    };
+    let mut seq = db.create(&path, 0xf)?;
     sound(&mut seq, t.length);
     let base = seq.link(0x1001, 0x32, "Components");
     let mut count = 0;
@@ -194,9 +212,18 @@ fn sequence(db: &mut Storage, path: &str, t: &Track, masters: &[Id]) -> Result<(
             count += 1;
         }
         if let Some(c) = next {
+            let (level, points) = c.envelope();
+            let input = gain::wrap(
+                db,
+                format!("{base}{{{count:x}}}"),
+                c.length,
+                sources[c.source].channels,
+                level,
+                &points,
+            )?;
             clip(
                 db,
-                &format!("{base}{{{count:x}}}"),
+                &input,
                 masters[c.source],
                 c.offset,
                 c.length,
@@ -336,7 +363,7 @@ fn build(
             rate(t.rate, 1),
             i as u32 + 1,
         )?;
-        sequence(&mut db, &path, t, &masters)?;
+        sequence(&mut db, path, t, &masters, &edit.sources)?;
     }
     db.index(base, ids.len(), Some((0x4401, &ids)))?;
     let paths = if bits.is_some() {

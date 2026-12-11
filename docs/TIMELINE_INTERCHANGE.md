@@ -212,7 +212,7 @@ Premiere timing comparisons to the interchange job.
 
 | Path | Verified | Remaining |
 | --- | --- | --- |
-| Desktop AAF | [Rust](../aaf/src/lib.rs) and the [Python tests](../scripts/test-native-aaf.py) read each other's mono WAV and stereo AIFF, including mixed track rates, file clocks, reels and one-sample gaps. Missing media, mismatched lengths, broken chains, fades and overwrites fail. [Independent evidence](AAF_LIBRARY_EVALUATION.md) covers 12 Python exports, 12 Rust relinks, 20 Rust packages, four Craft-authored AAFs and one deliberately shifted edit. | Open linked AAFs on each desktop OS, test real picker permissions, then check audible output, channel order and slip limits in a DAW. |
+| Desktop AAF | [Rust](../aaf/src/lib.rs) and the [Python tests](../scripts/test-native-aaf.py) read each other's mono WAV and stereo AIFF, including mixed track rates, file clocks, reels and one-sample gaps. Missing media, mismatched lengths, broken chains, unsupported SourceClip fade fields and overwrites fail. [Independent evidence](AAF_LIBRARY_EVALUATION.md) covers 12 Python exports, 12 Rust relinks, 20 Rust packages, four Craft-authored AAFs and one deliberately shifted edit. | Open linked AAFs on each desktop OS, test real picker permissions, then check audible output, channel order and slip limits in a DAW. |
 | Native AAF handles | [Rust package](../aaf/src/package.rs), [filesystem tests](../aaf/src/package/tests.rs) and [job tests](../aaf/src/package/queue.rs) cover all five handle lengths, byte counts, odd padding, fractional clocks, changed sources, cancellation during copying and after readback, space and destination collisions. 16 crate tests passed on Linux. Standalone cross-checks compiled for Windows x64 and Apple silicon. [Python comparisons](../scripts/test-native-aaf.py) matched complete WAV bytes, AIFF channel order, mixed rates and rebased offsets. | Run real desktop dialogs on each OS, stress large media, disconnects and low space. Absolute links require relinking after relocation. No automatic path remapping. |
 | Embedded AAF and split mono | [Native extractor](../aaf/src/package/extract.rs), [pyaaf2 cases](../scripts/test-embedded-aaf.py) and [Craft](AAF_LIBRARY_EVALUATION.md) verify both directions. The 54 embedded Craft cases add all five handle choices, split and single-channel selection, 24-bit signed ramps, raw windows and exact cut ranges. The independent Python suite detects a changed right-channel sample. | [Streaming profile](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions) supports 1,984 MiB of PCM in less than 2 GiB. Verify real DAW acceptance, panning and file grants. |
 | Portable edits | [Independent checks](../scripts/test-portable.py) cover seven format selections and both OTIO schemas. Across 11 packages, readers checked 20 documents before and 20 after moving without originals. One-sample edits, fractional source clocks, same-name collisions, duplicate bytes, Unicode and literal percent signs are included. EN and DE browser tests use the Rust examples. | The synthetic MOV tests transport only. Validate decoding and editor behavior on actual Mac and Windows handoffs. |
@@ -542,6 +542,26 @@ rate. Both OTIO schemas share the OTIO reference. Then move an edge by
 one sample and check that the comparator detects a difference in audible
 content. Record the editor, platform, relink steps and actual results.
 Keep unsupported real-editor mappings open until a return is measured.
+
+**IX-09b · [Native AAF levels](DELIVERY.md#aaf-levels-and-fades)** extends
+the same review to linked, trimmed, embedded, split and portable PCM.
+[Reader comparisons](AAF_LIBRARY_EVALUATION.md#editable-gain) distinguish
+interpreted gain from original sample bytes and expose reader-specific
+losses. Run with the interchange dependencies and Playwright installed.
+
+```sh
+cargo build --locked --manifest-path aaf/Cargo.toml --examples
+python3 scripts/test-aaf-levels.py aaf/target/debug/examples/exchange --otio
+python3 scripts/verify-level-renders.py --native aaf/target/debug/examples/exchange --output LevelsAAF
+```
+
+Compare `split-48000.aaf` (combined volume, two mono lanes) and
+`embedded-48000.aaf` (separate controls, stereo) with
+`aaf-48000-reference.wav`. Both use zero handles. Hard-pan the split
+channels and render from zero to two seconds. The linked versions
+`aaf-48000.aaf` and `combined-48000.aaf` use absolute paths. The test
+renders the linked versions through Chromium. The standalone AAF
+suite checks embedded windows and control values separately.
 
 - Add transitions, automation, opacity, transforms, retiming, reverse, freeze
   frames, captions and SRT/VTT sidecars, titles, multicam choices and nested

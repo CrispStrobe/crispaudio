@@ -1,5 +1,16 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · AAF gain and automation
+
+- Start with [AAF levels](DELIVERY.md#aaf-levels-and-fades), the
+  [reader matrix](AAF_LIBRARY_EVALUATION.md#editable-gain) and the
+  [render commands](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
+  Keep the fader and envelope separately editable by default. Test combined
+  gain with split mono in readers that miss stereo or nested operations.
+- Confirm original PCM against the extracted media even on muted cuts.
+  Keep the cuts-only path and the offline Python converter covered.
+  Real DAW audition, re-export and native picker permissions remain open.
+
 ### 11 December 2026 · Final Cut source selections
 
 - See [Delivery](DELIVERY.md#synchronized-clips-and-camera-angles) and
@@ -22,9 +33,7 @@
 - Preserve the source trim guard for edge fades and placement guard for
   absolute gain automation. Confirm unknown metadata versions and losses
   appear in the review. Count gaps and repeated missing references on export.
-- Next compare actual FCPXML, xmeml and OTIO returns. Qualify AAF gain
-  separately with independent OperationGroup readers and existing sample
-  checks.
+- Next compare actual FCPXML, xmeml, AAF and OTIO editor returns.
 
 ### 11 December 2026 · Portable edits and streaming AAF
 

@@ -378,6 +378,35 @@ fn split_limits_count_output_lanes_and_cut_windows() {
 }
 
 #[test]
+fn split_duplicates_processing_and_counts_both_envelopes() {
+    let mut f = Fixture::new();
+    f.stereo();
+    let lane = &mut f.edit["tracks"][0];
+    lane["length"] = json!(10_000);
+    lane["volume"] = json!(0.5);
+    lane["clips"][1]["gain"] = json!(0.0);
+    lane["clips"][1]["fadeOut"] = json!(1);
+    lane["gainPoints"] = Value::Array(
+        (0..10_000)
+            .map(|sample| json!({"sample":sample,"value":1}))
+            .collect(),
+    );
+    f.edit["tracks"] = json!(vec![lane.clone(); 3]);
+    assert!(f.embedded(0, Channels::Keep).is_ok());
+    assert!(f.embedded(0, Channels::Split).is_err());
+    f.edit["tracks"].as_array_mut().unwrap().pop();
+    let plan = f.embedded(0, Channels::Split).unwrap();
+    assert_eq!(plan.edit.tracks.len(), 4);
+    for track in &plan.edit.tracks {
+        assert_eq!(track.volume, 0.5);
+        assert_eq!(track.clips[1].gain, 0.0);
+        assert_eq!(track.clips[1].fade_out, 1);
+        assert_eq!(track.gain_points.len(), 10_000);
+    }
+    f.assert_clean();
+}
+
+#[test]
 fn extraction_rejects_invalid_stream_byte_order_and_index() {
     let f = Fixture::new();
     f.embedded(0, Channels::Keep).unwrap().export().unwrap();

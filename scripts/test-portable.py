@@ -16,9 +16,10 @@ import unittest
 import wave
 from xml.etree import ElementTree as ET
 
+import aaf2
 import opentimelineio as otio
 
-from aaf_exchange import read_aaf
+from aaf_exchange import get_timecode, resolve_source
 from exchange_bridge import ROOT
 
 
@@ -151,20 +152,43 @@ class Portable(unittest.TestCase):
             self.assertEqual(seconds(clip, 'duration') * HZ, length)
 
     def check_aaf(self, directory, urls):
-        edit = read_aaf(directory / 'edit.aaf', set())
-        self.assertEqual((edit.name, edit.clock.start), (TITLE, 3600))
-        audio, = edit.tracks
-        self.assertEqual(audio.rate, HZ)
-        at = 0
-        placements = []
-        for item in audio.items:
-            if item.source:
-                src = item.source
-                placements.append((src.url, src.reel, src.clock.start * HZ, at, item.offset, item.length))
-            at += item.length
-        self.assertEqual(at, HZ)
-        self.assertEqual(placements, [(urls[i], f'R{i}', origin(i), start, offset, length)
-                                      for i, start, offset, length in CUTS])
+        # Independent pyaaf2 inspection of the actual operation hierarchy
+        # before and after relocation. The optional dry converter rejects it.
+        def operation(group):
+            self.assertIsInstance(group, aaf2.components.OperationGroup)
+            param, = group.parameters
+            child, = group.segments
+            self.assertEqual(child.length, group.length)
+            return child, param
+
+        def points(parameter, length):
+            return [(Fraction(pt['Time'].value) * length, pt.value) for pt in parameter.pointlist]
+
+        with aaf2.open(str(directory / 'edit.aaf'), 'r') as f:
+            comp, = f.content.compositionmobs()
+            self.assertEqual((comp.name, get_timecode(comp).start), (TITLE, 3600))
+            audio, = [slot for slot in comp.slots if slot.media_kind == 'Sound']
+            self.assertEqual(audio.edit_rate, HZ)
+            envelope, fader = operation(audio.segment)
+            self.assertEqual(fader.value, .75)
+            seq, lane = operation(envelope)
+            self.assertEqual(points(lane, seq.length), [(0, .3), (82, .3), (83, 1)])
+            at = 0
+            placements = []
+            for item in seq.components:
+                if not isinstance(item, aaf2.components.Filler):
+                    if len(placements) == 0:
+                        item, fade = operation(item)
+                        self.assertEqual(points(fade, item.length), [(0, 0), (1, .5), (1952, .5), (2049, 0)])
+                    elif len(placements) == 1:
+                        item, mute = operation(item)
+                        self.assertEqual(mute.value, 0)
+                    src = resolve_source(item.mob, item.slot_id, HZ)
+                    placements.append((src.url, src.reel, src.clock.start * HZ, at, item.start, item.length))
+                at += item.length
+            self.assertEqual(at, HZ)
+            self.assertEqual(placements, [(urls[i], f'R{i}', origin(i), start, offset, length)
+                                          for i, start, offset, length in CUTS])
 
     def check_package(self, root, output, preview, formats):
         expected = {f'edit.{key}' for key in formats}

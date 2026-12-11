@@ -8,6 +8,7 @@ use std::{
     path::Path,
 };
 
+mod gain;
 pub mod package;
 mod pcm;
 mod read;
@@ -66,19 +67,39 @@ pub struct Source {
     clock: Option<Clock>,
 }
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Clip {
     source: usize,
     name: String,
     start: u64,
     offset: u64,
     length: u64,
+    #[serde(default = "gain::unity", skip_serializing_if = "gain::is_unity")]
+    gain: f64,
+    #[serde(default, skip_serializing_if = "gain::zero")]
+    fade_in: u64,
+    #[serde(default, skip_serializing_if = "gain::zero")]
+    fade_out: u64,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct GainPoint {
+    sample: u64,
+    value: f64,
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Track {
     name: String,
     rate: u32,
     length: u64,
     clips: Vec<Clip>,
+    #[serde(default = "gain::unity", skip_serializing_if = "gain::is_unity")]
+    volume: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    gain_points: Vec<GainPoint>,
 }
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct Edit {
@@ -146,12 +167,16 @@ impl Edit {
         }
         let mut seen = HashSet::new();
         let mut count = 0;
+        let mut points = 0;
         for track in &self.tracks {
             check(
                 label(&track.name)
                     && (8000..=384000).contains(&track.rate)
                     && (1..=MAX_SECONDS * track.rate as u64).contains(&track.length),
             )?;
+            points += track.gain_points.len();
+            check(points <= gain::MAX_POINTS)?;
+            track.validate_mix(&self.sources)?;
             let mut at = 0;
             for clip in &track.clips {
                 let src = self.sources.get(clip.source).ok_or_else(invalid)?;
@@ -167,6 +192,7 @@ impl Edit {
                         && clip.length <= track.length
                         && clip.start <= track.length - clip.length,
                 )?;
+                clip.validate_gain()?;
                 seen.insert(clip.source);
                 count += 1 + usize::from(clip.start > at);
                 at = clip.start + clip.length;
@@ -194,8 +220,8 @@ fn load(path: &Path) -> Result<Vec<u8>> {
 
 /// Read only the files from the explicit selection. Publish only a fully closed,
 /// independently reopened composition, with no replacement of existing entries.
-pub fn export(edit: Edit, selected: &[String], target: &Path) -> Result<()> {
-    edit.validate()?;
+pub fn export(mut edit: Edit, selected: &[String], target: &Path) -> Result<()> {
+    edit.prepare_export()?;
     check(
         target
             .extension()

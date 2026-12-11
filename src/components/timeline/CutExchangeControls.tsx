@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useProjectStore } from '../../stores/projectStore';
 import { useUIStore } from '../../stores/uiStore';
-import {levelCounts, mixLossWarnings} from '../../lib/interchange/audioLevels';
+import {levelCounts} from '../../lib/interchange/audioLevels';
 import { cutInterchange } from '../../lib/cutInterchange';
 import { saveText } from '../../lib/transcript';
 import { readOtio, OTIO_MAX_BYTES } from '../../lib/interchange/readOtio';
@@ -11,7 +11,8 @@ import { assembleCutImport, chooseCutMedia, chooseExtractedWavs, type CutReview,
 import type { CutMedia, CutTimeline } from '../../lib/interchange/model';
 import {invoke} from '@tauri-apps/api/core';
 import {open} from '../../lib/nativeDialog';
-import {aafFolderPath, fromAaf, toAaf, validAafFolder, type AafEdit} from '../../lib/interchange/aaf';
+import {aafFolderPath, aafWarnings, fromAaf, toAaf, validAafFolder, type AafEdit, type AafLevels} from '../../lib/interchange/aaf';
+import {AafLevelOptions} from './AafLevelOptions';
 import {AafExportControls, type AafDelivery} from './AafExportControls';
 import {PortableControls, type PortableSession} from './PortableControls';
 import {PremiereInspector} from './PremiereInspector';
@@ -155,6 +156,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [output, setOutput] = useState<ExportReview>();
   const [exporting, setExporting] = useState(false);
   const [schema, setSchema] = useState<ExportFormat>('Clip.1');
+  const [aafLevels, setAafLevels] = useState<AafLevels>('separate');
   const [keepLevels, setKeepLevels] = useState(true);
   const [audioOnly, setAudioOnly] = useState(false);
   const [page, setPage] = useState(0);
@@ -475,9 +477,10 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     }
   }
 
-  function preview(format: ExportFormat, laneIndex?: number) {
+  function preview(format: ExportFormat, laneIndex?: number, mode: AafLevels = 'separate') {
     reset();
     setSchema(format);
+    setAafLevels(mode);
     setExporting(true);
     pending.current = new AbortController();
     const {project, sources} = useProjectStore.getState();
@@ -488,8 +491,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     try {
       if (format === 'aaf') {
         const cuts = projectCuts(project, sources, language);
-        const edit = toAaf(cuts);
-        const warnings = [t('otio.aafNotice'), ...mixLossWarnings(cuts, 'AAF', language), ...cuts.warnings];
+        const edit = toAaf(cuts, mode);
+        const warnings = [t('otio.aafNotice'), ...aafWarnings(cuts, language, mode), ...cuts.warnings];
         if (edit.sources.some(s => s.clock?.sub)) warnings.push(t('otio.aafSubframe'));
         setOutput({...summary, aaf: {edit, signal: pending.current.signal, id: crypto.randomUUID()},
           text: '', tracks: edit.tracks.length, warnings, markers: 0,
@@ -525,7 +528,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : t('otio.failed');
-      setError(message.startsWith('otio.aaf') ? t(message) : message);
+      setError(message.startsWith('otio.') ? t(message) : message);
     }
   }
 
@@ -570,6 +573,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     const details = output ? {
       direction: 'export', format: delivery?.embedded ? 'Embedded PCM AAF' : formats[schema][0], sequence: output.name,
       aaf: output.aaf?.edit,
+      aafLevels: output.aaf ? aafLevels : undefined,
       aafDelivery: output.aaf && (delivery ?? {handles: null}),
       pictureTrack: output.pictureTrack, reels: output.reels,
       fps: output.fps, dropFrame: output.dropFrame, startSeconds: output.start,
@@ -776,6 +780,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           <option value="edl">CMX 3600 · EDL</option>
         </select>
       </label>
+      {schema === 'aaf' && <AafLevelOptions value={aafLevels} disabled={busy}
+        onChange={mode => preview('aaf', undefined, mode)}/>}
       {schema === 'edl' && lanes.length > 0 && <label className="flex flex-wrap items-center gap-2">
         {t('otio.edlLane')}
         <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" value={selectedLane ?? ''}

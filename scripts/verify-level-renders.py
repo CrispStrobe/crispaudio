@@ -13,6 +13,7 @@ import math
 import os
 from pathlib import Path
 import struct
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import wave
@@ -87,7 +88,7 @@ def reference(hz, source, profile):
                     gain *= frame / head
                 if count - frame < tail:
                     gain *= (count - frame) / tail
-            if profile == 'otio':
+            if profile in ('otio', 'aaf'):
                 if at < hz//5:
                     envelope = .5 + .5 * at / (hz//5)
                 elif 3*hz//5 <= at < 7*hz//5:
@@ -100,7 +101,31 @@ def reference(hz, source, profile):
     return data
 
 
-def check(folder, page, hz):
+def exchange_aaf(native, folder, edit, profile):
+    # The bridge fixes all paths to synthetic inputs. Do not open locators
+    # selected by JS. Require exact native readback before rendering.
+    hz = edit['tracks'][0]['rate']
+    assert hz in (44100, 48000, 96000)
+    wav = folder / f'stereo-{hz}.wav'
+    assert profile in ('aaf', 'combined')
+    split = profile == 'combined'
+    assert ('volume' in edit['tracks'][0]) != split
+    linked = folder / f'{profile}-{hz}.aaf'
+    data = json.dumps(edit).encode()
+    subprocess.run([native, 'write', linked, wav], input=data, check=True, timeout=30)
+    restored = json.loads(subprocess.check_output([native, 'read', linked], timeout=30))
+    assert restored == edit
+    # Supply a self-contained variant for external workstation checks.
+    with TemporaryDirectory(dir=folder) as temp:
+        package = Path(temp) / 'embedded'
+        subprocess.run([native, 'embed', package, '0', 'split' if split else 'keep', wav], input=data,
+                       stdout=subprocess.PIPE, check=True, timeout=30)
+        variant = 'split' if split else 'embedded'
+        shutil.move(str(package / 'edit.aaf'), folder / f'{variant}-{hz}.aaf')
+    return restored
+
+
+def check(folder, page, hz, native):
     project = fixture(hz)
     # Unequal channels with a phase offset make a swapped side or one-sample
     # move observable. Use integer source values for the independent renderer.
@@ -109,14 +134,18 @@ def check(folder, page, hz):
     path = folder / f'stereo-{hz}.wav'
     put(path, hz, source)
     results = page.evaluate("""async input => (await import('/scripts/render-levels.mjs')).exchange(input)""",
-                            dict(project=project, name=path.name, wav=base64.b64encode(path.read_bytes()).decode()))
-    assert len(results) == 4
+                            dict(project=project, name=path.name, linkedPath=str(path) if native else None,
+                                 wav=base64.b64encode(path.read_bytes()).decode()))
+    assert len(results) == (6 if native else 4)
     evidence = []
     for key, result in results.items():
         profile = 'otio' if key.startswith('Clip.') else key
+        if key == 'combined':
+            profile = 'aaf'
         suffix = 'xml' if key == 'xmeml' else profile
         edit = folder / f'{key}-{hz}.{suffix}'
-        edit.write_text(result['text'], encoding='utf-8')
+        if profile != 'aaf':
+            edit.write_text(result['text'], encoding='utf-8')
         expected = reference(hz, source, profile)
         baseline = folder / f'{profile}-{hz}-reference.wav'
         put(baseline, hz, (round(v * SCALE) for v in expected))
@@ -134,14 +163,17 @@ def check(folder, page, hz):
     return evidence
 
 
-def run(folder):
+def run(folder, native):
+    folder = folder.absolute()
     with vite() as url, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'))
         try:
             page = browser.new_page()
+            if native:
+                page.expose_function('exchangeAaf', lambda text, profile: exchange_aaf(native, folder, json.loads(text), profile))
             page.route(url, lambda route: route.fulfill(content_type='text/html', body='<!doctype html>'))
             page.goto(url)
-            renders = [item for hz in (44100, 48000, 96000) for item in check(folder, page, hz)]
+            renders = [item for hz in (44100, 48000, 96000) for item in check(folder, page, hz, native)]
             (folder / 'verification.json').write_text(json.dumps(dict(
                 renderer='CrispAudio TimelineEngine, Chromium ' + browser.version, renders=renders),
                 ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
@@ -152,10 +184,12 @@ def run(folder):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
-    destination = parser.parse_args().output
+    parser.add_argument('--native', type=Path, help='Also test the Rust AAF exchange executable')
+    args = parser.parse_args()
+    destination = args.output
     if destination:
         destination.mkdir()
-        run(destination)
+        run(destination, args.native)
     else:
         with TemporaryDirectory() as temp:
-            run(Path(temp))
+            run(Path(temp), args.native)

@@ -1057,3 +1057,40 @@ it('reviews each repeated camera choice, reports only selected cuts and undoes t
   act(() => useProjectStore.temporal.getState().undo());
   expect(useProjectStore.getState().project.tracks).toHaveLength(0);
 });
+it('reviews AAF levels, preserves them in Apply and resets approvals when switching to cuts only', async () => {
+  const edit = {...aaf, tracks: [{...aaf.tracks[0], volume: .5,
+    gainPoints: [{sample: 0, value: .25}, {sample: 321, value: 1}],
+    clips: [{...aaf.tracks[0].clips[0], gain: 0, fadeIn: 5, fadeOut: 7}]}]};
+  render(<CutExchangeControls desktop/>);
+  open.mockResolvedValueOnce('/levels.aaf');
+  invoke.mockResolvedValueOnce(edit);
+  saveText.mockResolvedValue(undefined);
+  fireEvent.click(button('otio.importAaf'));
+  await screen.findByText('AAF import');
+  expect(screen.getByLabelText('otio.keepLevels')).toBeChecked();
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[0][0]).audioLevels).toMatchObject({
+    enabled: true, gains: 1, fades: 2, faders: 1, points: 2,
+  });
+  fireEvent.click(button('otio.apply'));
+  expect(useProjectStore.getState().project.tracks[0]).toMatchObject({
+    volume: .5, automation: [{time: 0, value: .25}, {time: 321/48000, value: 1}],
+    segments: [{gain: 0, fadeInDuration: 5/48000, fadeOutDuration: 7/48000}],
+  });
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: 'aaf'}});
+  expect(screen.getByLabelText('otio.aafSeparate')).toBeChecked();
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[1][0])).toMatchObject({aafLevels: 'separate', aaf: {tracks: edit.tracks}});
+  open.mockResolvedValueOnce(['/Mic.wav']);
+  fireEvent.click(button('otio.aafPick'));
+  await waitFor(() => expect(button('otio.saveAaf')).toBeEnabled());
+  fireEvent.click(screen.getByLabelText('otio.aafDry'));
+  expect(button('otio.saveAaf')).toBeDisabled();
+  expect(screen.getByText(/Silent passages may become audible/)).toBeVisible();
+  fireEvent.click(button('otio.report'));
+  const report = JSON.parse(saveText.mock.calls[2][0]);
+  expect(report.aafLevels).toBe('dry');
+  expect(report.aaf.tracks).toEqual(aaf.tracks);
+  expect(useProjectStore.getState().project.tracks[0].segments[0].gain).toBe(0);
+});

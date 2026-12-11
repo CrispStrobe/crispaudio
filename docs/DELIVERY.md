@@ -78,7 +78,7 @@ mute remain in place. **Add as new tracks** still creates one undoable edit.
 | OTIO Clip.1 and Clip.2 | Clip gain, independent linear, exponential and S-curve fades, track volume and gain automation | These values are CrispAudio metadata. Other editors may ignore or discard them. |
 | FCPXML 1.9–1.11 input, 1.10 output | Static clip gain, whole-clip mono/stereo mute, independent linear fades that do not overlap | Confirm fade shape and silence after relinking. Volume keyframes, container fades and partial ramps are omitted with warnings. |
 | FCP 7 XML v4/v5 input, v5 output | Static Audio Levels and matched linear crossfades | Stereo channel levels must agree. Independent fade edges and animated gain are omitted. |
-| Linked, consolidated or embedded AAF | Dry cuts, gaps and source samples | No clip gain, mute by zero gain, fades or automation. Remove sensitive material before sharing. |
+| Desktop linked, consolidated or embedded AAF | Clip gain, zero gain, non-overlapping linear fades, track volume and linear gain points | [Check mute and automation in the receiving editor](#aaf-levels-and-fades). The PCM still contains muted sound. |
 
 **Review cut exchange** reports losses for each selected format, including
 portable combinations. The original recordings are unchanged. Pan, track
@@ -507,12 +507,48 @@ linked sources, 10,000 clips and gaps, and seven days. Subframe source
 timecode uses a whole frame plus a CrispAudio tag. Other editors may
 discard the remainder. See [independent checks](AAF_LIBRARY_EVALUATION.md).
 
+### AAF levels and fades
+
+In **Review cut exchange → AAF audio · PCM** or **Collect originals**,
+choose how to send gain. The options also apply to copied WAVs and
+embedded PCM. Changing the option discards any previous package preview.
+
+| Option | Result |
+| --- | --- |
+| Keep track faders and automation separate | The default writes separate operations around the sound sequence. Clip levels and fades stay editable. |
+| Combine each track fader with its automation | Multiplies each automation value by the fader once. On return, automated tracks have unity faders. Static faders on other tracks stay separate. Choose this for readers that recognize only one track operation. |
+| Cuts and gaps only | Leaves out gain, fades and automation. Check the omission counts and listen for newly audible passages. |
+
+For a reader that misses stereo operations, try **Split into two mono
+tracks** with combined faders and hard-pan the two tracks left and right
+in the destination. Verify both channels against a reference render.
+**Muted material is still in the PCM.** Remove sensitive content from
+the media itself before delivery, even with zero handles.
+
+Use one channel layout per automated track or track with a non-unity
+fader. Gains range from 0 to 4 in linear amplitude. Combined values must
+fit that range. Levels round to eight decimal places on export. Positive
+values that would round to silence stop export. Keep non-overlapping
+linear fades and automation points on the track's sample grid. A step
+becomes a linear ramp spanning one sample, preserving the values on that
+grid. At most 10,000 track points per lane and 50,000 total fit, including
+split channels and added step points. Very long spans need representable
+32-bit time fractions. See the [reader results](AAF_LIBRARY_EVALUATION.md#editable-gain).
+
+The reader accepts constant gain and linear point lists on sound
+sequences. On individual source clips it accepts constant gain and
+linear edge ramps with a common peak. A bypass override, an unfamiliar
+operation, an arbitrary clip envelope or a mismatched channel layout
+stops import. Confirm the values in the import review before applying
+the edit. The separate Python OTIO converter still exchanges dry cuts.
+
 ### Portable edit packages
 
 Use desktop **Delivery → Collect originals** to send editable cuts and one
 shared set of whole source files. **This includes discarded passages and
-the original file metadata.** For confidential material use a trimmed
-AAF with zero handles and check what is audible before sharing. Check
+the original file metadata.** For confidential material, remove sensitive
+audio from the media, use a trimmed AAF with zero handles and check the
+extracted samples before sharing. Check
 labels, reel tags and markers for identifying details in either workflow.
 
 1. Choose any combination of OTIO (Clip.1 or Clip.2), FCPXML 1.10 and
@@ -628,7 +664,8 @@ Embedded import expects a single flat audio composition with sample-rate
 tracks, a master and a file source per recording, packed little-endian
 integer PCM and no external locators. An edit can reuse a recording.
 Mixed linked and embedded graphs, compressed audio, external channel maps,
-effects, gain, fades, pan automation and OMF are outside this profile.
+processing beyond [the gain profile](#aaf-levels-and-fades), pan automation
+and OMF are outside this profile.
 See [verified cases and limits](AAF_LIBRARY_EVALUATION.md).
 
 ### Optional OTIO converter and handles
