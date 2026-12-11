@@ -861,6 +861,7 @@ dependencies = [
 name = "crispaudio"
 version = "0.13.68"
 dependencies = [
+ "crispaudio-aaf",
  "crispaudio-media",
  "crispaudio-native-helper-build",
  "hound",
@@ -877,6 +878,18 @@ dependencies = [
  "tauri-plugin-log",
  "tauri-plugin-opener",
  "tokio",
+]
+
+[[package]]
+name = "crispaudio-aaf"
+version = "0.1.0"
+dependencies = [
+ "cfb",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "uuid",
 ]
 
 [[package]]

@@ -1,0 +1,60 @@
+# Independent AAF checks
+
+Keep [craft-aaf and craft-cfb](https://github.com/storytold/craft-libs/tree/abe026fd33965b22c0b0a0ae1e3defbd3c3c53ce/crates/aaf)
+in the [comparison program](../scripts/craft-aaf-probe/Cargo.toml). This gives
+the [Python converter](../scripts/aaf_exchange.py) and the
+[desktop implementation](../aaf/Cargo.toml) a separate binary reader and
+writer. The existing OTIO AAF adapter uses the same pyaaf2 binary reader as
+the converter.
+
+## Reproduce
+
+Use Python 3.12, Git and Rust 1.95 or newer. The first Cargo build fetches
+the pinned Git revision and locked registry dependencies. The
+[comparison script](../scripts/verify-craft-aaf.py) generates temporary,
+speech-free media and removes it before the independent Craft reader runs.
+
+```sh
+python3 -m pip install pyaaf2==1.7.1
+cargo build --locked --manifest-path aaf/Cargo.toml --example exchange
+python3 scripts/verify-craft-aaf.py --native aaf/target/debug/examples/exchange
+```
+
+Omit `--native` and its argument to run the Python and Craft checks alone.
+The program builds outside the desktop dependency graph. Override
+`CARGO_TARGET_DIR` to reuse a separate test cache and adjust the example
+path accordingly. No DAW, user project or original media is needed.
+
+## What the files demonstrate
+
+| Direction | Evidence |
+|---|---|
+| Python → Craft | 12 cases combine 44.1 and 48 kHz, 24-bit mono and stereo WAV, and original links or consolidated files with zero or one second of handles. Each channel has a distinct 24-bit ramp. The samples in every linked file match the expected range byte for byte. The strict turnover reader matches track names and order, 30000/1001 drop-frame start, a two-hour gap plus one sample, one-sample source offset, gap and last edit, trailing filler, absolute escaped locators and both actual handle lengths. Moving one cut by one sample causes the expected source-offset mismatch. |
+| Desktop Rust → Craft and Python | The same 12 cases pass after the native reader loads the Python composition and the native writer links explicitly selected media. Python generates the handle copies. Craft checks the rewritten timing and locators. Python reopens both AAFs offline and compares complete edit models, including file clocks, fractional frame tags, reel, clip names, bit depth and channel counts. |
+| Craft → Python and desktop Rust | Four independently authored linked PCMDescriptor files use 512-byte sectors for mono and 4096-byte sectors for stereo. Both offline readers match the expected names, drop-frame start, edit sample positions, durations, channels, sample rate and URL. Python also checks the 24-bit depth. The Craft writer reports rounding to whole edit units. The sound edits match exactly. |
+
+## Library choice
+
+- **craft-aaf 0.1.0** at the linked commit, MIT or Apache-2.0, has an
+  [exact rational turnover reader](https://github.com/storytold/craft-libs/blob/abe026fd33965b22c0b0a0ae1e3defbd3c3c53ce/crates/aaf/src/aaf/turnover.rs).
+  It supports linked WAVE and PCM descriptors. A linked AIFF fixture was
+  rejected as an unsupported descriptor. It leaves WAVE channel count
+  unknown and does not expose the file source timecode or reel. Its
+  general reader returned mono, 16-bit and no file timecode for these
+  24-bit WAVE descriptors, including stereo inputs, with an empty report.
+  The script pins this limitation so a future upgrade prompts review.
+  Rely on validated descriptor summaries or explicitly selected media for
+  channel layout and bit depth.
+- **craft-cfb** builds without normal dependencies. Using craft-aaf also
+  pulls in craft-audio with native decoders, craft-media, craft-xml,
+  craft-time and craft-timeline. The upstream workspace declares Rust 1.95.
+  CrispAudio's desktop manifest currently declares 1.77.2.
+- **[cfb 0.14.0](https://docs.rs/crate/cfb/0.14.0)**, MIT, already appears in
+  the desktop lockfile and declares Rust 1.74. It handles compound storage.
+  CrispAudio supplies the AAF graph, source-clock policy and PCM validation.
+  The separate Craft program exercises a different compound-file implementation.
+
+These checks cover binary structure and timeline values. Listening, DAW track
+editability, moved-package relinking, vendor timecode interpretation and AAF
+Edit Protocol acceptance still need real application sessions. The strict
+Craft turnover check does not cover AIFF, embedded media or OMF.

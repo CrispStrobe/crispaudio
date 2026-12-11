@@ -1,7 +1,7 @@
 [
   {
     "name": "@tauri-apps/api",
-    "version": "2.11.1",
+    "version": "2.12.5",
     "license": "Apache-2.0 OR MIT",
     "repository": "https://github.com/tauri-apps/tauri",
     "homepage": "https://github.com/tauri-apps/tauri#readme"
@@ -177,6 +177,36 @@
     "version": "3.2.1",
     "license": "MIT",
     "repository": "https://github.com/jonas-k/coremidi-sys"
+  },
+  {
+    "name": "cfb (Rust compound file storage)",
+    "version": "0.14.0",
+    "license": "MIT",
+    "repository": "https://github.com/mdsteele/rust-cfb"
+  },
+  {
+    "name": "pyaaf2 (empty AAF dictionary)",
+    "version": "1.7.1",
+    "license": "MIT",
+    "repository": "https://github.com/markreidvfx/pyaaf2"
+  },
+  {
+    "name": "time (AAF timestamps)",
+    "version": "0.3.47",
+    "license": "MIT",
+    "repository": "https://github.com/time-rs/time"
+  },
+  {
+    "name": "uuid (AAF identities)",
+    "version": "1.23.2",
+    "license": "MIT",
+    "repository": "https://github.com/uuid-rs/uuid"
+  },
+  {
+    "name": "tempfile (AAF publication)",
+    "version": "3.27.0",
+    "license": "MIT",
+    "repository": "https://github.com/Stebalien/tempfile"
   },
   {
     "name": "glint (vendored codec WASM)",

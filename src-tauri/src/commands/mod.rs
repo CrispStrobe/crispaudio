@@ -1,3 +1,5 @@
+#[cfg(desktop)]
+pub mod aaf;
 pub mod audio_export;
 pub mod audio_output;
 pub mod crispasr;
