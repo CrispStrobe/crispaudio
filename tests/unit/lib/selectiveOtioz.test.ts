@@ -92,6 +92,8 @@ it.each(['Clip.1', 'Clip.2'] as const)('bakes one mono voice, retaining the tail
   const original = structuredClone(req.project);
   const plan = reviewSelectiveOtioz(req.project, req.sources, schema, 'en', signal);
   expect(plan.files).toHaveLength(2);
+  expect(plan.warnings.join(' ')).toContain('Check their mute switches');
+  expect(plan.warnings.join(' ')).not.toContain('Effects, pan, track fades');
   expect(plan.files[1]).toMatchObject({rendered: true, seconds: 2.25, size: 56 + 4 * rate * 2.25});
   expect(plan.renders).toMatchObject({version: 1, sampleRate: rate, items: [
     {mode: 'clip', start: 7, length: 108000, tailFrames: 6000, file: 'media/0002.wav',

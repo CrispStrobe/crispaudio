@@ -94,12 +94,6 @@ export function reviewOtioz(
     markers: project.markers?.map(m => ({...m, name: label(m.name, 'Marker')})),
     sections: project.sections?.map(s => ({...s, name: label(s.name, 'Section')})),
   }, virtual, language, 'flat', originalSpeed, generated);
-  if (selective) {
-    cuts.warnings.shift(); // Replace the generic omitted-effects warning.
-    cuts.warnings.unshift(language === 'de'
-      ? 'Die markierten Effekte und Signalwege sind in die Render-WAVs eingerechnet. Die Originalspuren enthalten vollständige Aufnahmen. Stummschaltung im Zielprogramm prüfen, um doppelten Ton zu vermeiden.'
-      : 'The render WAVs include the selected effects and routing. Original tracks contain full recordings. Check their mute switches in the receiving editor to avoid doubled audio.');
-  }
   if (rendered && !originalSpeed) cuts.warnings.unshift(language === 'de'
     ? 'Tempoänderungen sind in den enthaltenen WAV-Dateien bereits gerendert. Mit normalem Tempo abspielen.'
     : 'Speed changes are rendered into the included WAVs. Play these files at normal speed.');

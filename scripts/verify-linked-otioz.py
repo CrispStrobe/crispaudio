@@ -14,6 +14,7 @@ import runpy
 import shutil
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import zipfile
 
@@ -60,7 +61,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--native', type=Path)
     parser.add_argument('--large', action='store_true')
+    parser.add_argument('--editor', action='store_true',
+                        help='Check production PWA save, autosave and reload (requires --large and a build)')
     args = parser.parse_args()
+    if args.editor and not args.large:
+        parser.error('--editor requires --large')
     with vite() as url, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'))
         try:
@@ -104,6 +109,9 @@ def main():
                 print('PASS reopened archive', reopened, flush=True)
             finally:
                 browser.close()
+        if args.editor:
+            recovery = Path(__file__).with_name('verify-otioz-recovery.py')
+            subprocess.run([sys.executable, str(recovery), str(path)], check=True)
         print('PASS linked OTIOZ', 'ZIP64/RF64' if args.large else 'ZIP32/RIFF',
               result['size'], 'bytes,', len(result['records']), 'writes, peak input/output blocks',
               result['maxRead'], result['maxWrite'], 'OpenTimelineIO + Python CRC/PCM', '+ Rust' if args.native else '')

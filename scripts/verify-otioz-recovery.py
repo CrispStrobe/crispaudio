@@ -1,11 +1,14 @@
 """Check the built PWA's near-limit OTIOZ import, autosave, reload and return.
 
 Pass Native-Near-limit.otioz from verify-otioz.py --native ... --output ...
-or its matching Near-limit.otioz. The 30-second autosave timer runs normally.
+or its matching Near-limit.otioz. For linked recovery pass an audio-only
+OTIOZ above 64 MiB with two or more original members and no speed clips.
+The 30-second autosave timer runs normally.
 """
 import argparse
 from functools import partial
 import hashlib
+import json
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -125,6 +128,62 @@ def verify(browser, url, path):
           browser.version, len(sizes), 'blocks, largest', max(sizes), 'bytes, SHA-256', expected[0])
 
 
+def verify_linked(browser, url, path):
+    with zipfile.ZipFile(path) as archive:
+        names = sorted(n for n in archive.namelist() if n.startswith('media/'))
+    assert len(names) >= 2
+    page = browser.new_page(locale='en-US', viewport={'width': 1320, 'height': 920})
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.add_init_script(OBSERVE + """
+      window.largestSlice = 0;
+      const slice = File.prototype.slice;
+      File.prototype.slice = function(first, end, ...args) {
+        largestSlice = Math.max(largestSlice, end - first);
+        return slice.call(this, first, end, ...args);
+      };""")
+    page.goto(url)
+
+    def button(name):
+        return page.get_by_role('button', name=name, exact=True).first
+
+    def check():
+        page.locator('[data-track-header][data-track-index="0"]').wait_for(timeout=240000)
+        with page.expect_download() as download:
+            button('Save project').click()
+        raw = download.value.path().read_text()
+        doc = json.loads(raw)
+        assert doc['version'] == 6 and path.name not in raw
+        assert sorted(s['pcmLink']['otiozMember'] for s in doc['sources']) == names
+        assert not any('path' in s or 'wav' in s for s in doc['sources'])
+        largest = page.evaluate('largestSlice')
+        assert 0 < largest <= 1048576 and not page.evaluate('wavTransfers')
+        print('PASS saved archive links', len(names), 'members, largest slice', largest, flush=True)
+        return doc['sources']
+
+    button('File').click()
+    page.get_by_text('Delivery…', exact=True).first.click()
+    panel = page.get_by_role('region', name='Timeline exchange', exact=True)
+    with page.expect_file_chooser() as picker:
+        panel.get_by_role('button', name='Import OTIOZ audio', exact=True).click()
+    picker.value.set_files(path)
+    panel.get_by_text('The project will link to the recordings', exact=False).wait_for(timeout=240000)
+    panel.get_by_role('button', name='Add as new tracks', exact=True).click()
+    panel.get_by_text('Tracks added.').wait_for()
+    page.keyboard.press('Escape')
+    sources = check()
+    page.wait_for_function("localStorage.getItem('crispaudio-recovery-ready') === '1'", timeout=70000)
+    assert not page.evaluate('wavTransfers')
+    page.reload()
+    button('View').click()
+    page.get_by_text('Show / Hide Workspace', exact=True).first.click()
+    button('Recover last arrangement').click()
+    page.get_by_label('Select the original OTIOZ archive').set_input_files(path)
+    assert check() == sources
+    assert not errors, errors
+    print('PASS production linked import, save, autosave, reload and single-selection recovery', browser.version)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive', type=Path)
@@ -137,7 +196,8 @@ if __name__ == '__main__':
         browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'),
                                      args=['--disable-gpu', '--disable-dev-shm-usage'])
         try:
-            verify(browser, f'http://127.0.0.1:{server.server_port}/', args.archive.resolve())
+            check = verify_linked if args.archive.stat().st_size > 64 * 1024**2 else verify
+            check(browser, f'http://127.0.0.1:{server.server_port}/', args.archive.resolve())
         finally:
             browser.close()
             server.shutdown()

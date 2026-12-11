@@ -96,7 +96,11 @@ and recovery v5.
   above 64 MiB via verified links to WAV or RF64 members. The linked
   reader admits ZIP32 or ZIP64 up to 64 GiB. [Check](scripts/verify-linked-otioz.py)
   the 4 GiB boundary, two recordings, project save, relink and recovery.
-  Follow with IX-09d selective interchange renders and IX-06f large AAF.
+- **IX-09d.1–3** · [Review processing losses and render affected audio](docs/DELIVERY.md#render-affected-audio-for-otioz).
+  Clip.1 and Clip.2 OTIOZ can include processed clips, track stems and
+  connected routing groups. Preserve the current full recordings, tails
+  and a processing record. Check [both returns](scripts/verify-selective-otioz.py).
+  Other render destinations, IX-09e gain mappings and IX-06f large AAF remain open.
 
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.
@@ -136,8 +140,8 @@ extraction picker, moved packages and long recordings on each desktop OS.
 Check Mac-to-Windows and Windows-to-Mac moves. Compare real XML gain,
 mute and fade returns with the [stereo references](docs/TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
 Verify real DAW gain and compare actual Final Cut angle switches
-against a continuous external recording. Picture packaging, larger archive imports
-and OMF 2 remain open. For IX-07b/c compare more native
+against a continuous external recording. Picture packaging, physical large-file
+transfers and OMF 2 remain open. For IX-07b/c compare more native
 Premiere projects with matching editor-exported XML and OTIO files,
 especially mixed camera audio and nested timelines. Verify ALE in Media Composer. Desktop
 picker tests on each OS and full rendered sync qualification remain open.

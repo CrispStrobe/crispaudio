@@ -116,6 +116,8 @@ Local Linux checks on 11 December 2026. Each row covers only the stated path.
 
 | Path | Evidence | Remaining limits |
 | --- | --- | --- |
+| IX-09d selective OTIOZ | [Clip.1 and Clip.2](../scripts/verify-selective-otioz.py) compared 132,000 stereo frames across the two returns, including tails. | Export record only. Validate mute and level metadata in each destination. |
+| IX-08f.22 linked input | [ZIP64 + RF64](../scripts/verify-linked-otioz.py) reopened 4,294,970,093 bytes, including project and recovery relink with one selection per operation. | Synthetic sparse file. Test physical devices and larger sessions. |
 | IX-09a audio render | [Chromium offline mixes](../scripts/verify-level-renders.py) cover 12 returns at 44.1, 48 and 96 kHz across both OTIO schemas and both XML formats. Compared 1,504,800 stereo frames with independent equations. Largest error below 1.6 × 10⁻⁷ of full scale locally. | Each reference contains only its format’s supported settings. Commercial playback and renders are open. |
 | IX-09a fade curves | [Independent sample comparison](../scripts/verify-fade-curves.py) of 45 Web Audio renders over 453,948 stereo frames. Worst absolute error below 2.3 × 10⁻⁶ after correcting a first-sample error of 0.5 in a 44.1 kHz return. | Chromium, full edits and direct starts. Native and commercial audio engines remain separate tests. |
 | IX-08e OTIOZ | [12 direct imports](../scripts/verify-otioz.py), 24 app archives checked by OpenTimelineIO 0.18.1 and Python. Both schemas, three rates, fractional source origins and rendered and editable speed. Six packed mixes over 752,400 stereo frames matched loose OTIO exactly. Peak absolute error below 1.4 × 10⁻⁷ against independent equations. | Audio-only ZIP32 profile. Actual editor playback and physical transfers remain open. |
@@ -874,7 +876,7 @@ For S = max(1, input rate / output rate), the kernel has a radius of
 ceil(96 S) input samples and a four-term Nuttall window. The cutoff is
 95% of the lower Nyquist frequency. Interpolate between normalized
 rows at ceil(512 / S) intervals per input sample. Up to eight immutable
-tables are cached, under 3.2 MiB in total at 8–192 kHz. Read at most
+tables are cached, under 3.4 MiB in total at 8–192 kHz. Read at most
 131,072 source frames plus the two filter wings per slice. Only extend
 the signal at the physical recording edges. Trims, page boundaries and
 seeks see the same surrounding samples. A centred filter adds no timing
@@ -969,8 +971,8 @@ the playback cache. One PCM owner supplies one complete Float32 WAV at
 its own sample rate. Linked recordings require desktop export and a
 completed fingerprint. Even muted or trimmed clips include the entire
 source. No source path or link fingerprint is stored in the archive.
-Use the mix writer for processed audio. The OTIOZ timeline remains an
-editable cut list. The 512 WAV and 8 MiB timeline limits still apply.
+Use the mix writer for the whole programme or [selective rendering](DELIVERY.md#render-affected-audio-for-otioz)
+to process parts of an editable cut list. The 512 WAV and 8 MiB timeline limits still apply.
 The in-memory importer and browser downloads retain the 64 MiB limit.
 
 ### IX-08f.22 · Linked OTIOZ import
@@ -1012,6 +1014,21 @@ member whose offset needs ZIP64. Repeat after project and IndexedDB
 recovery, with one archive selection each. Run with `--large` for sparse
 input or add `--native` for the actual desktop queue. The admission
 ceiling is not a measurement at 64 GiB.
+
+To test the built editor too, use the optional production check. This
+uses the same generated ZIP64 file, waits for the normal autosave timer,
+reloads the page, selects the archive once and saves the recovered
+project. Compare both version 6 source lists and check that no PCM
+passes through the WAV encoder during save or recovery.
+
+```sh
+npm run build
+python3 scripts/verify-linked-otioz.py --large --editor
+```
+
+Add `--native aaf/target/release/examples/otioz` for the Rust queue
+with at least 4 GiB additional space. The Linux test used sparse
+generated audio. Repeat on real volumes before setting device limits.
 
 **Identity and recovery.** Only projects containing links use version 6.
 Each link stores its label, PCM format, channel count, clock, frame count
@@ -1205,6 +1222,66 @@ skip 128 frames per edge and require an absolute error below 0.00002.
 The output mix WAV is a 24-bit copy of the first browser render. The
 [production UI test](../scripts/browser_speed.py) separately checks
 opt-in, WAV download, relink and both export modes.
+
+**IX-09d.1 · [Processing review](../src/lib/interchange/processingReview.ts)**
+
+Cut exchange lists losses by format in the review and JSON report.
+Distinguish omitted, changed, rendered, metadata-only and blocked
+settings. Count xmeml fades on output lanes after pairing dissolves.
+Compare separate, combined and dry AAF levels. For OTIO, warn about
+private level metadata even where the app can recover it. EDL carries
+picture only. The Final Cut hierarchy writer still requires a matching edit.
+
+**IX-09d.2 · [Selective OTIOZ](../src/lib/interchange/selectiveOtioz.ts)**
+
+Offer the option for Clip.1 and Clip.2 audio with rendered speed.
+Validate the complete streaming graph first. Print a clip with enabled
+inserts or a fade longer than its trim before the track fader. Preserve
+mono unless the rack expands it. Affected tracks become stereo stems.
+Treat sends, bus outputs and side chains as undirected connections
+when grouping tracks. Render each connected component once. Start
+stateful stems at project zero and stop at the last local cut plus its
+tail. Leave independent supported cuts editable. Reject active native
+plug-ins, Solo, muted members of connected groups, master processing,
+non-unity master gain and limiting. The bounded mixer's channel layout,
+state and rate limits apply.
+
+**IX-09d.3 · Originals and processing record**
+
+Keep each affected cut on a muted track with its complete current
+source and original trim. A retimed clip uses its current derivative.
+Preserve overlapping tails, subject to the mixer's 60-second extension
+limit. The JSON report and `metadata.crispaudio.renders` version 1 map
+each render to its WAV, mode, sample rate, start, frame count, tail,
+input files, trims, gain, fades and applicable insert and routing settings.
+This is an export record. Import reads the audio without recreating live
+processors or source edit history. An ordinary re-export does not carry
+the record forward. Keep the original package or its report.
+
+Write original recordings first. While encoding a linked source, verify
+its identity and retain one digest per 131,072-frame page. Recheck each
+raw page used by a render, with a fresh eight-page cache. A mismatch
+aborts publication. Retry starts new readers and processor state.
+
+```sh
+python3 scripts/verify-selective-otioz.py
+```
+
+The [Chromium fixture](../scripts/render-selective-otioz.mjs) uses
+44.1 and 48 kHz sources, an independent cut overlapping an echo, a
+panned strip and a ducked bus with a send. Clip.1 uses loaded sources
+and Clip.2 uses linked inputs. Compare 66,000 stereo frames per return
+against the pre-export streaming mix, including a 6,000-frame tail.
+Peak absolute error was 1.49 × 10⁻⁸ in both returns. OpenTimelineIO
+0.18.1 and Python separately check mute, references, duration, CRCs,
+handle impulses and WAV lengths. The [production UI check](../scripts/browser_selective.py)
+opens a Float32 impulse project at 375 px in English and German. It
+checks fresh recording approval, the report, mute flags and all 25,200
+stereo frames of the downloaded WAV against two exact impulses, one
+after the trim. Test a receiving editor's treatment
+of muted tracks and metadata before relying on it for a session.
+
+**Further mappings**
 
 - Add transitions, automation, opacity, transforms, picture retiming, reverse, freeze
   frames, captions and SRT/VTT sidecars, titles, multicam choices and nested
