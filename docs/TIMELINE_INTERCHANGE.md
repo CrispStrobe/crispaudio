@@ -555,7 +555,9 @@ unless the user requests verified originals with LinearTimeWarp.
   The only backwards writes fill the four reserved checksum bytes of the
   current member. The final index must agree with all headers and the exact
   reviewed size. Sync the file before requesting publication. Cancellation
-  through this point discards staging. Publication consumes the token and
+  through this point discards staging. Reloading or closing the originating
+  window also revokes a save still waiting for its first disk operation.
+  Publication consumes the token and
   uses one same-volume no-replace rename. On macOS use the app's private
   temporary directory for the same volume and a folder grant for other volumes.
 - **3 · PCM encoding.** [Pull Float32 blocks](../src/lib/wavExport.ts) from

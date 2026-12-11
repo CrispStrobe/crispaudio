@@ -103,7 +103,17 @@ pub fn run() {
         .manage(commands::recording_conversions::ConversionFiles::default())
         .manage(crispaudio_media::native_snapshot::Snapshots::default());
     #[cfg(desktop)]
-    let builder = builder.manage(commands::otioz::Transfers::default());
+    let builder = builder
+        .manage(commands::otioz::Transfers::default())
+        .on_page_load(|webview, page| {
+            // Reloading drops the uploader and its token without destroying
+            // the window. Discard only this webview's unfinished save.
+            if matches!(page.event(), tauri::webview::PageLoadEvent::Started) {
+                webview
+                    .state::<commands::otioz::Transfers>()
+                    .close_owner(webview.label());
+            }
+        });
     #[cfg(desktop)]
     let builder = builder.on_menu_event(|app, event| {
         use tauri::Emitter;
