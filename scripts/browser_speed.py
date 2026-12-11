@@ -1,6 +1,8 @@
 """Opt-in speed rendering, WAV download and original-backed return on a narrow PWA."""
+from collections import deque
 import json
 import struct
+import time
 import zipfile
 
 import opentimelineio as otio
@@ -31,11 +33,20 @@ def verify_speed(browser, url, folder, lang):
             panel.get_by_role('button', name=label).click()
         picker.value.set_files(path)
 
+    # Chromium can silently drop the eleventh download in a one-second
+    # burst. Pace fast runners while still checking every real click once.
+    recent_saves = deque(maxlen=10)
+
     def download(label, name):
+        if len(recent_saves) == recent_saves.maxlen:
+            remaining = recent_saves[0] + 1.05 - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
         with page.expect_download() as saved:
             panel.get_by_role('button', name=label, exact=True).click()
         path = folder / f'{lang}-speed-{name}'
         saved.value.save_as(path)
+        recent_saves.append(time.monotonic())
         return path
 
     pick('OTIO-Schnitte importieren' if de else 'Import OTIO cuts', source)
