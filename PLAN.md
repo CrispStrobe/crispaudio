@@ -26,18 +26,19 @@ Preserve frame and sample accuracy and report each unsupported mapping before Ap
 | IX-11 | Editor integration | Qualify optional official APIs, CLI and web paths, including file-based fallback. |
 | IX-12 | External acceptance | Publish a versioned reader/writer matrix with real playback and sync results. |
 
-**11 December 2026** — The [OTIO profile](docs/DELIVERY.md#otio-cut-exchange)
-and [FCP 7 XML profile](docs/DELIVERY.md#final-cut-pro-7-xml) share the same
-project mapping, media review and one-step Undo. IX-03 reads flat xmeml v4/v5
-and writes v5. XML review shows rounding, including audio offsets. OTIO keeps
-subframe audio. Source and sequence clocks are independent. See the
-[verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
-for the tested subsets and reader limitations.
+**11 December 2026** — [OTIO](docs/DELIVERY.md#otio-cut-exchange),
+[FCP 7 XML](docs/DELIVERY.md#final-cut-pro-7-xml) and
+[FCPXML](docs/DELIVERY.md#modern-final-cut-pro-xml) share media review,
+reports and one-step Undo. IX-03 now includes two-clip picture dissolves,
+linear sound crossfades and qualified Premiere source ticks. IX-04a reads
+1.9–1.11 documents and bundle manifests and writes 1.10 documents with
+connected lanes. See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
+for exact coverage and omissions.
 
-**Next** — Verify real Premiere and Resolve returns, including linked stereo,
-tail length, muted tracks, J/L cuts and picture order. Follow with simple
-dissolves, tick-accurate audio qualification and a separate FCPXML profile.
-Rust evaluation, AAF, native Premiere import and rendered sync checks remain open.
+**Next** — Run the [slate and stereo return exercise](docs/TIMELINE_INTERCHANGE.md#editor-return-exercise)
+in Premiere, Resolve and Final Cut. Check real dissolves and ticks independently.
+Follow with FCPXML container handling, CMX 3600 and linked PCM AAF. Rust evaluation,
+native Premiere projects and full rendered sync qualification remain open.
 
 MPL-2.0 dependencies are accepted alongside MIT, BSD and Apache-2.0. Keep
 CrispAudio MIT and fulfil MPL obligations for covered files. The

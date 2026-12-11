@@ -2,9 +2,11 @@
 
 Timeline exchange checkpoint, 11 December 2026. See the
 [IX verification matrix](TIMELINE_INTERCHANGE.md#verification-matrix)
-and [Delivery workflow](DELIVERY.md#final-cut-pro-7-xml). OTIO and FCP 7 XML
-share the project mapping and review. Next up for IX-03 are vendor return
-tests, dissolves and subframe qualification. Keep FCPXML separate.
+and [Delivery workflow](DELIVERY.md#modern-final-cut-pro-xml). IX-03b/c
+add selected dissolves and precise audio trims to FCP 7 XML. IX-04a
+adds modern FCPXML documents and bundle manifest selection. The new
+[editor return exercise](TIMELINE_INTERCHANGE.md#editor-return-exercise)
+is ready for vendor checks. Keep that evidence separate from local results.
 
 Audio engine checkpoint updated 2026-11-03. This is the entry point for a fresh agent.
 Current checkpoint: [CrispASR audio tools](#crispasr-audio-tools--checkpoint-after-01368)

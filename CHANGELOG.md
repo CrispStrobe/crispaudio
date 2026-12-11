@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-- Review flat Final Cut Pro 7 XML edits in Delivery. Select a sequence in
+- Import modern FCPXML 1.9–1.11 projects and bundle manifests. Export
+  FCPXML 1.10 with rational timing, connected sound and picture, roles,
+  markers and gaps. Review offline files and separated links before saving.
+- Exchange matched two-clip picture dissolves and linear audio crossfades
+  in FCP 7 XML. Preserve consistent Premiere tick pairs for audio trims
+  and explain frame fallbacks. Add a synthetic editor return check.
+- Review Final Cut Pro 7 XML edits in Delivery. Select a sequence in
   xmeml v4/v5, relink media, keep stereo pairs together and export xmeml v5.
   Save a JSON review report and check frame rounding before sharing.
 - Retain separate sequence and source timecodes, reel names and drop-frame

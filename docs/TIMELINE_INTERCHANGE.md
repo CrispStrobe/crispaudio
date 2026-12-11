@@ -62,7 +62,7 @@ coverage. Native editors and actual desktop video remain unqualified.
 
 **IX-03 first profile** — [Delivery](DELIVERY.md#final-cut-pro-7-xml)
 reads xmeml v4/v5 and writes v5. [Project mapping](../src/lib/interchange/projectCuts.ts)
-now supplies both OTIO and XML. [Sequence selection](../src/lib/interchange/readXmeml.ts)
+supplies OTIO and both XML dialects. [Sequence selection](../src/lib/interchange/readXmeml.ts)
 resolves file definitions across bins, matches linked stereo and preserves
 independent picture and sound boundaries. [Export](../src/lib/interchange/writeXmeml.ts)
 quantizes absolute boundaries once, shows signed drift and refuses edits that
@@ -78,6 +78,15 @@ timecode and relative in/out. The two timeline rate controls display short
 NTSC labels but set 24000/1001, 30000/1001 or 60000/1001. The DF flag affects
 frame numbering only. It clears when the user changes to an incompatible rate.
 
+**IX-03b/c and IX-04a** — [Dissolve mapping](../src/lib/interchange/dissolves.ts)
+uses actual overlaps in the native project. The xmeml path alone recombines
+supported picture dissolves and linear sound crossfades. The
+[Premiere clock](../src/lib/interchange/premiereTime.ts) compares the two
+source tick endpoints with integer arithmetic. Record timing stays on
+the frame grid. [Modern Final Cut XML](DELIVERY.md#modern-final-cut-pro-xml)
+has its own [reader](../src/lib/interchange/readFcpxml.ts) and
+[writer](../src/lib/interchange/writeFcpxml.ts). No new runtime dependency.
+
 ## Verification matrix
 
 Local Linux checks on 11 December 2026. Each row covers only the stated path.
@@ -88,8 +97,13 @@ Local Linux checks on 11 December 2026. Each row covers only the stated path.
 | Independent xmeml v4 → CrispAudio | [Adapter check](../scripts/verify-xmeml.py) with otio-fcp-adapter 1.0.0. Second sequence, shared files, separate clocks and region. | Flat cuts only. |
 | Four upstream XML subsets → CrispAudio | 112 physical clip items became 76 logical cuts, including 37 linked A/V pairs. Start, duration and relative source offset agreed with the adapter within 10 ns. | In-memory subsets of three Premiere examples and one Hiero example. Excluded edits were removed before the comparison. Whole files and actual applications are unqualified. |
 | CrispAudio xmeml v5 → adapter → v4 → CrispAudio | Tested cuts, reel, picture order and markers survived. Independent stereo read produced a single stereo clip. XML fields and direct CrispAudio reimport retain links. | Adapter 1.0.0 drops link elements on re-export. Check track switches, labels and trailing gaps in the receiving editor. |
-| Timecode and drift | Every minute of a day at 29.97 and 59.94 DF. Independent checks at the first and tenth minutes, one and two hours. A 1,800-cut XML run ends at the expected two-hour frame. | XML rounds off-grid audio. Premiere tick offsets are reported and omitted. |
+| Timecode and drift | Every minute of a day at 29.97 and 59.94 DF. Independent checks at the first and tenth minutes, one and two hours. A 1,800-cut XML run ends at the expected two-hour frame. | xmeml rounds record positions. Source ticks are checked separately. |
 | Delivery in Chromium 143.0.7499.0, EN and DE | [PWA exercise](../scripts/verify-exchange-browser.py) selects a second sequence after an unsupported one, assigns generated 48 kHz stereo WAV, applies the edit and downloads the report, XML and Clip.2. Checked 3 s placement, 2 s file trim, 1 h sequence and 2 h file clocks. | Structural checks on the downloads. Desktop video selection uses mocks. No physical playback or vendor render test. |
+| xmeml dissolves | [Preview and round-trip tests](../tests/unit/lib/xmemlDissolves.test.ts) compare weights at 21 frames and 40,320 sample positions. Adapter 1.0.0 agreed on the handles of 11-frame start, center and end dissolves. A Premiere V4 subset retained its 25-frame center dissolve. | The V4 subset retains the shared file from V1 and excludes sound, links and an inconsistent sequence length. Opacity and envelope checks do not qualify an editor render. |
+| Premiere source ticks | Compared 261 pairs from the pinned Premiere samples against rational frame times. 259 matched. The two exceptions differed by 12 and 13 frames. [Tests](../tests/unit/lib/premiereTime.test.ts) include one-sample slips after six days, NTSC and stereo. | Only equal endpoint shifts up to half a frame refine audio trims. The independent adapter ignored a one-sample slip. Keep the rounded fallback and the warning. |
+| FCPXML documents | [Independent checks](../scripts/verify-fcpxml.py) validate synthetic inputs against the 1.9, 1.10 and 1.11 DTDs and two 1.10 exports against that DTD. Python fractions confirm a one-sample offset across separate clocks. The OTIO FCP X adapter 1.1.0 agreed on three whole-frame ranges. | The adapter reads old asset URLs and truncates timing to frames. Its check uses 25 fps and a zero sequence origin. DTD validation alone cannot guarantee import. |
+| Modern Delivery in Chromium, EN and DE | Reopened a downloaded .fcpxml file, selected a bundle with a misleading nested manifest, relinked the original WAV and verified a one-sample difference on export. [Project test](../tests/unit/lib/interchangeProject.test.ts) covers a same-camera split edit across save and reopen. | Desktop file access in that test is mocked. Portable embedded audio lacks a linked path and is kept separate. |
+| Synthetic slate and stereo | The [return exercise](#editor-return-exercise) passed its reference and rejected a delayed picture frame, a delayed audio sample, reversed stereo and an enabled mute guard. | Generated cuts only. Vendor renders and dissolve returns remain pending. |
 | Premiere, DaVinci Resolve and Final Cut Pro | Pending for each editor, build and platform. | Do not claim application support based on these tests. |
 
 Run `npm ci`, `npm test`, `npm run lint` and `npm run build`. Optional Python
@@ -111,9 +125,45 @@ and `totalExplodedTrackCount` attributes beyond the
 These preserve track names and prevent duplicate stereo playback in the tested
 adapter. They need explicit review in other readers.
 
-This partially covers IX-00/01/02/03/12. Rust feasibility, provenance review for
-future dependencies, native editor fixtures, transitions, rendered sync, flash
-and slate media and application testing remain open.
+For modern XML also install the test-only
+[OTIO FCP X adapter 1.1.0](https://github.com/OpenTimelineIO/otio-fcpx-xml-adapter/tree/c61839e105fb035589d3ec704b1266a22089b425)
+and lxml. Point `FCPXML_DTD_DIR` at local copies of `FCPXMLv1_9.dtd`,
+`FCPXMLv1_10.dtd` and `FCPXMLv1_11.dtd`, then run
+`python3 scripts/verify-fcpxml.py`. Without the directory the DTD test
+is skipped. The tested [DTD copies](https://github.com/CommandPost/CommandPost/tree/develop/src/extensions/cp/apple/fcpxml/dtd)
+have Git blob IDs `8e93493a73fff87ef4b6dc94118f26341958eef8`,
+`ea383451f73948d8c37a2c3bfa2f4e9da15039fa` and
+`7619e5426f1525ec49fb1b135b491207422125ed`, respectively. They are
+not distributed with CrispAudio. References include Apple's
+[timing model](https://developer.apple.com/documentation/professional-video-applications/timing-attributes),
+[DTD](https://developer.apple.com/documentation/professional-video-applications/document-type-definition),
+[reel metadata](https://developer.apple.com/documentation/professional-video-applications/metadata-keys-and-sources)
+and the [Premiere time object](https://ppro-scripting.docsforadobe.dev/other/time/).
+
+### Editor return exercise
+
+With npm dependencies, Python 3.10+, FFmpeg and ffprobe installed, choose
+a **new directory** and run the [generator](../scripts/check-editor-return.py).
+
+```sh
+python3 scripts/check-editor-return.py --generate /tmp/ix03a
+python3 scripts/check-editor-return.py --check Render.mov --xml Return.xml
+```
+
+The first command generates timecoded ProRes slates, stereo PCM clicks,
+xmeml, warnings and a direct FFmpeg reference. It checks its own outputs.
+Import `Exchange.xml` in Premiere or Resolve. Preserve the four seconds
+including black and silence. Return a 25 fps movie with one 48 kHz stereo
+PCM track and a single xmeml sequence. The second command checks the
+returned movie and XML. Omit `--xml Return.xml` to check only a render.
+Keep the build, platform, settings and reports with each result.
+
+The edit has a 1 h record clock, a 2 h camera origin, reel R01, a five-frame
+audio lead, two link groups, a marker at frame 50 and a muted second stereo
+track. Verify all 100 frames including gaps, 192,000 stereo sample frames
+and 17 click onsets per channel. No commercial application is used by the
+generator. Repeat the editor exercise with separate transition and tick
+cases before closing IX-03.
 
 ## Architecture
 
@@ -189,18 +239,19 @@ stable. Run IX-12 for each format as it becomes available.
 - **Done when** Premiere and Resolve can open the new documents and the returned
   timeline matches a reference render and cut list. Preserve a conversion report.
 
-**Remaining work for IX-03**
+**IX-03 work packages**
 
-- **IX-03a · External return.** Use owned media with a frame slate and stereo
-  clicks. Import and return one project in each editor, capture the build,
-  settings and report, then compare links, stereo count, reel, head/tail
-  gaps, disabled tracks, markers, exact record frames and rendered clicks.
-- **IX-03b · Dissolves.** Map transition handles, alignment and adjacent
-  sentinel bounds. Test insufficient handles, track edges and J/L edits.
-  Admit only transitions that match reference frames and audio.
-- **IX-03c · Precision and delivery.** Qualify Premiere tick and subframe
-  fields independently of the XML frame grid. Add v4 output if a receiving
-  workflow requires it. Validate each dialect and external round trip.
+- **IX-03a · External return** has a [synthetic exercise](#editor-return-exercise).
+  Record actual Premiere and Resolve returns against the reference. Preserve
+  reports and capture any relink, channel or duration discrepancies.
+- **IX-03b · Dissolves** covers adjacent two-clip sentinels with complete
+  handles, matching lanes and exact record frames. Verify start, center,
+  end and odd durations in real picture and audio renders. Constant-power,
+  edge and custom transitions remain outside this profile.
+- **IX-03c · Precision** covers consistent Premiere audio source ticks.
+  Verify Premiere interpretation and return drift for 44.1, 48 and 96 kHz.
+  Independently qualify nonzero legacy subframe offsets before admission.
+  Add v4 output only if needed by a receiving workflow.
 
 ### IX-04 — Modern Final Cut Pro
 
@@ -211,6 +262,18 @@ stable. Run IX-12 for each format as it becomes available.
 - **Done when** Final Cut and Resolve fixtures reopen with connected audio in
   sync, including nonzero parent source offsets. Flag unhandled auditions, sync
   and multicam containers without collapsing time.
+
+**IX-04 work packages**
+
+- **IX-04a · Documents and connected edits** reads 1.9–1.11, selects a
+  bundle's single root manifest and writes standalone 1.10. Covered edits
+  include gaps, one level of connected clips, roles, enabled states, markers
+  and synchronized split A/V trims. Validate those edits in Final Cut and
+  Resolve with nonzero origins and one-sample audio displacements.
+- **IX-04b · Containers and delivery** remains open. Map generic clip
+  wrappers, compound references and nested spines with bounded recursion.
+  Test repeated references, cycles, speed changes and package write/reopen
+  with approved media. Block unsupported timing before Apply.
 
 ### IX-05 — EDL and ALE
 

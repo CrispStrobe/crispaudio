@@ -129,12 +129,12 @@ Apple codec preset: [ProRes 422/LPCM](https://developer.apple.com/documentation/
 ## Final Cut Pro 7 XML
 
 Use **File → Delivery → Timeline exchange → Import FCP 7 XML** for an
-`.xml` or `.xmeml` document. This profile targets flat cuts in the older
-interchange format used by Premiere and Resolve. Modern `.fcpxml` and
-`.fcpxmld`, Premiere projects and Resolve projects require separate readers.
+`.xml` or `.xmeml` document in the older format used by Premiere and Resolve.
+For modern Final Cut files, see [FCPXML](#modern-final-cut-pro-xml).
+Native Premiere and Resolve projects remain outside this reader.
 
 1. Choose the sequence if the file contains several. Each selection starts a
-   fresh review. If a nested edit or transition prevents reading a sequence,
+   fresh review. If a nested edit or unsupported transition blocks a sequence,
    select another or export a simplified copy in the source editor.
 2. Review timing, markers, track states and media. Use an empty project to
    retain the source sequence clock. A project with its own clock keeps it.
@@ -156,23 +156,41 @@ interchange format used by Premiere and Resolve. Modern `.fcpxml` and
    source, track and clip names. Review both before sharing. Browser-picked
    media without a local path is exported offline and needs relinking.
 
-**Timing matters.** XML uses whole frames in this profile. At 25 fps a 3.010 s
-placement and 2.010 s trim round to 3 s and 2 s. Each moves 480 samples earlier
-at 48 kHz. Check the signed differences in the review. OTIO retains those
-subframe edits. Disappearing cuts, gaps or ranges, source overruns and unequal
-mixed-rate intervals block XML export. Select OTIO from the same format menu
-if the XML review cannot represent a cut. No conversion alters the original
-edit or media.
+**Timing.** Record positions in FCP 7 XML use whole frames. At 25 fps,
+a 3.010 s placement moves 480 samples earlier at 48 kHz. A 2.010 s file trim
+has a 2 s frame fallback. CrispAudio also writes Premiere source ticks when
+the original duration fits the grid, the trim or displacement is an exact
+sample count and both out points fit. Readers ignoring those ticks play the
+frame fallback. Use OTIO or modern FCPXML to retain audio placement between
+frames. Disappearing cuts, gaps or ranges, source overruns and unequal
+mixed-rate durations block xmeml export.
 
-**Supported subset.** Reused file IDs, linked or independent audio and
+The reader applies a tick correction only to the sound file trim. Both ends
+must give the same shift of at most half a source frame. Inconsistent pairs
+produce a warning with the affected clip. A nonzero legacy `subframeoffset`
+blocks import because the unit is ambiguous. Check the signed drift and
+report in the receiving editor.
+
+**Supported edits.** Reused file IDs, linked or independent audio and
 picture, matching linked stereo pairs, gaps, point and range markers, reel
 names, sequence and file clocks, NTSC rates and drop-frame labels are covered.
 Mixed mono and stereo clips use separate output lanes. Review track names,
-mute and visibility, link groups and the final gap in the receiving editor.
-Some readers ignore them. The OTIO export omissions also apply to XML.
-Import excludes transitions, nested cuts, speed changes, unresolved channel
-splits and nonzero timing offsets outside the supported clocks. XML frame
-positions take precedence over Premiere ticks, with an explicit warning.
+mute and visibility, link groups and the final gap on return.
+
+**Dissolves.** Use two overlapping clips on one track. For picture, choose
+a fade transition on the incoming clip lasting exactly the overlap. For
+sound, match the facing linear fade lengths to the overlap. The xmeml
+writer recognizes these edits, retains supported start, center and end
+alignments and defaults new blends to center. Leave enough media on both
+sides and keep record boundaries on the sequence frame grid. Both clips
+need matching rates and channel layouts. Use separate lanes for ordinary
+overlaps. Check any warning about lost fades before saving.
+
+Import accepts a two-sided Cross Dissolve or a linear Cross Fade (0 dB)
+with adjacent transition boundaries and full source handles. Unsupported
+transitions, speed changes, nested edits and incomplete channel splits block
+this profile. The mix, routing and effect omissions described under OTIO
+still apply. Other formats currently export these overlaps on separate lanes.
 
 The XML reader accepts at most 8 MiB, 64 levels, 200,000 elements and 128
 sequences. A selected edit is limited to 128 physical tracks, 10,000 physical
@@ -181,6 +199,40 @@ Sequence and file timecode origins must fit one day. Export link groups
 are limited to 64 physical members. The report and preview retain up to 64
 warnings including a truncation notice. See the [verification matrix](TIMELINE_INTERCHANGE.md#verification-matrix)
 for what has been checked in independent software.
+
+## Modern Final Cut Pro XML
+
+In **File → Delivery → Timeline exchange**, choose **Import FCPXML** for a
+1.9, 1.10 or 1.11 document. Choose **Open .fcpxmld folder** for a bundle
+where directory selection is available. Only the single root `Info.fcpxml`
+is read. You can also select that file directly. The picker accepts at most
+10,000 listed files. It never loads bundled media automatically. Use the
+same project selection, media review, audio-only option, report and Undo
+as for FCP 7 XML. For video with embedded sound, confirm both components.
+
+The reader resolves original media, the primary storyline, gaps and one
+level of connected audio and picture. It maps roles to track names,
+retains disabled lanes and computes connected positions relative to each
+trimmed parent. An audio clip can extend across several picture edits.
+Proxies and missing originals require manual relinking. Unsupported timing,
+nested storylines, generic clip containers, compound or multicam references,
+auditions, transitions and partial channel routing block the selected project.
+Use a simplified export for those edits.
+
+For export, choose **Review cut exchange → Final Cut Pro · FCPXML 1.10**.
+A visible bottom picture layer forms the primary storyline. Audio-only sessions and hidden backgrounds use a
+gap with connected clips. Picture cuts must align to frames. A partial
+final frame adds a short, reported gap. Audio positions and source trims
+keep rational sample timing. The output is a standalone document.
+
+A linked same-file A/V pair with matching clocks, name, enabled state and
+synchronized trims can retain split audio boundaries in one asset clip.
+Slipped edits, separate recordings and embedded audio without its original
+path use independent clips. Review the link warning and reconnect originals
+on return. Offline placeholders require relinking. Check paths, roles,
+marker ranges spanning cuts, dimensions and warnings before sharing.
+The [editor return exercise](TIMELINE_INTERCHANGE.md#editor-return-exercise)
+describes what still needs testing in an editor.
 
 ## Regions, naming and summing stems (local 0.11.0)
 
