@@ -116,13 +116,13 @@ export function reviewOtioz(
     signal.throwIfAborted();
     // The save dialog may have stayed open while a recording changed.
     if (originalSpeed) await verifySpeedExport(project, sources, signal);
-    const members = [...headers];
+    const members: {name: string; bytes: Uint8Array | Blob}[] = [...headers];
     for (const [buffer, file] of audio) {
       try {
         const wav = await encodeSourceBufferWav(buffer, signal);
         signal.throwIfAborted();
         requireSource(wav.size === file.size);
-        members.push({name: file.name, bytes: new Uint8Array(await wav.arrayBuffer())});
+        members.push({name: file.name, bytes: wav});
       } catch (error) {
         signal.throwIfAborted();
         throw new Error('otio.otiozSource', {cause: error});

@@ -525,10 +525,12 @@ audio. The [ZIP writer](../src/lib/interchange/otiozZip.ts) accepts only
 the ordered version file, `content.otio` and numbered media entries.
 Version 1.0.0 uses stored members with CRC-32. The 64 MiB budget includes
 the central directory. Cancellation applies during encoding and CRC
-calculation. The desktop writer uses exclusive creation.
+calculation. Archive assembly retains immutable WAV Blobs and small ZIP headers,
+without allocating one contiguous archive array. The desktop writer still uses
+exclusive creation with a whole-archive buffer.
 
 **IX-08e · [OTIOZ return](../src/lib/interchange/readOtioz.ts)** checks
-one complete ZIP32 in memory. Accept stored files and the official adapter’s
+ZIP32 using bounded Blob ranges. Accept stored files and the official adapter’s
 raw DEFLATE text members via `DecompressionStream`. Match contiguous
 local headers to directory records and verify all CRCs. Reject extra
 fields, descriptors, comments, ambiguous names and non-file entries.
@@ -536,6 +538,13 @@ Cap encoded and expanded data at 64 MiB each. Check every active reference
 against the [RIFF header](../src/lib/interchange/otiozWav.ts) before
 coalescing aliases. Decoded Float32 samples require at most 128 MiB
 plus waveform data and optional speed derivatives. No paths are opened.
+
+**IX-08f · Larger sessions (partial implementation).** ZIP reads use slices of
+at most 1 MiB, with a bounded directory and local-header validation before
+payload reads. WAV members are still materialized for the existing decoder.
+The writer checksums immutable Blob slices and assembles separate header and
+payload parts. This does not lift the ZIP32/64 MiB limit, eliminate PCM buffers,
+or qualify native file-backed publication or ZIP64. Those remain open.
 Apply adds new tracks and sources together. Export uses rendered copies
 unless the user requests verified originals with LinearTimeWarp.
 

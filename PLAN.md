@@ -51,6 +51,8 @@ can regenerate all included edits from verified media in place.
 direct OTIOZ import. Review one copy of each recording and add the edit
 in a single operation. Choose rendered audio or verified originals with
 editable constant speed on export. Both schemas pass the stereo mix checks.
+IX-08f begins with bounded ZIP Blob reads and segmented archive assembly;
+retain 64 MiB until native staging, decoded PCM budgeting and ZIP64 are qualified.
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.
 [IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain

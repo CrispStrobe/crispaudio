@@ -140,11 +140,25 @@ it('honors cancellation before reading and during checksum work across multiple 
   const controller = new AbortController();
   const bytes = new Uint8Array(700000);
   const blob = await otiozZip([version, content, {...wav, bytes}, {name: 'media/0002.wav', bytes}], signal);
-  const data = await blob.arrayBuffer();
-  const arrayBuffer = vi.fn(async () => data);
-  const input = {size: data.byteLength, arrayBuffer} as unknown as Blob;
+  const arrayBuffer = vi.spyOn(blob, 'arrayBuffer');
+  const slice = vi.spyOn(blob, 'slice');
+  const input = blob;
   setTimeout(() => controller.abort(), 0);
   await expect(readOtiozZip(input, controller.signal)).rejects.toMatchObject({name: 'AbortError'});
   await expect(readOtiozZip(input, controller.signal)).rejects.toMatchObject({name: 'AbortError'});
-  expect(arrayBuffer).toHaveBeenCalledTimes(1);
+  expect(arrayBuffer).not.toHaveBeenCalled();
+  expect(slice).toHaveBeenCalled();
+});
+
+it('reads large stored media through bounded ranges without a whole archive read', async () => {
+  const bytes = new Uint8Array(3 * 1024 * 1024 + 17).fill(91);
+  bytes[bytes.length - 1] = 17;
+  const blob = new Blob([Uint8Array.from(archive([version, content, {...wav, bytes}]))]);
+  const whole = vi.spyOn(blob, 'arrayBuffer').mockRejectedValue(new Error('whole archive read'));
+  const slice = vi.spyOn(blob, 'slice');
+  const result = await readOtiozZip(blob, signal);
+  expect(result.text).toBe(text);
+  expect(Buffer.from(result.wavs.get(wav.name)!).equals(bytes)).toBe(true);
+  expect(whole).not.toHaveBeenCalled();
+  expect(slice.mock.calls.every(([start, end]) => end! - start! <= 1024 * 1024)).toBe(true);
 });
