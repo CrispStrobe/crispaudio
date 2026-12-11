@@ -1,11 +1,50 @@
 #!/usr/bin/env python3
 """Exercise the real CLI/FFmpeg picture edit path, not a mocked filter graph."""
-import json, pathlib, subprocess, sys, tempfile
+import json, os, pathlib, signal, subprocess, sys, tempfile, time
 CLI = str(pathlib.Path(sys.argv[1]).resolve())
 def run(*args):
     try: return subprocess.check_output([str(a) for a in args], stderr=subprocess.PIPE)
     except subprocess.CalledProcessError as error:
         print(error.stderr.decode(), file=sys.stderr);raise
+
+def render_project(project, output, *args):
+    # A broken FFmpeg graph can write silence indefinitely, including to the
+    # temporary WAV used by --video. Bound FFmpeg itself as well as its parent.
+    limit = 4 * 1024 * 1024
+    def cap_files():
+        import resource
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    command = [CLI, 'render-project', '--backend', 'ffmpeg', '--input', project, '--output', output, *args]
+    with tempfile.TemporaryDirectory(dir=project.parent) as folder:
+        env = dict(os.environ, TMPDIR=folder, TEMP=folder, TMP=folder)
+        posix = os.name == 'posix'
+        process = subprocess.Popen(command, env=env, start_new_session=posix,
+                                   preexec_fn=cap_files if posix else None)
+        try:
+            deadline = time.monotonic() + 20
+            while process.poll() is None:
+                if time.monotonic() >= deadline:
+                    raise subprocess.TimeoutExpired(command, 20)
+                if not posix:  # Windows has no RLIMIT_FSIZE.
+                    for path in [output, *pathlib.Path(folder).rglob('*.wav')]:
+                        try:
+                            if path.stat().st_size > limit:
+                                raise AssertionError(f'Unbounded project render: {path}')
+                        except FileNotFoundError:
+                            pass
+                time.sleep(.02)
+        except BaseException:
+            if posix:
+                try: os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+            else:
+                subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], timeout=5)
+            process.wait(timeout=5)
+            raise
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, command)
+
 with tempfile.TemporaryDirectory(prefix='crispaudio-video-edit-') as folder:
     root=pathlib.Path(folder); source=root/'source.mp4'
     run('ffmpeg','-v','error','-f','lavfi','-i','color=red:s=320x180:r=30:d=3','-f','lavfi','-i','color=blue:s=320x180:r=30:d=3','-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0','-c:v','libx264','-threads','2',source)
@@ -50,7 +89,11 @@ with tempfile.TemporaryDirectory(prefix='crispaudio-video-edit-') as folder:
         assert rgb(out,2.5)[2]>220,transition
         if transition=='fadeblack':assert max(rgb(out,1.5))<20
         if transition=='fadewhite':assert min(rgb(out,1.5))>220
-    mix=root/'mix.wav';run('ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=2','-c:a','pcm_s24le',mix)
+    # Distinct stereo channels and phases at each second expose a repeated first take.
+    mix = root/'mix.wav'
+    run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+        'aevalsrc=0.125*sin(2*PI*440.25*t)|0.1875*cos(2*PI*659.75*t):s=48000:d=2',
+        '-c:a', 'pcm_s24le', mix)
     section=export([clip(0,0,3),clip(2,3,3,'fade',1)],'section',['--start','2.25','--end','4.25','--mix',str(mix),'--mix-is-trimmed'])
     assert abs(duration(section)-2)<.04;assert rgb(section,1.5)[2]>220
 
@@ -66,18 +109,34 @@ with tempfile.TemporaryDirectory(prefix='crispaudio-video-edit-') as folder:
             dict(clip(1, 1, 1), videoTrackId='picture', sourceId='b')]
     video = dict(path=str(source), sources=[dict(id='b', path=str(portrait), duration=2)],
                  tracks=[lane], width=192, height=192, clips=cuts, duration=6, session={})
-    segment = dict(id='take', trackId='t', sourceId='s', name='Recorder', color='red',
-                   startTime=0, sourceOffset=0, duration=2, gain=1, effects=[],
-                   fadeInDuration=0, fadeOutDuration=0, fadeInCurve='linear', fadeOutCurve='linear')
-    track = dict(id='t', name='Dialogue', volume=1, pan=0, muted=False, solo=False, segments=[segment])
+    segments = [dict(id=f'take-{t}', trackId='t', sourceId='s', name='Recorder', color='red',
+                     startTime=t, sourceOffset=t, duration=1, gain=1, effects=[],
+                     fadeInDuration=0, fadeOutDuration=0, fadeInCurve='linear', fadeOutCurve='linear')
+                for t in (0, 1)]
+    track = dict(id='t', name='Dialogue', volume=1, pan=0, muted=False, solo=False, segments=segments)
     project = dict(id='p', name='Angles', frameRate=25, sampleRate=48000, duration=2,
                    video=video, tracks=[track], masterEffects=[])
-    recording = dict(id='s', name='Recorder', path=str(mix), duration=2, sampleRate=48000, channels=1)
+    recording = dict(id='s', name='Recorder', path=str(mix), duration=2, sampleRate=48000, channels=2)
     linked = root/'angles.crispaudio'
     linked.write_text(json.dumps(dict(format='crispaudio-project', version=3, project=project, sources=[recording])))
+    # Compare both sides of the cut and every other sample without resampling
+    # or downmixing. The float WAV can represent all 24-bit source values exactly.
+    audio = root/'angles.wav'
+    render_project(linked, audio)
+    def stereo_pcm(path):
+        streams = json.loads(run('ffprobe', '-v', 'error', '-show_entries', 'stream=sample_rate,channels',
+                                 '-of', 'json', path))['streams']
+        assert streams == [dict(sample_rate='48000', channels=2)], streams
+        pcm = run('ffmpeg', '-v', 'error', '-i', path, '-t', '2.1', '-f', 's24le', '-')
+        assert len(pcm) == 96000 * 6, (path, len(pcm))
+        return pcm
+    original, rendered = stereo_pcm(mix), stereo_pcm(audio)
+    if original != rendered:
+        i = next(i for i, (a, b) in enumerate(zip(original, rendered)) if a != b)
+        raise AssertionError(f'PCM mismatch at frame {i // 6}, channel {(i // 3) % 2}')
+
     movie = root/'angles.mov'
-    run(CLI, 'render-project', '--backend', 'ffmpeg', '--input', linked, '--video', '--video-format', 'mov',
-        '--output', movie)
+    render_project(linked, movie, '--video', '--video-format', 'mov')
     streams = json.loads(run('ffprobe', '-v', 'error', '-count_frames', '-show_entries',
                              'stream=codec_type,width,height,avg_frame_rate,nb_read_frames,sample_rate,duration',
                              '-of', 'json', movie))['streams']
@@ -131,4 +190,4 @@ with tempfile.TemporaryDirectory(prefix='crispaudio-video-edit-') as folder:
     rejected=subprocess.run([CLI,'edit-video','--edit',str(bad),'--output',str(root/'invalid.mp4')],capture_output=True)
     assert rejected.returncode!=0 and not (root/'invalid.mp4').exists()
     print('Video edits passed for single-frame cuts, fractional gaps, fades, 17 transitions, section + mix, '
-          'a linked two-camera project, aspect fit, unsupported layers and invalid overlap.')
+          'a sample-exact stereo cut, a linked two-camera project, aspect fit, unsupported layers and invalid overlap.')

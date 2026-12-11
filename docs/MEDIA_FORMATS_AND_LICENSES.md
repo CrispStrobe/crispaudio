@@ -148,6 +148,14 @@ without FFmpeg. Automatic mode prefers native mixing, then reports any optional
 FFmpeg fallback; explicit FFmpeg mode keeps the older compatibility mix. That
 older mixer has narrower pan/master-effect support and different filter behaviour.
 
+The FFmpeg compatibility mixer bounds the final stereo float WAV by the
+project duration rounded to the nearest 48 kHz sample. This also applies
+to the temporary mix for movie export. A muted session has the same frame
+count as an audible one. Padding and trimming use sample counts so a
+timestamp discontinuity after a recorder cut cannot extend the WAV.
+An empty or oversized mix fails before FFmpeg starts. The size check
+reserves 128 bytes of header space within the standard RIFF limit.
+
 Long-file alignment, denoising and EBU loudness still use FFmpeg. GUI import and playback still use Web Audio and duration-sized decoded buffers.
 Eligible macOS video exports avoid a second duration-sized render buffer;
 Eligible timeline WAV exports also stream from disk; MP3/Opus exports
