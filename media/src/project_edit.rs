@@ -1571,6 +1571,18 @@ pub fn render_audio(doc: &Value, output: &str) -> Result<()> {
     }
     render_audio_ffmpeg(doc, output)
 }
+// Use the native mixer's 48 kHz clock and the same RIFF budget for
+// FFmpeg's stereo float WAV. A delayed second input can leave amix
+// without usable packet timestamps. Time-based trim and -t alone can
+// then fail to stop an unlimited apad. Bound both filters by samples.
+fn ffmpeg_mix_frames(duration: f64) -> Result<u32> {
+    let frames = crate::audio_mix::frames(duration)?;
+    if frames == 0 || u64::from(frames) * 8 + 128 > u64::from(u32::MAX) {
+        return Err("Empty arrangement or output exceeds standard WAV size limits".into());
+    }
+    Ok(frames)
+}
+
 fn render_audio_ffmpeg(doc: &Value, output: &str) -> Result<()> {
     if doc["project"]["outputLimiter"]["enabled"] == true {
         return Err("Output limiter requires native or GUI mixing".into());
@@ -1583,9 +1595,7 @@ fn render_audio_ffmpeg(doc: &Value, output: &str) -> Result<()> {
     }
     let project = &doc["project"];
     let duration = number(project, "duration")?;
-    if duration <= 0.0 {
-        return Err("Empty arrangement".into());
-    }
+    let frames = ffmpeg_mix_frames(duration)?;
     let tracks = project["tracks"].as_array().ok_or("Missing tracks")?;
     if project["masterEffects"]
         .as_array()
@@ -1689,7 +1699,7 @@ fn render_audio_ffmpeg(doc: &Value, output: &str) -> Result<()> {
             let automation = automation(&track["automation"], "t")?;
             let factor = format!("({fades})*({automation})");
             let fx = effect_filters(&track["effects"])?;
-            nodes.push(format!("{}amix=inputs={}:normalize=0,aeval=exprs='val(0)*({factor})|val(1)*({factor})'{fx},volume={gain}[{label}]",labels.join(""),labels.len()));
+            nodes.push(format!("{}amix=inputs={}:normalize=0,asetpts=N/SR/TB,aeval=exprs='val(0)*({factor})|val(1)*({factor})'{fx},volume={gain}[{label}]",labels.join(""),labels.len()));
             buses.push(format!("[{label}]"));
         }
     }
@@ -1700,10 +1710,12 @@ fn render_audio_ffmpeg(doc: &Value, output: &str) -> Result<()> {
             "-i",
             "anullsrc=r=48000:cl=stereo",
         ]));
-        nodes.push("[0:a]anull[out]".into());
+        nodes.push(format!(
+            "[0:a]atrim=end_sample={frames},asetpts=N/SR/TB[out]"
+        ));
     } else {
         nodes.push(format!(
-            "{}amix=inputs={}:normalize=0,apad,atrim=duration={duration},volume={}[out]",
+            "{}amix=inputs={}:normalize=0,apad=whole_len={frames},atrim=end_sample={frames},asetpts=N/SR/TB,volume={}[out]",
             buses.join(""),
             buses.len(),
             master_gain
@@ -1790,6 +1802,27 @@ pub fn render_project(doc: &Value, output: &str, video: bool) -> Result<()> {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ffmpeg_mix_uses_rounded_samples_and_a_finite_riff_budget() {
+        use super::ffmpeg_mix_frames;
+        assert_eq!(ffmpeg_mix_frames(1.0 / 48000.0).unwrap(), 1);
+        assert_eq!(ffmpeg_mix_frames(2.0 + 0.51 / 48000.0).unwrap(), 96001);
+        let limit = (u32::MAX - 128) / 8;
+        assert_eq!(
+            ffmpeg_mix_frames(f64::from(limit) / 48000.0).unwrap(),
+            limit
+        );
+        for invalid in [
+            -1.0,
+            0.0,
+            0.49 / 48000.0,
+            f64::from(limit + 1) / 48000.0,
+            f64::MAX,
+        ] {
+            assert!(ffmpeg_mix_frames(invalid).is_err());
+        }
+    }
+
     #[test]
     fn layered_picture_trim_and_locks_preserve_animation_clock() {
         let mut d = serde_json::json!({"format":"crispaudio-project","version":3,"project":{"duration":4,"frameRate":25,"sampleRate":48000,"tracks":[],"video":{"path":"v.mp4","duration":10,"tracks":[{"id":"upper","name":"Upper","visible":true,"locked":false,"rippleEnabled":true},{"id":"picture","name":"Base","visible":true,"locked":true,"rippleEnabled":false}],"clips":[{"id":"base","startTime":0,"duration":4,"sourceOffset":0,"fadeIn":0,"fadeOut":0,"transition":"cut","transitionDuration":0},{"id":"top","videoTrackId":"upper","startTime":0,"duration":4,"sourceOffset":0,"fadeIn":0,"fadeOut":0,"transition":"cut","transitionDuration":0,"composition":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1,"crop":{"left":0,"top":0,"right":0,"bottom":0},"keyframes":[{"time":0,"x":0,"y":0,"scale":1,"rotation":0,"opacity":1},{"time":4,"x":1,"y":0,"scale":1,"rotation":0,"opacity":1}]}}]}},"sources":[]});

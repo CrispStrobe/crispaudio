@@ -45,6 +45,19 @@ may use FFmpeg and says so in the selector. **FFmpeg compatibility** explicitly
 uses the separately installed tool. Backend selection is per export, not a global
 change to another running job. Output extensions must match the selected container.
 
+The FFmpeg export path accepts a flat edit, including an imported project
+with one visible `picture` track. Each camera is fitted inside the
+project canvas with black bars where necessary. Explicit tracks or
+dimensions use the editor's defaults of 1920 for an omitted width and
+1080 for an omitted height. An older edit with neither tracks nor
+dimensions keeps the source's display size. A fixed canvas keeps its
+orientation when a camera rotates. Width and height must be even and
+within 16–7680 pixels.
+
+Hidden or multiple tracks, per-clip composition, graphics, captions and
+Apple quality presets still require the Apple MP4/MOV path. The FFmpeg
+exporter refuses these edits to avoid publishing a different picture.
+
 The bundled MIT Swift helper uses macOS 13+ AVFoundation/CoreImage. It supports
 probing, first thumbnail, proxy, stereo 48 kHz/16-bit WAV extraction, multi-source
 cuts, cross dissolves, dips to black/white, all directional wipes and pushes,
@@ -134,6 +147,14 @@ and exports the selected picture range, so a linked project can become MP4/MOV
 without FFmpeg. Automatic mode prefers native mixing, then reports any optional
 FFmpeg fallback; explicit FFmpeg mode keeps the older compatibility mix. That
 older mixer has narrower pan/master-effect support and different filter behaviour.
+
+The FFmpeg compatibility mixer bounds the final stereo float WAV by the
+project duration rounded to the nearest 48 kHz sample. This also applies
+to the temporary mix for movie export. A muted session has the same frame
+count as an audible one. Padding and trimming use sample counts so a
+timestamp discontinuity after a recorder cut cannot extend the WAV.
+An empty or oversized mix fails before FFmpeg starts. The size check
+reserves 128 bytes of header space within the standard RIFF limit.
 
 Long-file alignment, denoising and EBU loudness still use FFmpeg. GUI import and playback still use Web Audio and duration-sized decoded buffers.
 Eligible macOS video exports avoid a second duration-sized render buffer;

@@ -379,6 +379,31 @@ pub fn export_linked_project(
     export_edit(edit, output, Some(&mix), start, end, false)
 }
 
+/// Resolve only flat edits after validate() has checked track references
+/// and even dimensions. An imported edit can name its one base lane.
+/// Match the preview and Apple canvas defaults, while preserving display
+/// dimensions for a legacy edit without any explicit canvas or tracks.
+fn ffmpeg_canvas(edit: &VideoEdit) -> Result<Option<(u64, u64)>> {
+    let flat = match edit.tracks.as_slice() {
+        [] => true,
+        [lane] => lane.id == "picture" && lane.visible,
+        _ => false,
+    };
+    if !flat
+        || !edit.graphics.is_empty()
+        || edit.captions.is_some()
+        || edit.clips.iter().any(|c| c.composition.is_some())
+    {
+        return Err("Layered picture export currently requires the Apple MP4/MOV backend".into());
+    }
+    Ok(
+        (!edit.tracks.is_empty() || edit.width.is_some() || edit.height.is_some()).then_some((
+            u64::from(edit.width.unwrap_or(1920)),
+            u64::from(edit.height.unwrap_or(1080)),
+        )),
+    )
+}
+
 /// Mix clock is explicit: full-project or already cropped to [start,end].
 /// Source camera audio is never silently reused.
 pub fn export_edit(
@@ -489,15 +514,7 @@ pub fn export_edit(
     if edit.export_preset.is_some() {
         return Err("Delivery quality presets require Apple video export".into());
     }
-    if !edit.graphics.is_empty()
-        || edit.captions.is_some()
-        || !edit.tracks.is_empty()
-        || edit.width.is_some()
-        || edit.height.is_some()
-        || edit.clips.iter().any(|c| c.composition.is_some())
-    {
-        return Err("Layered picture export currently requires the Apple MP4/MOV backend".into());
-    }
+    let canvas = ffmpeg_canvas(edit)?;
     let geometry = run(
         "ffprobe",
         &strings(&[
@@ -543,7 +560,8 @@ pub fn export_edit(
     } else {
         fps.parse::<f64>().unwrap()
     };
-    let quantize = |time: f64| (time * numeric_fps).round() / numeric_fps;
+    let frames = |time: f64| (time * numeric_fps).round();
+    let quantize = |time: f64| frames(time) / numeric_fps;
     // Quantize absolute boundaries, not each clip length, so repeated cuts do not drift.
     for clip in &mut clips {
         let stop = quantize(clip.start_time + clip.duration);
@@ -564,7 +582,11 @@ pub fn export_edit(
         .as_array()
         .and_then(|list| list.iter().find_map(|item| item["rotation"].as_f64()))
         .unwrap_or(0.0);
-    let (width, height) = if (rotation.abs() % 180.0 - 90.0).abs() < 1.0 {
+    // Source orientation affects only the implicit canvas. The scale
+    // and pad filters fit the displayed picture inside a fixed canvas.
+    let (width, height) = if let Some(size) = canvas {
+        size
+    } else if (rotation.abs() % 180.0 - 90.0).abs() < 1.0 {
         (height, width)
     } else {
         (width, height)
@@ -595,7 +617,10 @@ pub fn export_edit(
                 ),
             ]));
             let label = format!("p{input}");
-            nodes.push(format!("[{input}:v]settb=AVTB,format=yuv420p[{label}]"));
+            nodes.push(format!(
+                "[{input}:v]trim=end_frame={},settb=AVTB,format=yuv420p[{label}]",
+                frames(gap)
+            ));
             pieces.push((label, gap, None));
             input += 1;
         }
@@ -614,11 +639,15 @@ pub fn export_edit(
                 .unwrap_or(&edit.path),
         ]));
         let label = format!("p{input}");
+        // FFmpeg 7.1 clears the frame rate at setpts. Apply fps afterwards
+        // so xfade sees a constant rate. Bound each resampled input to its
+        // timeline interval because -t may include a partial source frame.
         let mut filters = format!(
-            "[{input}:v]fps={fps}{}",
+            "[{input}:v]setpts=PTS-STARTPTS,fps={fps},trim=end_frame={}{}",
+            frames(c.duration),
             color_filters(c.color_correction.as_ref())
         );
-        filters += &format!(",{}scale={}:{}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={}:{}:(ow-iw)/2:(oh-ih)/2,setsar=1,settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p",orientation_filters(c.transform.as_ref()),width/2*2,height/2*2,width/2*2,height/2*2);
+        filters += &format!(",{}scale={}:{}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={}:{}:(ow-iw)/2:(oh-ih)/2,setsar=1,settb=AVTB,format=yuv420p",orientation_filters(c.transform.as_ref()),width/2*2,height/2*2,width/2*2,height/2*2);
         if c.fade_in > 0.0 {
             filters += &format!(",fade=t=in:st=0:d={}", c.fade_in);
         }
@@ -644,25 +673,35 @@ pub fn export_edit(
         clock = c.start_time + c.duration;
         input += 1;
     }
-    let mut previous = pieces[0].0.clone();
+    let mut inputs = format!("[{}]", pieces[0].0);
+    let mut input_count = 1;
     let mut length = pieces[0].1;
     for (i, (label, duration, transition)) in pieces.iter().enumerate().skip(1) {
         let next = format!("chain{i}");
         if let Some((kind, overlap)) = transition {
             let filter = transition_filter(kind, *overlap, length - overlap);
-            nodes.push(format!("[{previous}][{label}]{filter}[{next}]"));
+            nodes.push(format!("{inputs}[{label}]{filter}[{next}]"));
             length += duration - overlap;
         } else {
-            nodes.push(format!(
-                "[{previous}][{label}]concat=n=2:v=1:a=0,settb=AVTB[{next}]"
-            ));
+            inputs.push_str(&format!("[{label}]"));
+            input_count += 1;
             length += duration;
+            if pieces.get(i + 1).is_some_and(|piece| piece.2.is_none()) {
+                continue;
+            }
+            // Join each run of hard cuts once. concat estimates segment length
+            // from PTS intervals, which gives zero for a single-frame segment.
+            // These inputs are already on the edit grid, so count their frames.
+            nodes.push(format!(
+                "{inputs}concat=n={input_count}:v=1:a=0,settb=1/({fps}),setpts=N,fps={fps},settb=AVTB[{next}]"
+            ));
+            input_count = 1;
         }
-        previous = next;
+        inputs = format!("[{next}]");
     }
     let tail = (quantize(total) - clock).max(0.0);
     nodes.push(format!(
-        "[{previous}]tpad=stop_mode=add:stop_duration={tail}:color=black,trim=start={start}:end={end},setpts=PTS-STARTPTS[outv]"
+        "{inputs}tpad=stop_mode=add:stop_duration={tail}:color=black,trim=start={start}:end={end},setpts=PTS-STARTPTS,fps={fps}[outv]"
     ));
     if let Some(path) = mix {
         if !mix_is_trimmed {
@@ -926,6 +965,49 @@ mod tests {
             transition_duration: 0.0,
         }
     }
+    #[test]
+    fn ffmpeg_respects_flat_canvas_defaults_and_visibility() {
+        let mut edit: VideoEdit = serde_json::from_value(serde_json::json!({
+            "path":"camera.mov", "clips":[clip(0.0, 2.0)]
+        }))
+        .unwrap();
+        assert_eq!(ffmpeg_canvas(&edit).unwrap(), None);
+        edit.height = Some(720);
+        assert_eq!(ffmpeg_canvas(&edit).unwrap(), Some((1920, 720)));
+        edit.height = None;
+        edit.width = Some(640);
+        assert_eq!(ffmpeg_canvas(&edit).unwrap(), Some((640, 1080)));
+        edit.width = None;
+        let base = VideoTrack {
+            id: "picture".into(),
+            name: "Camera".into(),
+            visible: true,
+            locked: true,
+            ripple_enabled: false,
+        };
+        edit.tracks.push(base.clone());
+        edit.clips[0].video_track_id = Some("picture".into());
+        validate(&edit, 2.0).unwrap();
+        assert_eq!(ffmpeg_canvas(&edit).unwrap(), Some((1920, 1080)));
+        edit.width = Some(360);
+        edit.height = Some(640);
+        assert_eq!(ffmpeg_canvas(&edit).unwrap(), Some((360, 640)));
+        edit.width = Some(361);
+        assert!(validate(&edit, 2.0).is_err());
+        edit.width = Some(360);
+        edit.tracks[0].visible = false;
+        assert!(ffmpeg_canvas(&edit).is_err());
+        edit.tracks[0].visible = true;
+        edit.tracks.push(VideoTrack {
+            id: "overlay".into(),
+            ..base
+        });
+        assert!(ffmpeg_canvas(&edit).is_err());
+        edit.tracks.remove(0);
+        assert!(validate(&edit, 2.0).is_err());
+        assert!(ffmpeg_canvas(&edit).is_err());
+    }
+
     #[test]
     fn ambiguous_overlap_and_invalid_fades_are_rejected() {
         let mut edit = VideoEdit {
