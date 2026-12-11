@@ -103,6 +103,8 @@ pub fn run() {
         .manage(commands::recording_conversions::ConversionFiles::default())
         .manage(crispaudio_media::native_snapshot::Snapshots::default());
     #[cfg(desktop)]
+    let builder = builder.manage(commands::otioz::Transfers::default());
+    #[cfg(desktop)]
     let builder = builder.on_menu_event(|app, event| {
         use tauri::Emitter;
         if let Some(action) = event.id().as_ref().strip_prefix("ca-") {
@@ -189,6 +191,14 @@ pub fn run() {
             commands::portable::export_portable,
             #[cfg(desktop)]
             commands::portable::cancel_portable,
+            #[cfg(desktop)]
+            commands::otioz::otioz_begin,
+            #[cfg(desktop)]
+            commands::otioz::otioz_write,
+            #[cfg(desktop)]
+            commands::otioz::otioz_publish,
+            #[cfg(desktop)]
+            commands::otioz::otioz_cancel,
             commands::delivery::review_project_media,
             commands::delivery::resolve_project_media,
             commands::delivery::collect_project_media,
@@ -273,6 +283,10 @@ fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
                 .state::<commands::recording_conversions::ConversionFiles>()
                 .close_owner(window.label());
         }
+        #[cfg(desktop)]
+        if let Some(transfers) = window.try_state::<commands::otioz::Transfers>() {
+            transfers.close_owner(window.label());
+        }
         window
             .state::<commands::plugins::PluginStreams>()
             .close_owner(window.label());
@@ -290,6 +304,10 @@ fn shutdown_resources(app: &tauri::AppHandle) {
         // Audio owners close before potentially blocking file cleanup.
         app.state::<commands::recording_conversions::ConversionFiles>()
             .shutdown();
+    }
+    #[cfg(desktop)]
+    if let Some(transfers) = app.try_state::<commands::otioz::Transfers>() {
+        transfers.shutdown();
     }
     app.state::<commands::plugins::PluginStreams>().shutdown();
 }

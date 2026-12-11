@@ -120,3 +120,57 @@ export async function encodeSourceBufferWav(buffer:AudioBuffer,signal?:AbortSign
 export async function encodeSourceChannelsWav(channels:Float32Array[],sampleRate:number,signal?:AbortSignal):Promise<Blob>{
  return encodeWavWorker(channels,sampleRate,32,'ieee-float',signal);
 }
+
+/**
+ * Stream an immutable mono/stereo source through the existing float encoder.
+ * Each pull transfers one frame-aligned block. The first includes the 56-byte
+ * RIFF/fact header for the entire recording. Each result owns its buffer, so
+ * consumers can transfer or retain it before requesting the next block.
+ */
+export async function* sourceWavBlocks(
+  buffer: AudioBuffer, signal: AbortSignal,
+): AsyncGenerator<Uint8Array<ArrayBuffer>> {
+  signal.throwIfAborted();
+  const { length, sampleRate, numberOfChannels } = buffer;
+  const header = 56;
+  const stride = 4 * numberOfChannels;
+  const dataBytes = length * stride;
+  if ((numberOfChannels !== 1 && numberOfChannels !== 2) ||
+      !Number.isSafeInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000 ||
+      !Number.isSafeInteger(length) || length < 1 || dataBytes + header - 8 > 0xffffffff) {
+    throw new Error('Invalid float WAV source or RIFF size');
+  }
+  const blockFrames = Math.floor((1024 * 1024 - header) / stride);
+  for (let start = 0; start < length; start += blockFrames) {
+    signal.throwIfAborted();
+    const frames = Math.min(blockFrames, length - start);
+    const channelData = Array.from({ length: numberOfChannels }, (_, c) => {
+      const block = new Float32Array(frames);
+      if (buffer.copyFromChannel) buffer.copyFromChannel(block, c, start);
+      else {
+        const samples = buffer.getChannelData(c);
+        if (samples.length !== length) throw new Error('Truncated WAV channel');
+        block.set(samples.subarray(start, start + frames));
+      }
+      return block.buffer;
+    });
+    const result = await runCodec({
+      type: 'wav', mode: 'ieee-float', channelData, sampleRate, bitDepth: 32,
+    }, channelData, signal);
+    signal.throwIfAborted();
+    if (result.type !== 'encoded' || result.bytes.byteLength !== header + frames * stride) {
+      throw new Error('Unexpected WAV block response');
+    }
+    // Each worker reply is a standalone float WAV. Keep just one header and
+    // replace its block lengths with the preflighted totals before yielding.
+    if (start === 0) {
+      const view = new DataView(result.bytes);
+      view.setUint32(4, dataBytes + header - 8, true);
+      view.setUint32(44, length, true);
+      view.setUint32(52, dataBytes, true);
+      yield new Uint8Array(result.bytes);
+    } else {
+      yield new Uint8Array(result.bytes.slice(header));
+    }
+  }
+}

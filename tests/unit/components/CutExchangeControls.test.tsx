@@ -1222,7 +1222,11 @@ it.each(['cancel', 'play'])('ignores a late OTIOZ read after %s', async action =
   let resolve!: (input: ArrayBuffer) => void;
   const result = new Promise<ArrayBuffer>(done => {resolve = done;});
   render(<CutExchangeControls desktop={false}/>);
-  choosePacked({size: blob.size, arrayBuffer: () => result});
+  const delayed = vi.fn((start: number, end: number) => ({
+    arrayBuffer: async () => (await result).slice(start, end),
+  }));
+  choosePacked({size: blob.size, slice: delayed});
+  expect(delayed).toHaveBeenCalledWith(blob.size - 22, blob.size);
   if (action === 'cancel') fireEvent.click(button('common.cancel'));
   else act(() => {
     useProjectStore.setState({isPlaying: true});

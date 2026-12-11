@@ -75,3 +75,28 @@ it('uses the selected WAV clock for speed with picture-rate timing and shares al
   expect(first.source.filePath).toBeUndefined();
   expect(first.source.peaks.max.at(-1)).toBe(1.25);
 });
+
+it('checks the final WAV header and CRC before allocating even the first recording', async () => {
+  const buffer = new RecallBuffer({sampleRate: 48000, length: 4800, numberOfChannels: 1});
+  const wav = new Uint8Array(encodeAudioBufferToWav(buffer as unknown as AudioBuffer, 32, true));
+  const next = {...clip, media_reference: {...reference, target_url: 'media/0002.wav'}};
+  const text = JSON.stringify({OTIO_SCHEMA: 'Timeline.1', tracks: {OTIO_SCHEMA: 'Stack.1',
+    children: [{OTIO_SCHEMA: 'Track.1', kind: 'Audio', children: [clip, next]}]}});
+  const encoder = new TextEncoder();
+  const first = [
+    {name: 'version.txt', bytes: encoder.encode('1.0.0')},
+    {name: 'content.otio', bytes: encoder.encode(text)},
+    {name: reference.target_url, bytes: wav},
+  ];
+  const bad = wav.slice();
+  bad[0] ^= 1;
+  const malformed = await otiozZip([...first, {name: next.media_reference.target_url, bytes: bad}], signal);
+  const allocate = vi.fn();
+  vi.stubGlobal('AudioBuffer', allocate);
+  await expect(readOtioz(malformed, 'en', signal)).rejects.toThrow('otio.otiozWav');
+  const bytes = new Uint8Array(await malformed.arrayBuffer());
+  const table = new DataView(bytes.buffer).getUint32(bytes.length - 6, true);
+  bytes[table - 1] ^= 1;
+  await expect(readOtioz(new Blob([bytes]), 'en', signal)).rejects.toThrow('otio.otiozInvalid');
+  expect(allocate).not.toHaveBeenCalled();
+});

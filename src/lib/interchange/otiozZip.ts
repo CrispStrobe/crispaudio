@@ -12,26 +12,6 @@ function check(ok: boolean) {
   if (!ok) throw new Error('otio.otiozLimit');
 }
 
-// Share the work budget across members. Many small WAVs must also yield.
-function makeChecksum(signal: AbortSignal) {
-  const chunk = 1024 * 1024;
-  let budget = chunk;
-  return async (bytes: Uint8Array) => {
-    let crc = 0xffffffff, pos = 0;
-    while (pos < bytes.length) {
-      const next = Math.min(bytes.length, pos + budget);
-      budget -= next - pos;
-      for (; pos < next; pos++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[pos]) & 255];
-      if (budget === 0) {
-        await new Promise(resolve => setTimeout(resolve, 0));
-        signal.throwIfAborted();
-        budget = chunk;
-      }
-    }
-    return ~crc >>> 0;
-  };
-}
-
 // The writer uses STORE and fixed ASCII names for all members.
 export function otiozSize(members: {name: string; size: number}[]): number {
   check(members.length >= 3 && members.length <= 514);
@@ -53,28 +33,53 @@ export function otiozSize(members: {name: string; size: number}[]): number {
 const ioChunk = 1024 * 1024;
 type Member = {name: string; bytes: Uint8Array | Blob};
 
-async function range(blob: Blob, start: number, size: number, signal: AbortSignal) {
+// A stored WAV keeps just its coordinates in the archive. Even creating a
+// whole-member Blob slice can copy the payload in some implementations.
+export interface BlobRange {
+  readonly size: number;
+  slice(start: number, end: number): Blob;
+}
+
+function memberRange(blob: Blob, start: number, size: number): BlobRange {
+  return {
+    size,
+    slice(from, to) {
+      valid(Number.isSafeInteger(from) && Number.isSafeInteger(to) &&
+        from >= 0 && from <= to && to <= size && to - from <= ioChunk);
+      return blob.slice(start + from, start + to);
+    },
+  };
+}
+
+async function range(blob: BlobRange, start: number, size: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
   signal.throwIfAborted();
   valid(Number.isSafeInteger(start) && Number.isSafeInteger(size) &&
     start >= 0 && size >= 0 && start + size <= blob.size);
+  if (size <= ioChunk) {
+    const bytes = new Uint8Array(await blob.slice(start, start + size).arrayBuffer());
+    signal.throwIfAborted();
+    valid(bytes.length === size);
+    return bytes;
+  }
+  // Only the bounded OTIO document needs a contiguous array.
   const bytes = new Uint8Array(size);
   for (let pos = 0; pos < size; pos += ioChunk) {
-    const count = Math.min(ioChunk, size - pos);
-    const part = new Uint8Array(await blob.slice(start + pos, start + pos + count).arrayBuffer());
-    signal.throwIfAborted();
-    valid(part.length === count);
-    bytes.set(part, pos);
+    bytes.set(await range(blob, start + pos, Math.min(ioChunk, size - pos), signal), pos);
   }
   return bytes;
 }
 
-function makeBlobChecksum(signal: AbortSignal) {
+// Share the work budget across members. Many small WAVs must also yield.
+function makeChecksum(signal: AbortSignal) {
   let budget = ioChunk;
-  return async (blob: Blob) => {
-    let crc = 0xffffffff;
-    for (let offset = 0; offset < blob.size;) {
-      const length = Math.min(budget, blob.size - offset);
-      const bytes = await range(blob, offset, length, signal);
+  return async (source: BlobRange | Uint8Array, previous = 0) => {
+    let crc = ~previous;
+    const size = ArrayBuffer.isView(source) ? source.length : source.size;
+    for (let offset = 0; offset < size;) {
+      const length = Math.min(budget, size - offset);
+      const bytes = ArrayBuffer.isView(source)
+        ? source.subarray(offset, offset + length)
+        : await range(source, offset, length, signal);
       for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
       offset += length;
       budget -= length;
@@ -88,56 +93,114 @@ function makeBlobChecksum(signal: AbortSignal) {
   };
 }
 
-export async function otiozZip(members: Member[], signal: AbortSignal): Promise<Blob> {
+type Block = Uint8Array<ArrayBuffer>;
+type StreamMember = {name: string; size: number; blocks: AsyncIterable<Block>};
+export type OtiozSink = (kind: 'header' | 'data' | 'crc' | 'index', offset: number, bytes: Block) => Promise<void>;
+
+/** STORE requires a checksum before the payload. Fill it in once per member
+ * after consuming its blocks. Never re-encode a source to compute its CRC. */
+export async function streamOtiozZip(members: StreamMember[], signal: AbortSignal, write: OtiozSink) {
   signal.throwIfAborted();
-  const entries = members.map(({name, bytes}) => ({
-    name, size: bytes instanceof Blob ? bytes.size : bytes.byteLength,
-  }));
-  const size = otiozSize(entries);
-  // Snapshot mutable inputs synchronously before any checksum yields.
-  const payloads = members.map(({bytes}) => bytes instanceof Blob
-    ? bytes : new Blob([new Uint8Array(bytes)]));
-  const parts: BlobPart[] = [], directory: BlobPart[] = [];
+  const size = otiozSize(members);
   const encoder = new TextEncoder();
-  const checksum = makeBlobChecksum(signal);
-  let offset = 0, directorySize = 0;
-  for (const [i, entry] of entries.entries()) {
+  const checksum = makeChecksum(signal);
+  const directorySize = members.reduce((sum, f) => sum + directoryHeader + f.name.length, 0);
+  const directory = new Uint8Array(directorySize + endRecord);
+  const c = new DataView(directory.buffer);
+  let offset = 0, pos = 0;
+  for (const entry of members) {
+    signal.throwIfAborted();
     const filename = encoder.encode(entry.name);
     const local = new Uint8Array(localHeader + filename.length);
-    const central = new Uint8Array(directoryHeader + filename.length);
-    const l = new DataView(local.buffer), c = new DataView(central.buffer);
-    const crc = await checksum(payloads[i]);
-    signal.throwIfAborted();
+    const l = new DataView(local.buffer);
     l.setUint32(0, 0x04034b50, true);
-    c.setUint32(0, 0x02014b50, true);
-    c.setUint16(4, 10, true);
-    c.setUint32(38, 32, true);
-    c.setUint32(42, offset, true);
-    for (const [view, start] of [[l, 4], [c, 6]] as const) {
+    c.setUint32(pos, 0x02014b50, true);
+    c.setUint16(pos + 4, 10, true);
+    c.setUint32(pos + 38, 32, true);
+    c.setUint32(pos + 42, offset, true);
+    for (const [view, start] of [[l, 4], [c, pos + 6]] as const) {
       view.setUint16(start, 10, true);
       view.setUint16(start + 8, 33, true);
-      view.setUint32(start + 10, crc, true);
       view.setUint32(start + 14, entry.size, true);
       view.setUint32(start + 18, entry.size, true);
       view.setUint16(start + 22, filename.length, true);
     }
     local.set(filename, localHeader);
-    central.set(filename, directoryHeader);
-    parts.push(local, payloads[i]);
-    directory.push(central);
-    offset += local.length + entry.size;
-    directorySize += central.length;
+    directory.set(filename, pos + directoryHeader);
+    const patch = offset + 14;
+    const start = offset;
+    offset += local.length;
+    await write('header', start, local);
+    signal.throwIfAborted();
+    const end = offset + entry.size;
+    let crc = 0;
+    for await (const bytes of entry.blocks) {
+      signal.throwIfAborted();
+      check(bytes.length > 0 && bytes.length <= ioChunk && offset + bytes.length <= end);
+      crc = await checksum(bytes, crc);
+      signal.throwIfAborted();
+      const at = offset;
+      offset += bytes.length;
+      await write('data', at, bytes);
+      signal.throwIfAborted();
+    }
+    signal.throwIfAborted();
+    check(offset === end);
+    c.setUint32(pos + 16, crc, true);
+    await write('crc', patch, directory.slice(pos + 16, pos + 20));
+    pos += directoryHeader + filename.length;
   }
-  const end = new Uint8Array(endRecord), e = new DataView(end.buffer);
-  e.setUint32(0, 0x06054b50, true);
-  e.setUint16(8, entries.length, true);
-  e.setUint16(10, entries.length, true);
-  e.setUint32(12, directorySize, true);
-  e.setUint32(16, offset, true);
+  check(pos === directorySize && offset + directory.length === size);
+  c.setUint32(pos, 0x06054b50, true);
+  c.setUint16(pos + 8, members.length, true);
+  c.setUint16(pos + 10, members.length, true);
+  c.setUint32(pos + 12, directorySize, true);
+  c.setUint32(pos + 16, offset, true);
   signal.throwIfAborted();
-  const result = new Blob([...parts, ...directory, end], {type: 'application/zip'});
-  check(result.size === size);
-  return result;
+  await write('index', offset, directory);
+  signal.throwIfAborted();
+}
+
+/** Only browser download needs to retain the entire archive. Keep mutable
+ * headers separate until patched. Freeze each PCM block as it arrives. */
+export async function otiozBlob(members: StreamMember[], signal: AbortSignal): Promise<Blob> {
+  const parts: BlobPart[] = [];
+  let header: Block | undefined;
+  await streamOtiozZip(members, signal, async (kind, _, bytes) => {
+    if (kind === 'header') {
+      header = bytes;
+      parts.push(header);
+    } else if (kind === 'crc') {
+      header!.set(bytes, 14);
+    } else {
+      parts.push(new Blob([bytes]));
+    }
+  });
+  return new Blob(parts, {type: 'application/zip'});
+}
+
+export async function* otiozBlocks(bytes: Uint8Array<ArrayBuffer>) {
+  for (let pos = 0; pos < bytes.length; pos += ioChunk) {
+    yield bytes.subarray(pos, pos + ioChunk);
+  }
+}
+
+export async function otiozZip(members: Member[], signal: AbortSignal): Promise<Blob> {
+  signal.throwIfAborted();
+  const entries = members.map(({name, bytes}) => ({
+    name, size: bytes instanceof Blob ? bytes.size : bytes.byteLength,
+  }));
+  otiozSize(entries);
+  // Snapshot mutable inputs synchronously before any checksum yields.
+  async function* blocks(blob: Blob) {
+    for (let pos = 0; pos < blob.size; pos += ioChunk) {
+      yield await range(blob, pos, Math.min(ioChunk, blob.size - pos), signal);
+    }
+  }
+  return otiozBlob(entries.map((entry, i) => {
+    const {bytes} = members[i];
+    return {...entry, blocks: bytes instanceof Blob ? blocks(bytes) : otiozBlocks(new Uint8Array(bytes))};
+  }), signal);
 }
 
 function valid(ok: boolean) {
@@ -210,14 +273,19 @@ async function zipMembers(blob: Blob, signal: AbortSignal) {
 
 // OpenTimelineIO compresses both text members. Feed small input chunks so
 // one native transform cannot queue an entire oversized output in memory.
-async function inflate(bytes: Uint8Array<ArrayBuffer>, size: number, signal: AbortSignal) {
+async function inflate(input: BlobRange, size: number, signal: AbortSignal) {
   const output = new Uint8Array(size);
-  let offset = 0, written = 0;
-  const stream = new ReadableStream({
-    pull(controller) {
-      if (offset >= bytes.length) return controller.close();
-      controller.enqueue(bytes.subarray(offset, offset + 1024));
-      offset += 1024;
+  let block = new Uint8Array(0), pos = 0, offset = 0, written = 0;
+  const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async pull(controller) {
+      if (pos >= block.length) {
+        if (offset >= input.size) return controller.close();
+        block = await range(input, offset, Math.min(65536, input.size - offset), signal);
+        offset += block.length;
+        pos = 0;
+      }
+      controller.enqueue(block.subarray(pos, pos + 1024));
+      pos += 1024;
     },
   });
   const reader = stream.pipeThrough(new DecompressionStream('deflate-raw')).getReader();
@@ -237,26 +305,32 @@ async function inflate(bytes: Uint8Array<ArrayBuffer>, size: number, signal: Abo
   }
 }
 
-/** Read bounded Blob slices. The returned WAVs remain materialized; no member
- * reaches the caller until every CRC passes. */
+/** Keep WAVs as ranges in the immutable archive. Verify every CRC before
+ * exposing any member to the decoder. */
 export async function readOtiozZip(blob: Blob, signal: AbortSignal): Promise<{
-  text: string; wavs: Map<string, Uint8Array>;
+  text: string; wavs: Map<string, BlobRange>;
 }> {
   signal.throwIfAborted();
   check(blob.size <= maxBytes);
-  const wavs = new Map<string, Uint8Array>();
+  const wavs = new Map<string, BlobRange>();
   const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
   const checksum = makeChecksum(signal);
   let text = '';
   try {
     for (const entry of await zipMembers(blob, signal)) {
-      const packed = await range(blob, entry.start, entry.packed, signal);
-      const bytes = entry.method === 0 ? packed : await inflate(packed, entry.size, signal);
-      valid(await checksum(bytes) === entry.crc);
+      const packed = memberRange(blob, entry.start, entry.packed);
+      if (entry.name.startsWith('media/')) {
+        valid(await checksum(packed) === entry.crc);
+        wavs.set(entry.name, packed);
+      } else {
+        const bytes = entry.method === 0
+          ? await range(packed, 0, entry.size, signal)
+          : await inflate(packed, entry.size, signal);
+        valid(await checksum(bytes) === entry.crc);
+        if (entry.name === 'version.txt') valid(decoder.decode(bytes) === '1.0.0');
+        else text = decoder.decode(bytes);
+      }
       signal.throwIfAborted();
-      if (entry.name === 'version.txt') valid(decoder.decode(bytes) === '1.0.0');
-      else if (entry.name === 'content.otio') text = decoder.decode(bytes);
-      else wavs.set(entry.name, bytes);
     }
     return {text, wavs};
   } catch (error) {

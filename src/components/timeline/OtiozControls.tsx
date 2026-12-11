@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {reviewOtioz} from '../../lib/interchange/otioz';
 import type {PackedAudioReview} from '../../lib/interchange/readOtioz';
+import {saveOtioz} from '../../lib/interchange/saveOtioz';
 import {saveNative} from '../../lib/nativeDialog';
 
 export type OtiozReview = ReturnType<typeof reviewOtioz> & {id: string; signal: AbortSignal};
@@ -47,15 +48,12 @@ export function OtiozControls({review, name, desktop, busy, setBusy, setPublishi
         ? await saveNative({defaultPath: filename, filters: [{name: 'OTIOZ', extensions: ['otioz']}]})
         : filename;
       if (!path || signal.aborted) return;
-      const blob = await review.build(signal);
-      signal.throwIfAborted();
-      if (blob.size !== size) throw new Error('Unexpected OTIOZ size');
       if (desktop) {
-        const [{writeFile}, buffer] = await Promise.all([import('@tauri-apps/plugin-fs'), blob.arrayBuffer()]);
-        signal.throwIfAborted();
-        setPublishing(true);
-        await writeFile(path, new Uint8Array(buffer), {createNew: true});
+        await saveOtioz(path, review, signal, () => setPublishing(true));
       } else {
+        const blob = await review.build(signal);
+        signal.throwIfAborted();
+        if (blob.size !== size) throw new Error('Unexpected OTIOZ size');
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = filename;
@@ -64,9 +62,9 @@ export function OtiozControls({review, name, desktop, busy, setBusy, setPublishi
       if (!signal.aborted) setSaved(true);
     } catch (err) {
       if (!signal.aborted) {
-        const message = err instanceof Error ? err.message : '';
+        const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
         setError(['otio.speedChanged', 'otio.speedMedia', 'otio.speedGrid', 'otio.speedLimit',
-          'otio.otiozSource', 'otio.otiozLimit'].includes(message) ? message
+          'otio.otiozSource', 'otio.otiozLimit', 'otio.aafExists', 'otio.otiozSpace'].includes(message) ? message
           : desktop ? 'otio.otiozSaveError' : 'otio.saveError');
       }
     } finally {

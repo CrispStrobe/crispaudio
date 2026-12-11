@@ -1890,6 +1890,7 @@
     "otiozSave": "OTIOZ-Archiv speichern",
     "otiozSaved": "OTIOZ-Archiv gespeichert.",
     "otiozDownload": "OTIOZ-Download angefordert.",
+    "otiozSpace": "Für das Archiv ist zu wenig Speicherplatz frei. Wähle ein anderes Ziel.",
     "otiozSaveError": "Archiv konnte nicht gespeichert werden. Neuen Dateinamen wählen und Schreibzugriff sowie freien Speicher prüfen.",
     "speedSaving": "WAV wird gespeichert…",
     "title": "Schnittaustausch",

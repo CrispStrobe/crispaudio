@@ -1,8 +1,8 @@
 import type {AudioSource, TimelineProject} from '../../types/audio';
 import {writeOtio} from '../cutInterchange';
 import {videoClips} from '../videoEditing';
-import {encodeSourceBufferWav} from '../wavExport';
-import {otiozSize, otiozZip} from './otiozZip';
+import {sourceWavBlocks} from '../wavExport';
+import {otiozSize, otiozBlob, otiozBlocks, streamOtiozZip, type OtiozSink} from './otiozZip';
 import {verifySpeedExport} from './otioSpeed';
 import {projectCuts} from './projectCuts';
 import {OTIO_MAX_BYTES, readOtio} from './readOtio';
@@ -112,28 +112,33 @@ export function reviewOtioz(
   if (size > maxBytes || headers[1].bytes.length > OTIO_MAX_BYTES) throw new Error('otio.otiozLimit');
   readOtio(text, language);
 
-  async function build(signal: AbortSignal) {
+  async function* wavBlocks(buffer: AudioBuffer, signal: AbortSignal) {
+    try {
+      yield* sourceWavBlocks(buffer, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new Error('otio.otiozSource', {cause: error});
+    }
+  }
+
+  async function members(signal: AbortSignal) {
     signal.throwIfAborted();
     // The save dialog may have stayed open while a recording changed.
     if (originalSpeed) await verifySpeedExport(project, sources, signal);
-    const members: {name: string; bytes: Uint8Array | Blob}[] = [...headers];
-    for (const [buffer, file] of audio) {
-      try {
-        const wav = await encodeSourceBufferWav(buffer, signal);
-        signal.throwIfAborted();
-        requireSource(wav.size === file.size);
-        members.push({name: file.name, bytes: wav});
-      } catch (error) {
-        signal.throwIfAborted();
-        throw new Error('otio.otiozSource', {cause: error});
-      }
-      signal.throwIfAborted();
-    }
-    const blob = await otiozZip(members, signal);
-    signal.throwIfAborted();
+    return [
+      ...headers.map(({name, bytes}) => ({name, size: bytes.length, blocks: otiozBlocks(bytes)})),
+      ...Array.from(audio, ([buffer, {name, size}]) => ({name, size, blocks: wavBlocks(buffer, signal)})),
+    ];
+  }
+
+  async function build(signal: AbortSignal) {
+    const blob = await otiozBlob(await members(signal), signal);
     requireSource(blob.size === size);
     return blob;
   }
-  return {name: cuts.name, size, files, warnings, build, tracks: cuts.tracks.length, markers: cuts.markers.length,
+  async function stream(signal: AbortSignal, write: OtiozSink) {
+    await streamOtiozZip(await members(signal), signal, write);
+  }
+  return {name: cuts.name, size, files, warnings, build, stream, tracks: cuts.tracks.length, markers: cuts.markers.length,
     clips: cuts.tracks.reduce((total, track) => total + track.clips.length, 0)};
 }

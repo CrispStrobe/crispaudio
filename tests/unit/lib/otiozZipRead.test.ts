@@ -56,15 +56,24 @@ const read = (data: Uint8Array) => readOtiozZip(new Blob([Uint8Array.from(data)]
 
 it('reads CrispAudio STORE and Python-style DEFLATE with exact UTF-8 filenames', async () => {
   const stored = await otiozZip([version, content, wav], signal);
-  expect(await readOtiozZip(stored, signal)).toEqual({text, wavs: new Map([[wav.name, wav.bytes]])});
+  const first = await readOtiozZip(stored, signal);
+  expect(first.text).toBe(text);
+  expect([...first.wavs.keys()]).toEqual([wav.name]);
+  const member = first.wavs.get(wav.name)!;
+  expect(new Uint8Array(await member.slice(0, member.size).arrayBuffer())).toEqual(wav.bytes);
   const name = 'media/Töne #1 50%.WAV';
   const second = 'media/Trial 2.wav';
   const bundle = archive([...docs, {...wav, name}, {name: second, bytes: encode('abc')}]);
-  expect(await read(bundle)).toEqual({text, wavs: new Map([[name, wav.bytes], [second, encode('abc')]])});
+  const result = await read(bundle);
+  expect(result.text).toBe(text);
+  expect([...result.wavs.keys()]).toEqual([name, second]);
+  for (const [key, entry] of result.wavs) {
+    expect(new Uint8Array(await entry.slice(0, entry.size).arrayBuffer())).toEqual(key === name ? wav.bytes : encode('abc'));
+  }
 });
 
 it('inflates a multi-chunk document and verifies its uncompressed CRC before handing it back', async () => {
-  const json = JSON.stringify(Array.from({length: 10000}, (_, i) => 'Ton ' + i));
+  const json = JSON.stringify(Array.from({length: 40000}, (_, i) => 'Ton ' + i));
   const bundle = archive([version, {...docs[1], bytes: encode(json)}, wav]);
   expect((await read(bundle)).text).toBe(json);
   const second = 30 + version.name.length + version.bytes.length;
@@ -158,7 +167,28 @@ it('reads large stored media through bounded ranges without a whole archive read
   const slice = vi.spyOn(blob, 'slice');
   const result = await readOtiozZip(blob, signal);
   expect(result.text).toBe(text);
-  expect(Buffer.from(result.wavs.get(wav.name)!).equals(bytes)).toBe(true);
+  const member = result.wavs.get(wav.name)!;
+  expect(member.size).toBe(bytes.length);
+  expect(() => member.slice(-1, 1)).toThrow(invalid);
+  expect(() => member.slice(0, member.size)).toThrow(invalid);
+  expect(() => member.slice(member.size, member.size + 1)).toThrow(invalid);
+  expect(slice.mock.calls.every(([start, end]) => end! - start! <= 1024 * 1024)).toBe(true);
+  slice.mockClear();
+  for (let pos = 0; pos < member.size; pos += 1024 * 1024) {
+    const end = Math.min(member.size, pos + 1024 * 1024);
+    const part = new Uint8Array(await member.slice(pos, end).arrayBuffer());
+    expect(Buffer.from(part).equals(bytes.subarray(pos, end))).toBe(true);
+  }
+  expect(slice).toHaveBeenCalledTimes(4);
   expect(whole).not.toHaveBeenCalled();
   expect(slice.mock.calls.every(([start, end]) => end! - start! <= 1024 * 1024)).toBe(true);
+});
+
+it('reassembles a large STORE document exactly through bounded reads', async () => {
+  const json = 'x'.repeat(1024 * 1024 - 1) + 'ü';
+  const blob = new Blob([archive([version, {...content, bytes: encode(json)}, wav])]);
+  const slice = vi.spyOn(blob, 'slice');
+  const result = await readOtiozZip(blob, signal);
+  expect(result.text).toBe(json);
+  expect(Math.max(...slice.mock.calls.map(([start, end]) => end! - start!))).toBe(1024 * 1024);
 });

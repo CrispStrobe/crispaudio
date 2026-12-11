@@ -1877,6 +1877,7 @@
     "otiozSave": "Save OTIOZ archive",
     "otiozSaved": "OTIOZ archive saved.",
     "otiozDownload": "OTIOZ download requested.",
+    "otiozSpace": "There is not enough free space for this archive. Choose another destination.",
     "otiozSaveError": "Cannot save the archive. Choose a new filename and check write access and free space.",
     "speedSaving": "Saving WAV…",
     "title": "Timeline exchange",
