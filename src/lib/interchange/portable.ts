@@ -1,4 +1,5 @@
 import type {AudioSource, TimelineProject} from '../../types/audio';
+import {mixLossWarnings} from './audioLevels';
 import {writeOtio} from '../cutInterchange';
 import {toAaf, type AafEdit} from './aaf';
 import {projectCuts} from './projectCuts';
@@ -28,7 +29,13 @@ export function portableDocuments({project, sources}: Snapshot, formats: Portabl
   if (!formats.otio && !formats.fcpxml && !formats.aaf) throw new Error('otio.portableChoose');
   const cuts = projectCuts(project, sources, language);
   const documents: Documents = {};
-  let warnings = cuts.warnings;
+  const warnings = new Set(cuts.warnings);
+  function addWarnings(format: string, values: string[]) {
+    for (const value of values) if (!warnings.has(value)) {
+      warnings.add(value.startsWith(format) ? value : format + ' · ' + value);
+    }
+  }
+  if (formats.aaf) addWarnings('AAF', mixLossWarnings(cuts, 'AAF', language));
   if (formats.aaf) documents.aaf = toAaf(cuts);
   const media = formats.otio || formats.fcpxml ? cuts.media : documents.aaf!.sources;
   if (!media.length) throw new Error('otio.portableEmpty');
@@ -43,13 +50,15 @@ export function portableDocuments({project, sources}: Snapshot, formats: Portabl
   }
   if (links.size > 512) throw new Error('otio.portableLimit');
   if (formats.otio) {
-    documents.otio = JSON.stringify(writeOtio(cuts, formats.schema, language).document);
+    const otio = writeOtio(cuts, formats.schema, language);
+    documents.otio = JSON.stringify(otio.document);
+    addWarnings('OTIO', otio.warnings);
     if (new TextEncoder().encode(documents.otio).length > OTIO_MAX_BYTES) throw new Error('otio.portableLimit');
   }
   if (formats.fcpxml) {
     const xml = writeFcpxml(cuts, language);
     documents.fcpxml = xml.text;
-    warnings = xml.warnings;
+    addWarnings('FCPXML', xml.warnings);
   }
-  return {documents, links: [...links], warnings};
+  return {documents, links: [...links], warnings: [...warnings]};
 }

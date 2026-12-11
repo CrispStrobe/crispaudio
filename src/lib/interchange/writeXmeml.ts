@@ -1,6 +1,8 @@
 import type { CutItem, CutKind, CutMedia, CutTimeline } from './model';
+import { mixLossWarnings, validCutAudio } from './audioLevels';
 import { premiereAudioTicks, ticksForFrames } from './premiereTime';
 import { cutFrameOffset, fitsDissolve } from './dissolves';
+import { maxXmlLevel, xmlLevel } from './xmemlLevels';
 import { formatTimecode, xmemlRate } from './xmemlTime';
 
 type Rate = ReturnType<typeof xmemlRate>;
@@ -21,6 +23,7 @@ interface Clip {
   output: number;
   ticks?: string;
   dissolve?: CutItem['dissolve'];
+  level: string;
   channel: number;
   links: string[];
 }
@@ -50,6 +53,12 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
     if (warnings.size < 63) warnings.add(message);
     else warnings.add(tr('Additional warnings omitted.', 'Weitere Hinweise ausgeblendet.'));
   }
+  for (const warning of mixLossWarnings(cuts, 'xmeml', language)) warn(warning);
+  const over = cuts.tracks.reduce((total, track) => total +
+    track.clips.filter(c => (c.audio?.gain ?? 1) > maxXmlLevel).length, 0);
+  if (over) warn(tr(
+    `xmeml resets clip gains above ${maxXmlLevel} to 0 dB. Affected clips · ${over}.`,
+    `xmeml setzt Clip-Pegel über 3,98109 auf 0 dB. Betroffene Clips · ${over}.`));
   for (const warning of cuts.warnings) warn(warning);
   let context = '';
   function fail(en: string, de: string): never {
@@ -177,6 +186,10 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
       context = `${track.name} · ${index + 1} · ${clip.name} · `;
       const file = files.get(clip.mediaKey);
       if (!file || file.media.kind !== track.kind) fail('Missing or mismatched source.', 'Fehlende oder falsche Quelle.');
+      if (clip.audio !== undefined && (track.kind !== 'Audio' || !validCutAudio(clip.audio, clip.duration))) {
+        fail('Invalid audio clip levels.', 'Ungültige Audio-Clip-Pegel.');
+      }
+      const level = xmlLevel(clip.audio?.gain ?? 1);
       const {media, rate: r} = file;
       const hz = track.kind === 'Audio' ? media.sampleRate ?? cuts.sampleRate : undefined;
       const endTime = clip.startTime + clip.duration;
@@ -244,7 +257,7 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
         const lane = tracks[laneIndex - 1];
         if (++count > 10000 || links.length >= 64) limit();
         const id = 'clipitem-' + count;
-        lane.clips.push({id, name: clip.name, source: file, channel, start, end, input, output, links, ticks, dissolve: clip.dissolve});
+        lane.clips.push({id, name: clip.name, source: file, channel, start, end, input, output, links, ticks, level, dissolve: clip.dissolve});
         links.push(`<link><linkclipref>${id}</linkclipref><mediatype>${track.kind.toLowerCase()}</mediatype>` +
           `<trackindex>${laneIndex}</trackindex><clipindex>${lane.clips.length}</clipindex>${pair}</link>`);
       }
@@ -298,7 +311,7 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
           `<duration>${source.duration}</duration>${rateXml(source.rate)}<start>${c.dissolve ? -1 : start}</start>` +
           `<end>${lane.clips[i + 1]?.dissolve ? -1 : end}</end><in>${input}</in><out>${output}</out>` +
           `${c.ticks ?? ''}${fileXml(source)}<sourcetrack><mediatype>${tag}</mediatype><trackindex>${channel}</trackindex></sourcetrack>` +
-          (links.length > 1 ? links.join('') : '') + '</clipitem>\n');
+          c.level + (links.length > 1 ? links.join('') : '') + '</clipitem>\n');
       }
       append('</track>\n');
     }

@@ -3,6 +3,7 @@ import { LEGACY_PICTURE_TRACK, pictureTracks, validPictureTracks } from '../pict
 import { timelineDuration } from '../timelineView';
 import { validateVideoClips, videoClips, videoSources } from '../videoEditing';
 import type { CutItem, CutKind, CutTimeline } from './model';
+import {validCutAudio, validCutMix} from './audioLevels';
 import { fitsDissolve } from './dissolves';
 
 interface Choice {
@@ -102,15 +103,23 @@ export function applyCuts(
     if (track.clips.some((clip, i) => clip.dissolve && !fitsDissolve(track.clips[i - 1], clip))) {
       throw new Error('otio.bounds');
     }
+    if ((track.mix !== undefined && (track.kind !== 'Audio' || !validCutMix(track.mix))) ||
+        track.clips.some((c, i) => c.audio !== undefined && (track.kind !== 'Audio' ||
+          !validCutAudio(c.audio, c.duration) || (c.dissolve && c.audio.fadeInDuration) ||
+          (track.clips[i + 1]?.dissolve && c.audio.fadeOutDuration)))) throw new Error('otio.invalidLevels');
     if (track.kind !== 'Audio') continue;
     const id = crypto.randomUUID();
     const audio: TimelineTrack = {
-      id, name: track.name, volume: 1, pan: 0, solo: false, muted: !track.enabled,
+      id, name: track.name, volume: track.mix?.volume ?? 1,
+      ...(track.mix?.automation.length && {automation: structuredClone(track.mix.automation)}),
+      pan: 0, solo: false, muted: !track.enabled,
       segments: track.clips.map((item, i) => ({
-        ...resolve(item, 'Audio'), trackId: id, name: item.name, color: '#818cf8', effects: [], gain: 1,
+        ...resolve(item, 'Audio'), trackId: id, name: item.name, color: '#818cf8', effects: [], gain: item.audio?.gain ?? 1,
         ...(item.dissolve && {dissolveAlignment: item.dissolve.alignment}),
-        fadeInDuration: item.dissolve?.duration ?? 0, fadeOutDuration: track.clips[i + 1]?.dissolve?.duration ?? 0,
-        fadeInCurve: 'linear', fadeOutCurve: 'linear',
+        fadeInDuration: item.dissolve?.duration ?? Math.min(item.duration, item.audio?.fadeInDuration ?? 0),
+        fadeOutDuration: track.clips[i + 1]?.dissolve?.duration ?? Math.min(item.duration, item.audio?.fadeOutDuration ?? 0),
+        fadeInCurve: item.dissolve ? 'linear' : item.audio?.fadeInCurve ?? 'linear',
+        fadeOutCurve: track.clips[i + 1]?.dissolve ? 'linear' : item.audio?.fadeOutCurve ?? 'linear',
       })),
     };
     tracks.push(audio);

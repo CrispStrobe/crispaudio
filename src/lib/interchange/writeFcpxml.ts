@@ -1,5 +1,7 @@
 import type {CutItem, CutMedia, CutTimeline, CutTrack} from './model';
 import {fcpxTime} from './fcpxmlTime';
+import {writeFcpxVolume} from './fcpxmlLevels';
+import {mixLossWarnings} from './audioLevels';
 import {supportsDropFrame, xmemlRate} from './xmemlTime';
 
 const limitSeconds = 7 * 86400;
@@ -50,6 +52,7 @@ export function writeFcpxml(cuts: CutTimeline, language: 'en' | 'de' = 'en') {
     if (warnings.size < 63) warnings.add(tr(en, de));
     else warnings.add(tr('Additional warnings omitted.', 'Weitere Hinweise ausgeblendet.'));
   };
+  for (const message of mixLossWarnings(cuts, 'FCPXML', language)) warn(message, message);
   for (const message of cuts.warnings) warn(message, message);
   let context = '';
   function fail(en: string, de: string): never {
@@ -118,6 +121,7 @@ export function writeFcpxml(cuts: CutTimeline, language: 'en' | 'de' = 'en') {
       context = clip.name + ' · ';
       const source = media.get(clip.mediaKey);
       if (!source || source.kind !== track.kind) fail('Missing or mismatched source.', 'Fehlende oder falsche Quelle.');
+      if (clip.audio && track.kind !== 'Audio') fail('Clip gain requires audio.', 'Ein Clip-Pegel erfordert Audio.');
       const end = validTime(clip.startTime) + validTime(clip.duration);
       const out = validTime(clip.sourceOffset) + clip.duration;
       if (clip.dissolve || clip.duration < epsilon || clip.startTime < last - epsilon ||
@@ -257,10 +261,15 @@ export function writeFcpxml(cuts: CutTimeline, language: 'en' | 'de' = 'en') {
     const selection = audio ? 'all' : sound ? 'audio' : 'video';
     const roles = sound ? ` audioRole="${attr(track.name)}"` : ` videoRole="${attr(track.name)}"` +
       (audio ? ` audioRole="${attr(audio.track.name)}"` : '');
-    return `<asset-clip ref="${assets.get(assetKey(entry))}" name="${attr(clip.name || source.name)}"` +
+    const tag = `<asset-clip ref="${assets.get(assetKey(entry))}" name="${attr(clip.name || source.name)}"` +
       (lane ? ` lane="${lane}"` : '') + ` enabled="${track.enabled ? 1 : 0}" srcEnable="${selection}"${roles}${split}` +
       ` offset="${fcpxTime(validTime(offset), sound ? grid : fps)}" start="${fcpxTime(start, grid)}"` +
       ` duration="${fcpxTime(clip.duration, sound ? grid : fps)}" tcFormat="${source.sourceDropFrame ? 'DF' : 'NDF'}"`;
+    const audible = sound ? entry : audio;
+    const level = audible && writeFcpxVolume(audible.clip, audible.source.channels, audible.source.sampleRate ?? hz,
+      (source.sourceStart ?? 0) + audible.clip.sourceOffset,
+      (en, de) => warn(context + en, context + de), fail);
+    return {tag, adjustment: level?.adjustment ?? '', component: level?.component ?? ''};
   }
 
   const gaps = spine.filter(base => !base.entry).length;
@@ -276,15 +285,20 @@ export function writeFcpxml(cuts: CutTimeline, language: 'en' | 'de' = 'en') {
     `tcFormat="${cuts.dropFrame ? 'DF' : 'NDF'}" audioLayout="stereo" audioRate="${hz/1000}k">\n<spine>\n`);
   for (const base of spine) {
     const offset = validTime(origin + base.record);
-    emit(base.entry ? item(base.entry, offset) + '>\n'
+    // The DTD requires volume before connected items and channel overrides after markers.
+    const primaryItem = base.entry && item(base.entry, offset);
+    emit(primaryItem ? primaryItem.tag + '>' + primaryItem.adjustment + '\n'
       : `<gap name="Gap" offset="${fcpxTime(offset, fps)}" start="0s" duration="${fcpxTime(base.duration, fps)}">\n`);
     const local = (record: number) => validTime(base.local + Math.max(0, record - base.record));
-    for (const child of base.connected) emit(item(child, local(child.clip.startTime)) + '/>\n');
+    for (const child of base.connected) {
+      const {tag, adjustment, component} = item(child, local(child.clip.startTime));
+      emit(tag + (adjustment || component ? '>' + adjustment + component + '</asset-clip>\n' : '/>\n'));
+    }
     for (const marker of base.markers) {
       const span = marker.duration ? ` duration="${fcpxTime(marker.duration, fps)}"` : '';
       emit(`<marker start="${fcpxTime(local(marker.start), fps)}"${span} value="${attr(marker.name)}"/>\n`);
     }
-    emit(base.entry ? '</asset-clip>\n' : '</gap>\n');
+    emit(primaryItem ? primaryItem.component + '</asset-clip>\n' : '</gap>\n');
   }
   emit('</spine>\n</sequence>\n</project>\n</fcpxml>\n');
   return {text: chunks.join(''), warnings: [...warnings]};

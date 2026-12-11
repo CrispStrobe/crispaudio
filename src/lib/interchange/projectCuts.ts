@@ -1,7 +1,8 @@
 import type {AudioSegment, AudioSource, TimelineProject, VideoClip} from '../../types/audio';
 import {videoClips, videoSources} from '../videoEditing';
 import {pictureTrackId, pictureTracks} from '../pictureComposition';
-import type {CutItem, CutKind, CutMedia, CutTimeline, CutTrack} from './model';
+import type {CutAudio, CutItem, CutKind, CutMedia, CutMix, CutTimeline, CutTrack} from './model';
+import {validCutAudio, validCutMix} from './audioLevels';
 import {fitsDissolve, nativeDissolve} from './dissolves';
 
 // Escape each native path component exactly once, including literal % sequences.
@@ -41,17 +42,34 @@ export function projectCuts(
   const warnings = new Set([profile === 'edl' ? message(
     'Only cuts and supported picture dissolves on the selected lane transfer. Audio, other lanes, markers, titles, effects, compositing and retiming are omitted.',
     'Nur Schnitte und unterstützte Bildüberblendungen der gewählten Spur werden übertragen. Ton, andere Spuren, Marker, Titel, Effekte, Bildkomposition und Tempoänderungen entfallen.',
-  ) : profile === 'xmeml' ? message(
-    'Only picture dissolves and matching linear audio crossfades transfer. Other fades, transitions, FX, gain/pan, automation, routing, picture composition, titles, captions, take comps and transcripts are omitted. Retiming is lost.',
-    'Nur Bildüberblendungen und passende lineare Audioüberblendungen werden übertragen. Andere Blenden, Übergänge, Effekte, Pegel, Panorama, Automation, Signalwege, Bildkomposition, Titel, Untertitel, Take-Auswahl, Transkripte und Tempoänderungen entfallen.',
   ) : message(
-    'FX, gain/pan, automation, routing, fades, transitions, picture composition, titles, captions, take comps and transcripts are omitted. Retimed media is referenced as an ordinary clip.',
-    'Effekte, Pegel, Panorama, Automation, Signalwege, Blenden, Übergänge, Bildkomposition, Titel, Untertitel, Take-Auswahl und Transkripte entfallen. Dateien mit geändertem Tempo werden als normale Clips verknüpft.',
+    'Effects, pan, track fades, routing, master processing, picture composition, titles, captions, take comps and transcripts are omitted. Retiming is lost.',
+    'Effekte, Panorama, Spurblenden, Signalwege, Master-Bearbeitung, Bildkomposition, Titel, Untertitel, Take-Auswahl, Transkripte und Tempoänderungen entfallen.',
   )]);
   const warn = (text: string) => {
     if (warnings.size < 63) warnings.add(text);
     else warnings.add(message('Additional warnings omitted.', 'Weitere Hinweise ausgeblendet.'));
   };
+  if (profile !== 'edl') {
+    if (profile === 'xmeml') warn(message(
+      'Only picture dissolves and matching linear audio crossfades transfer as transitions.',
+      'Nur Bildüberblendungen und passende lineare Audioüberblendungen werden als Übergänge übernommen.',
+    ));
+    else warn(message('Picture transitions and transition links are omitted. Check overlapping clips.',
+      'Bildübergänge und Übergangsverknüpfungen entfallen. Überlappende Clips prüfen.'));
+    for (const t of project.tracks) {
+      if (t.kind === 'bus') continue;
+      const losses = [
+        t.pan && message('pan', 'Panorama'),
+        t.panAutomation?.length && message('pan automation', 'Panorama-Automation'),
+        (t.fadeInDuration || t.fadeOutDuration) && message('track fades', 'Spurblenden'),
+        (t.ducking || t.sends?.length || (t.output && t.output !== 'master')) && message('ducking or routing', 'Ducking oder Signalwege'),
+        [t, ...t.segments].some(c => c.effects?.some(e => e.enabled && e.automation) ||
+          c.nativeEffects?.some(e => e.enabled && !e.bypass && e.parameterAutomation)) && message('effect automation', 'Effektautomation'),
+      ].filter(Boolean);
+      if (losses.length) warn(t.name + message(' · omitted ', ' · entfällt ') + losses.join(', ') + '.');
+    }
+  }
   const media = new Map<string, CutMedia>();
   const cameras = new Map(videoSources(project.video).map(v => [v.id, v]));
   function item(cut: AudioSegment | VideoClip, kind: CutKind): CutItem {
@@ -79,14 +97,27 @@ export function projectCuts(
       `${name}: no linked file. Exported as a missing media reference.`,
       `${name}: Keine verknüpfte Datei. Die Quelle wird als fehlend gekennzeichnet.`,
     ));
+    let audio: CutAudio | undefined;
+    if (kind === 'Audio' && profile !== 'edl') {
+      const s = cut as AudioSegment;
+      const level = {
+        gain: s.gain ?? 1, fadeInDuration: s.fadeInDuration ?? 0, fadeOutDuration: s.fadeOutDuration ?? 0,
+        fadeInCurve: s.fadeInCurve ?? 'linear', fadeOutCurve: s.fadeOutCurve ?? 'linear',
+      };
+      if (!validCutAudio(level, cut.duration)) {
+        throw new Error(name + message(' · Invalid clip gain or fade.', ' · Ungültiger Clip-Pegel oder ungültige Blende.'));
+      }
+      if (level.gain !== 1 || level.fadeInDuration || level.fadeOutDuration) audio = level;
+    }
     return {
+      ...(audio && {audio}),
       name, mediaKey: ref.key, startTime: cut.startTime, sourceOffset: cut.sourceOffset,
       duration: cut.duration, linkGroup: cut.linkGroup,
     };
   }
   const tracks: CutTrack[] = [];
   let longest = 0;
-  const append = (name: string, kind: CutKind, clips: (AudioSegment | VideoClip)[], enabled: boolean) => {
+  const append = (name: string, kind: CutKind, clips: (AudioSegment | VideoClip)[], enabled: boolean, mix?: CutMix) => {
     const lanes: CutItem[][] = [];
     const ordered = [...clips].sort((a, b) => a.startTime - b.startTime);
     let previousLane: CutItem[] | undefined, earlierEnd = 0;
@@ -117,19 +148,36 @@ export function projectCuts(
       previousLane.push(cut);
     }
     if (lanes.length > 1 && (profile !== 'edl' || kind === 'Video')) warn(message(
-      `${name}: overlapping clips are placed on separate tracks without compositing or crossfades.`,
-      `${name}: Überlappende Clips werden ohne Bildkomposition oder Überblendungen auf getrennte Spuren verteilt.`,
+      `${name}: overlapping clips are placed on separate tracks. Check the mix and picture order.`,
+      `${name}: Überlappende Clips liegen auf getrennten Spuren. Mischung und Bildreihenfolge prüfen.`,
     ));
     for (const [index, lane] of lanes.entries()) {
+      // A matched xmeml transition owns exactly one fade at each adjoining edge.
+      // Keep the independent outer edges and the static clip gains.
+      if (kind === 'Audio' && profile === 'xmeml') {
+        for (const [i, c] of lane.entries()) {
+          if (!c.audio) continue;
+          if (c.dissolve) c.audio.fadeInDuration = 0;
+          if (lane[i + 1]?.dissolve) c.audio.fadeOutDuration = 0;
+          if (c.audio.gain === 1 && !c.audio.fadeInDuration && !c.audio.fadeOutDuration) delete c.audio;
+        }
+      }
       const last = lane.at(-1)!;
       longest = Math.max(longest, last.startTime + last.duration);
-      tracks.push({kind, enabled, name: lanes.length > 1 ? `${name} ${index + 1}` : name, clips: lane});
+      tracks.push({kind, enabled, ...(mix && {mix}), name: lanes.length > 1 ? `${name} ${index + 1}` : name, clips: lane});
     }
   };
 
   for (const track of project.tracks) {
     if (track.kind === 'bus') continue;
-    append(track.name, 'Audio', track.segments, !track.muted);
+    let mix: CutMix | undefined;
+    if (profile !== 'edl' && track.segments.length && ((track.volume ?? 1) !== 1 || track.automation?.length)) {
+      const candidate = {volume: track.volume ?? 1, automation: track.automation ?? []};
+      if (validCutMix(candidate)) mix = candidate;
+      else warn(track.name + message(' · Track level and automation omitted. Check gain, point order and the 10,000 point limit.',
+        ' · Spurpegel und Automation entfallen. Pegel, Reihenfolge und Grenze von 10.000 Punkten prüfen.'));
+    }
+    append(track.name, 'Audio', track.segments, !track.muted, mix);
   }
   if (profile !== 'edl' && project.tracks.some(t => t.solo)) warn(message(
     'Solo audition is omitted. Stored mute and visibility are retained.',

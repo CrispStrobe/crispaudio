@@ -212,6 +212,7 @@ fn extra_picked_sources_and_unresolved_or_indirect_references_are_rejected() {
     both.push(extra.to_str().unwrap().into());
     assert!(Collection::collect(document(&url), both, f.output.clone(), &|| false).is_err());
     for xml in [
+        format!("<fcpxml><media-rep kind=\"original-media\" src=\"{url}\"/><adjust-volume><param src=\"{url}\"/></adjust-volume></fcpxml>"),
         format!("<fcpxml><asset src=\"{url}\"/></fcpxml>"),
         format!("<!DOCTYPE fcpxml SYSTEM \"file:///tmp/x\"><fcpxml><media-rep kind=\"original-media\" src=\"{url}\"/></fcpxml>"),
         "<fcpxml><media-rep kind=\"original-media\" src=\"https://example.org/x\"/></fcpxml>".into(),

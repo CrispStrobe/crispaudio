@@ -60,8 +60,11 @@ def documents(paths):
                      sourceOffset=offset / HZ, duration=length / HZ,
                      sourceClock=dict(sourceId=str(i), sourceRate=25, sourceStart=origin(i) / HZ, reel=f'R{i}'))
                 for j, (i, start, offset, length) in enumerate(CUTS)]
+    segments[0].update(gain=0.5, fadeInDuration=1/HZ, fadeOutDuration=97/HZ)
+    segments[1].update(gain=0)
     project = dict(name=TITLE, sampleRate=HZ, frameRate=25, sequenceStartSeconds=3600,
-                   tracks=[dict(name='Ton', muted=False, segments=segments)],
+                   tracks=[dict(name='Ton', muted=False, segments=segments, volume=0.75,
+                                automation=[dict(time=0, value=0.3, curve='step'), dict(time=83/HZ, value=1)])],
                    video=dict(path=str(paths[-1]), duration=2, width=640, height=480,
                               clips=[dict(id='v', name='Bild', startTime=0, sourceOffset=3 / 25, duration=1)]))
     return json.loads(subprocess.check_output(
@@ -106,6 +109,13 @@ class Portable(unittest.TestCase):
         self.assertEqual(video[0].media_reference.target_url, urls[-1])
         self.assertEqual(video[0].source_range.start_time.value, 3)
         clips = [item for item in track if isinstance(item, otio.schema.Clip)]
+        mix = track.metadata['crispaudio']['mix']
+        self.assertEqual(mix['volume'], 0.75)
+        self.assertEqual(mix['automation'][0]['curve'], 'step')
+        self.assertEqual(mix['automation'][1]['time'], 83 / HZ)
+        level = clips[0].metadata['crispaudio']['audio']
+        self.assertEqual((level['gain'], level['fadeInDuration'], level['fadeOutDuration']), (0.5, 1/HZ, 97/HZ))
+        self.assertEqual(clips[1].metadata['crispaudio']['audio']['gain'], 0)
         for clip, (i, start, offset, length) in zip(clips, CUTS, strict=True):
             ref = clip.media_reference
             self.assertEqual(ref.target_url, urls[i])
@@ -123,6 +133,15 @@ class Portable(unittest.TestCase):
         picture = project.find('sequence/spine/asset-clip')
         self.assertEqual(assets[picture.get('ref')].find('media-rep').get('src'), urls[-1])
         self.assertEqual(seconds(picture, 'start'), Fraction(3, 25))
+        volume = picture.find('asset-clip/adjust-volume')
+        self.assertAlmostEqual(float(volume.get('amount').removesuffix('dB')), -6.020599913279624, places=10)
+        for edge, count in [('fadeIn', 1), ('fadeOut', 97)]:
+            fade = volume.find(f'param/{edge}')
+            self.assertEqual(fade.get('type'), 'linear')
+            self.assertEqual(seconds(fade, 'duration') * HZ, count)
+        mute = picture.findall('asset-clip')[1].find('audio-channel-source/mute')
+        self.assertEqual(seconds(mute, 'start') * HZ, origin(1) + CUTS[1][2])
+        self.assertEqual(seconds(mute, 'duration') * HZ, CUTS[1][3])
         for clip, (i, start, offset, length) in zip(picture.findall('asset-clip'), CUTS, strict=True):
             asset = assets[clip.get('ref')]
             self.assertEqual(asset.find('media-rep').get('src'), urls[i])

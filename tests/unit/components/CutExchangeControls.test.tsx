@@ -969,3 +969,36 @@ it('selects only the active audio for AAF alone, even after previously selecting
   expect(screen.queryByText('otio.portableSave')).toBeNull();
   expect(button('otio.portablePreview')).toBeEnabled();
 });
+
+it.each([true, false])('reviews exact editable levels, applies the selected mix option (%s) and undoes once', async keep => {
+  const input = track('Audio', 'file:///Mic.wav');
+  const automation = [{time: 0, value: 1, curve: 'step'}, {time: 1/48000, value: .8}];
+  const mix = {volume: .25, automation};
+  const audio = {gain: 0, fadeInDuration: .1, fadeOutDuration: .2, fadeInCurve: 'linear', fadeOutCurve: 'scurve'};
+  Object.assign(input, {metadata: {crispaudio: {mix: {...mix, version: 1, placements: [[0, .01, 1]]}}}});
+  Object.assign(input.children[0], {metadata: {crispaudio: {audio: {...audio, version: 1, sourceOffset: .01, duration: 1}}}});
+  const before = useProjectStore.getState();
+  render(<CutExchangeControls desktop/>);
+  await review(input);
+  const toggle = screen.getByRole('checkbox', {name: 'otio.keepLevels'});
+  expect(toggle).toBeChecked();
+  if (!keep) {
+    fireEvent.click(toggle);
+    expect(screen.getByText('otio.discardLevels')).toBeVisible();
+  }
+  saveText.mockResolvedValue(undefined);
+  fireEvent.click(button('otio.report'));
+  const report = JSON.parse(saveText.mock.calls[0][0]);
+  expect(report.audioLevels).toMatchObject({enabled:keep, gains:1, fades:2, points:2, faders:1,
+    tracks: [{name:'Audio 1', mix, clips:[{name:'Edit', audio}]}]});
+  expect(report.warnings.includes('otio.discardLevels')).toBe(!keep);
+  expect(useProjectStore.getState()).toBe(before);
+  fireEvent.click(button('otio.apply'));
+  const restored = useProjectStore.getState().project.tracks[0];
+  expect(restored.volume).toBe(keep ? .25 : 1);
+  expect(restored.automation ?? []).toEqual(keep ? automation : []);
+  expect(restored.segments[0]).toMatchObject(keep ? audio : {gain:1, fadeInDuration:0, fadeOutDuration:0});
+  expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
+  act(() => useProjectStore.temporal.getState().undo());
+  expect(useProjectStore.getState().project).toBe(before.project);
+});

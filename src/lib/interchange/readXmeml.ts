@@ -2,6 +2,7 @@ import { children, preflight } from './xmlPreflight';
 import type { CutItem, CutKind, CutMedia, CutTimeline, CutTrack } from './model';
 import { premiereSourceOffset, ticksForFrames } from './premiereTime';
 import { cutFrameOffset, fitsDissolve, isAlignment } from './dissolves';
+import { readXmlLevel } from './xmemlLevels';
 import { formatTimecode, parseTimecode, xmemlRate } from './xmemlTime';
 
 const maxSeconds = 7 * 24 * 3600;
@@ -142,16 +143,23 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
       if (warnings.size < 63) warnings.add(context + tr(en, de));
       else warnings.add(tr('Additional warnings omitted.', 'Weitere Hinweise ausgeblendet.'));
     }
-    function checkEffects(parent: Element) {
-      const filters = children(parent, 'filter');
-      for (const filter of filters) {
+    function checkEffects(parent: Element, audioClip = false) {
+      const levels: Element[] = [];
+      for (const filter of children(parent, 'filter')) {
         const effect = one(filter, 'effect');
         const labels = ['effectid', 'name', 'effecttype', 'effectcategory'].map(tag => value(effect, tag)).join(' ');
         if (!effect || /speed|time.?remap|time.?warp|retime|freeze|reverse|velocity/i.test(labels)) {
           fail('Speed changes are unsupported.', 'Geschwindigkeitsänderungen werden nicht unterstützt.');
         }
+        if (value(effect, 'effectid') === 'audiolevels') {
+          if (audioClip) levels.push(filter);
+          else warn('Audio Levels outside an audio clip are omitted.', 'Audiopegel außerhalb eines Audioclips entfallen.');
+        } else warn('Other filters are omitted.', 'Weitere Filter entfallen.');
       }
-      if (filters.length) warn('Filters are omitted.', 'Filter entfallen.');
+      if (levels.length === 1) return readXmlLevel(levels[0], warn);
+      if (levels.length > 1) {
+        warn('Multiple Audio Levels filters. Clip gain is omitted.', 'Mehrere Audio-Levels-Filter. Der Clip-Pegel entfällt.');
+      }
     }
     const fps = rate(seq);
     const origin = clock(seq, fps);
@@ -281,12 +289,13 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
         const side = integer(lane.getAttribute('currentExplodedTrackIndex') ?? '0');
         if (split < 1 || split > 2 || side < 0 || side >= split) unsupportedChannels();
         if (flag(lane, 'locked', false)) warn('Track lock is omitted.', 'Spursperre entfällt.');
+        checkEffects(lane);
         const transitions = new Map<Element, ReturnType<typeof transition>>();
         for (const node of children(lane, 'transitionitem')) transitions.set(node, transition(node, kind));
         let position = 0;
         for (const child of children(lane)) {
           if (child.tagName === 'transitionitem') continue;
-          if (['name', 'enabled', 'locked', 'outputchannelindex'].includes(child.tagName)) continue;
+          if (['name', 'enabled', 'locked', 'outputchannelindex', 'filter'].includes(child.tagName)) continue;
           context = prefix + tr('item ', 'Element ') + (++position) + ' · ';
           const id = bounded(child.getAttribute('id') ?? '');
           if (id && ids.has('#' + id)) invalid();
@@ -298,7 +307,7 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
             fail('Only enabled clips are supported. Remove generators and nested edits.',
               'Nur aktive Clips werden unterstützt. Generatoren und verschachtelte Schnitte entfernen.');
           }
-          checkEffects(el);
+          const gain = checkEffects(el, kind === 'Audio');
           if (children(el, 'marker').length) warn('Source markers are omitted.', 'Quellmarker entfallen.');
           if (one(el, 'timecode')) warn('Separate clip timecode is omitted. Source timing uses the file clock.',
             'Separater Clip-Timecode entfällt. Für die Quelle gilt der Datei-Timecode.');
@@ -345,6 +354,9 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
             name: value(el, 'name') || file.name, startTime: seconds(start, fps),
             sourceOffset, mediaKey: file.key, duration,
           };
+          if (gain !== undefined && gain !== 1) {
+            item.audio = {gain, fadeInDuration: 0, fadeOutDuration: 0, fadeInCurve: 'linear', fadeOutCurve: 'linear'};
+          }
           if (head) {
             const previous = track.clips.at(-1);
             item.dissolve = {duration: (head.end - head.start) / fps, alignment: head.alignment};
@@ -437,6 +449,13 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
           a.startTime !== b.startTime || a.sourceOffset !== b.sourceOffset || a.duration !== b.duration ||
           a.dissolve?.duration !== b.dissolve?.duration || a.dissolve?.alignment !== b.dissolve?.alignment) continue;
         if (paired.has(a) || paired.has(b)) unsupportedChannels();
+        // Never spread one channel's trim to both sides of a stereo source.
+        if ((a.audio?.gain ?? 1) !== (b.audio?.gain ?? 1)) {
+          delete a.audio;
+          delete b.audio;
+          warn('Stereo channel gains differ. Clip gain is omitted on both channels.',
+            'Unterschiedliche Stereo-Kanalpegel. Der Clip-Pegel entfällt auf beiden Kanälen.');
+        }
         details.get(a.mediaKey)!.channels = 2;
         paired.set(a, b);
         paired.set(b, a);

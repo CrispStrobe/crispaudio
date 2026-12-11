@@ -196,6 +196,12 @@ fn fcpxml(text: &str, links: &mut Links) -> Result<Vec<u8>> {
                             | b"gap"
                             | b"asset-clip"
                             | b"marker"
+                            | b"adjust-volume"
+                            | b"param"
+                            | b"fadeIn"
+                            | b"fadeOut"
+                            | b"audio-channel-source"
+                            | b"mute"
                     ))?;
                 }
                 if !empty {

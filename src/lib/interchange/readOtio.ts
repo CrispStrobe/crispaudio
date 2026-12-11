@@ -1,10 +1,21 @@
 import {supportsDropFrame} from './xmemlTime';
-import type {CutKind, CutMedia, CutTimeline, CutTrack} from './model';
+import {validCutAudio, validCutMix} from './audioLevels';
+import type {CutAudio, CutItem, CutKind, CutMedia, CutMix, CutTimeline, CutTrack} from './model';
 
 export const OTIO_MAX_BYTES = 8 * 1024 * 1024;
+export const OTIO_MAX_GAIN_POINTS = 50000;
 const maxSeconds = 7 * 24 * 3600;
 const epsilon = 1e-9;
 type Node = Record<string, unknown>;
+
+export function otioAudioWarnings(language: 'en' | 'de', warnings: string[]) {
+  const notice = language === 'de'
+    ? 'Clip-Pegel, Blenden, Spurpegel und Pegelautomation stehen in den CrispAudio-Metadaten. Andere OTIO-Programme können diese Angaben ignorieren oder entfernen. Mit einer Referenzmischung vergleichen.'
+    : 'Clip gain, fades, track volume and gain automation use CrispAudio metadata. Other OTIO applications may ignore or remove these settings. Check playback against a reference mix.';
+  const result = [...new Set([notice, ...warnings])];
+  if (result.length > 64) result.splice(63, result.length, language === 'de' ? 'Weitere Hinweise ausgeblendet.' : 'Additional warnings omitted.');
+  return result;
+}
 
 function isObject(value: unknown): value is Node {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -56,7 +67,74 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
     if (warnings.size < 63) warnings.add(context + tr(en, de));
     else warnings.add(tr('Additional warnings omitted.', 'Weitere Hinweise ausgeblendet.'));
   }
-  function checkItem(item: Node, isTrack = false, isStack = false) {
+  let audioClips = 0, mixTracks = 0, gainPoints = 0;
+  function settingsV1(value: unknown) {
+    if (value === undefined) return;
+    const settings = node(value);
+    if (typeof settings.version !== 'number' || !Number.isSafeInteger(settings.version) || settings.version <= 0) invalid();
+    if (settings.version !== 1) {
+      warn('Unsupported CrispAudio metadata version. Audio settings omitted.',
+        'Unbekannte Version der CrispAudio-Metadaten. Toneinstellungen entfallen.');
+      return;
+    }
+    return settings;
+  }
+  function seconds(value: unknown) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > maxSeconds) invalid();
+    return value;
+  }
+  function readAudio(value: unknown, clip: CutItem): CutAudio | undefined {
+    const data = settingsV1(value);
+    if (!data) return;
+    audioClips++;
+    const offset = seconds(data.sourceOffset), duration = seconds(data.duration);
+    const {gain, fadeInDuration, fadeOutDuration, fadeInCurve, fadeOutCurve} = data;
+    const audio = {gain, fadeInDuration, fadeOutDuration, fadeInCurve, fadeOutCurve} as CutAudio;
+    if (duration < epsilon || offset + duration > maxSeconds + epsilon || !validCutAudio(audio, duration)) invalid();
+    // Fades are relative to the clip edges. An external trim can move an
+    // edge inside a fade, in which case replaying that fade would be wrong.
+    if ((audio.fadeInDuration || audio.fadeOutDuration) &&
+        (Math.abs(offset - clip.sourceOffset) > epsilon || Math.abs(duration - clip.duration) > epsilon)) {
+      warn('Source trim changed. Clip gain retained, stale fades omitted.',
+        'Quellschnitt geändert. Clip-Pegel bleibt erhalten, veraltete Blenden entfallen.');
+      return {...audio, fadeInDuration: 0, fadeOutDuration: 0, fadeInCurve: 'linear', fadeOutCurve: 'linear'};
+    }
+    return audio;
+  }
+  function readMix(value: unknown, clips: CutItem[]): CutMix | undefined {
+    const data = settingsV1(value);
+    if (!data) return;
+    mixTracks++;
+    const points = array(data.automation);
+    gainPoints += points.length;
+    if (gainPoints > OTIO_MAX_GAIN_POINTS) limit();
+    const mix = {volume: data.volume, automation: points} as CutMix;
+    if (!validCutMix(mix)) invalid();
+    if (!points.length) {
+      if (data.placements !== undefined) invalid();
+      return mix;
+    }
+    // Absolute automation belongs to the original sequence positions. A
+    // moved media package can change every URL without moving a single cut.
+    const placements = array(data.placements);
+    if (placements.length > 10000) limit();
+    let changed = placements.length !== clips.length;
+    for (const [i, raw] of placements.entries()) {
+      const span = array(raw);
+      if (span.length !== 3) invalid();
+      const [start, offset, duration] = span.map(seconds);
+      if (duration < epsilon || Math.max(start, offset) + duration > maxSeconds + epsilon) invalid();
+      const clip = clips[i];
+      if (!clip || Math.abs(start - clip.startTime) > epsilon || Math.abs(offset - clip.sourceOffset) > epsilon ||
+          Math.abs(duration - clip.duration) > epsilon) changed = true;
+    }
+    if (!changed) return mix;
+    warn('Edit timing changed. Track volume retained, stale gain automation omitted.',
+      'Schnittzeiten geändert. Spurpegel bleibt erhalten, veraltete Pegelautomation entfällt.');
+    return {volume: mix.volume, automation: []};
+  }
+  function checkItem(item: Node, scope: 'Stack' | 'Track' | CutKind) {
+    const isTrack = scope === 'Track', isStack = scope === 'Stack';
     if (item.enabled !== undefined && typeof item.enabled !== 'boolean') invalid();
     // Disabled gaps still occupy their declared interval and are already silent.
     if (item.enabled === false && !isTrack && item.OTIO_SCHEMA !== 'Gap.1') {
@@ -76,6 +154,10 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
     if (!isStack && array(item.markers ?? []).length) {
       warn('Only timeline markers are imported.', 'Nur Timeline-Marker werden importiert.');
     }
+    const data = node(node(item.metadata ?? {}).crispaudio ?? {});
+    if (data.mix !== undefined && (!isTrack || item.kind !== 'Audio')) invalid();
+    if (data.audio !== undefined && (scope !== 'Audio' || item.OTIO_SCHEMA === 'Gap.1')) invalid();
+    return data;
   }
   function time(value: unknown) {
     const {rate, value: units} = node(value, 'RationalTime.1');
@@ -101,7 +183,7 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
   catch { fail('Invalid OTIO JSON.', 'Ungültiges OTIO-JSON.'); }
   const timeline = node(parsed, 'Timeline.1');
   const stack = node(timeline.tracks, 'Stack.1');
-  checkItem(stack, false, true);
+  checkItem(stack, 'Stack');
   const global = timeline.global_start_time == null ? undefined : time(timeline.global_start_time);
   if (global && global.seconds < 0) invalid();
   const result: CutTimeline = {
@@ -192,7 +274,7 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
     if (item.OTIO_SCHEMA !== 'Track.1' || (item.kind !== 'Audio' && item.kind !== 'Video')) {
       fail('Expected a flat audio or video track.', 'Eine einfache Audio- oder Videospur wird erwartet.');
     }
-    checkItem(item, true);
+    const trackData = checkItem(item, 'Track');
     const track: CutTrack = {
       kind: item.kind, name: string(item.name, prefix), enabled: item.enabled !== false, clips: [],
     };
@@ -204,7 +286,7 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
     for (const [position, childValue] of children.entries()) {
       context = prefix + tr(', item ', ', Element ') + (position + 1) + ' · ';
       const child = node(childValue);
-      checkItem(child);
+      const metadata = checkItem(child, track.kind);
       let duration: number;
       if (child.OTIO_SCHEMA === 'Gap.1') {
         duration = range(child.source_range).duration;
@@ -224,10 +306,11 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
         }
         if (track.kind === 'Video' && result.frameRate === undefined && source.rate <= 120) result.frameRate = source.rate;
         const name = string(child.name, string(ref.name, 'Clip ' + (position + 1)));
-        const clip = {name, mediaKey: mediaKey(ref, track.kind, name, available, source.rate), startTime: cursor,
+        const clip: CutItem = {name, mediaKey: mediaKey(ref, track.kind, name, available, source.rate), startTime: cursor,
           sourceOffset: Math.max(0, offset), duration};
-        const metadata = node(child.metadata ?? {});
-        const link = string(node(metadata.crispaudio ?? {}).link_group);
+        const audio = readAudio(metadata.audio, clip);
+        if (audio) clip.audio = audio;
+        const link = string(metadata.link_group);
         track.clips.push(link ? {...clip, linkGroup: link} : clip);
       } else {
         fail('Transitions, nested sequences and unknown items are unsupported.',
@@ -239,6 +322,9 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
       cursor = end;
       if (cursor > maxSeconds) limit();
     }
+    context = prefix + ' · ';
+    const mix = readMix(trackData.mix, track.clips);
+    if (mix) track.mix = mix;
     result.duration = Math.max(result.duration, cursor);
     result.tracks.push(track);
   }
@@ -251,6 +337,15 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
     warn('Empty picture tracks omitted. Their timing is preserved.',
       'Leere Bildspuren entfallen. Ihre Dauer bleibt erhalten.');
   }
-  result.warnings = [...warnings];
+  const expected = settingsV1(settings.audio_settings);
+  if (expected) {
+    if (![expected.clips, expected.tracks, expected.points].every(n =>
+      typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)) invalid();
+    if (audioClips !== expected.clips || mixTracks !== expected.tracks || gainPoints !== expected.points) {
+      warn('Audio metadata counts changed. Check for missing gain, fades or automation.',
+        'Die Zahl der gespeicherten Audioeinstellungen hat sich geändert. Pegel, Blenden und Automation auf Vollständigkeit prüfen.');
+    }
+  }
+  result.warnings = audioClips || mixTracks ? otioAudioWarnings(language, [...warnings]) : [...warnings];
   return result;
 }

@@ -1,4 +1,4 @@
-import type { DissolveAlignment } from '../../types/audio';
+import type { DissolveAlignment, FadeCurve, GainPoint } from '../../types/audio';
 
 /** All intervals are half-open in seconds, independent of the sequence timecode. */
 export type CutKind = 'Audio' | 'Video';
@@ -18,7 +18,22 @@ export interface CutMedia {
   width?: number;
   height?: number;
 }
+/** Linear amplitude, independent edge durations in seconds. A dissolve owns
+ * the facing edges instead. Do not apply that gain ramp a second time. */
+export interface CutAudio {
+  gain: number;
+  fadeInDuration: number;
+  fadeOutDuration: number;
+  fadeInCurve: FadeCurve;
+  fadeOutCurve: FadeCurve;
+}
+/** Fader and pre-fader gain envelope. Times are absolute on the project timeline. */
+export interface CutMix {
+  volume: number;
+  automation: GainPoint[];
+}
 export interface CutItem {
+  audio?: CutAudio;
   name: string;
   mediaKey: string;
   startTime: number;
@@ -29,6 +44,7 @@ export interface CutItem {
   dissolve?: {duration: number; alignment: DissolveAlignment};
 }
 export interface CutTrack {
+  mix?: CutMix;
   kind: CutKind;
   name: string;
   enabled: boolean;

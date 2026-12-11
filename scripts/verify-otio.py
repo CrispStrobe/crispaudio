@@ -19,9 +19,9 @@ TR = otio.opentime.TimeRange
 
 # Load the production functions without a browser or listening HTTP server.
 BRIDGE = """
-import {readFileSync} from 'node:fs';
+import {json} from 'node:stream/consumers';
 import {createServer} from 'vite';
-const inputs = JSON.parse(readFileSync(0, 'utf8'));
+const inputs = await json(process.stdin);
 const server = await createServer({
   configFile: false, appType: 'custom', logLevel: 'error',
   server: {middlewareMode: true, hmr: false, watch: null},
@@ -94,6 +94,76 @@ def camera_timeline():
 
 
 class Interchange(unittest.TestCase):
+    def test_audio_metadata_and_one_sample_controls(self):
+        """OTIO carries the settings as data. It does not evaluate the mix."""
+        cases, inputs = [], []
+        for schema in ('Clip.1', 'Clip.2'):
+            for hz in (44100, 48000):
+                item = exported(schema)
+                track = item['project']['tracks'][0]
+                clip = track['segments'][0]
+                item['sources'][0][1].update(sampleRate=hz, duration=10)
+                offset = 2 + 1 / hz
+                audio = dict(gain=0.375, fadeInDuration=1 / hz, fadeOutDuration=71 / hz,
+                             fadeInCurve='scurve', fadeOutCurve='exponential')
+                clip.update(audio, duration=1, sourceOffset=offset,
+                            sourceClock=dict(sourceId='s', sourceStart=3600 + 0.5 / hz))
+                mix = dict(volume=0.625, automation=[
+                    dict(time=3.125, value=0, shapeReview=dict(shape='ease-in', intervals=2)),
+                    dict(time=3.25, value=0.25),
+                    dict(time=3.375, value=1, curve='step'),
+                    dict(time=3.5, value=0.5),
+                ])
+                track.update(mix)
+                cases.append((schema, hz, offset, audio, mix))
+                inputs.append(item)
+
+        checks = []
+        for (schema, hz, offset, audio, mix), doc in zip(cases, crisp(inputs), strict=True):
+            self.assertEqual(doc['tracks']['children'][0]['children'][1]['OTIO_SCHEMA'], schema)
+            timeline = otio.adapters.read_from_string(json.dumps(doc), adapter_name='otio_json')
+            track = timeline.tracks[0]
+            gap, clip = track[0], track[1]
+            self.assertEqual((len(clip.effects), len(track.effects)), (0, 0))
+            self.assertEqual(dict(clip.metadata['crispaudio']['audio']),
+                             dict(audio, version=1, sourceOffset=offset, duration=1))
+            levels = track.metadata['crispaudio']['mix']
+            self.assertEqual((levels['version'], levels['volume']), (1, mix['volume']))
+            self.assertEqual(list(levels['placements'][0]), [3.01, offset, 1])
+            self.assertEqual(dict(levels['automation'][0]['shapeReview']), mix['automation'][0]['shapeReview'])
+            self.assertEqual(levels['automation'][2]['curve'], 'step')
+            self.assertEqual(clip.source_range.duration, RT(hz, hz))
+            checks.append(dict(otio=otio.adapters.write_to_string(timeline, adapter_name='otio_json')))
+            # Keep clip and track metadata intact while modifying the actual
+            # OTIO ranges. Detect a slip even when the duration is identical.
+            source = clip.source_range
+            clip.source_range = TR(source.start_time + RT(1, hz), source.duration)
+            checks.append(dict(otio=otio.adapters.write_to_string(timeline, adapter_name='otio_json')))
+            clip.source_range = source
+            gap.source_range = TR(gap.source_range.start_time, gap.duration() + RT(1, 48000))
+            checks.append(dict(otio=otio.adapters.write_to_string(timeline, adapter_name='otio_json')))
+
+        returns = crisp(checks)
+        self.assertEqual(len(returns), 3 * len(cases))
+        for i, (_, hz, offset, audio, mix) in enumerate(cases):
+            normal, slipped, moved = returns[i * 3:i * 3 + 3]
+            original = normal['tracks'][0]
+            self.assertEqual(original['mix'], mix)
+            self.assertEqual(original['clips'][0]['audio'], audio)
+            self.assertEqual(original['clips'][0]['linkGroup'], 'pair')
+            self.assertAlmostEqual(original['clips'][0]['sourceOffset'], offset, places=10)
+            for edited in (slipped, moved):
+                self.assertEqual(edited['tracks'][0]['mix'], dict(volume=mix['volume'], automation=[]))
+                self.assertIn('stale gain automation', ' '.join(edited['warnings']))
+            slip = slipped['tracks'][0]['clips'][0]
+            self.assertAlmostEqual(slip['sourceOffset'], offset + 1 / hz, places=10)
+            self.assertEqual(slip['audio']['gain'], audio['gain'])
+            self.assertEqual((slip['audio']['fadeInDuration'], slip['audio']['fadeOutDuration']), (0, 0))
+            self.assertIn('stale fades', ' '.join(slipped['warnings']))
+            move = moved['tracks'][0]['clips'][0]
+            self.assertAlmostEqual(move['startTime'], 3.01 + 1 / 48000, places=10)
+            self.assertEqual(move['audio'], audio)
+
     def test_exports_and_official_round_trip(self):
         schemas = ['Clip.1', 'Clip.2']
         docs = crisp([exported(schema) for schema in schemas])

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useProjectStore } from '../../stores/projectStore';
 import { useUIStore } from '../../stores/uiStore';
+import {levelCounts, mixLossWarnings} from '../../lib/interchange/audioLevels';
 import { cutInterchange } from '../../lib/cutInterchange';
 import { saveText } from '../../lib/transcript';
 import { readOtio, OTIO_MAX_BYTES } from '../../lib/interchange/readOtio';
@@ -152,6 +153,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [output, setOutput] = useState<ExportReview>();
   const [exporting, setExporting] = useState(false);
   const [schema, setSchema] = useState<ExportFormat>('Clip.1');
+  const [keepLevels, setKeepLevels] = useState(true);
   const [audioOnly, setAudioOnly] = useState(false);
   const [page, setPage] = useState(0);
   const [error, setError] = useState('');
@@ -249,6 +251,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   }
 
   function inspect(cuts: CutTimeline) {
+    setKeepLevels(true);
     const {project, sources} = useProjectStore.getState();
     setReview({cuts, project, sources, bindings: matchCutMedia(cuts, project, sources), staged: new Map()});
   }
@@ -460,7 +463,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     if (!review || !pending.current || busy || invalidClock || state.isPlaying || useUIStore.getState().timelineRecording ||
       review.project !== state.project || review.sources !== state.sources) return setError(t('otio.stale'));
     try {
-      const next = assembleCutImport(review, audioOnly);
+      const next = assembleCutImport(review, audioOnly, keepLevels);
       reset();
       useProjectStore.setState({...next, selection: null, rangePlayback: false});
       if (useProjectStore.getState().project !== next.project) return setError(t('otio.locked'));
@@ -484,7 +487,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       if (format === 'aaf') {
         const cuts = projectCuts(project, sources, language);
         const edit = toAaf(cuts);
-        const warnings = [t('otio.aafNotice'), ...cuts.warnings];
+        const warnings = [t('otio.aafNotice'), ...mixLossWarnings(cuts, 'AAF', language), ...cuts.warnings];
         if (edit.sources.some(s => s.clock?.sub)) warnings.push(t('otio.aafSubframe'));
         setOutput({...summary, aaf: {edit, signal: pending.current.signal, id: crypto.randomUUID()},
           text: '', tracks: edit.tracks.length, warnings, markers: 0,
@@ -510,7 +513,11 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       } else {
         const {document, warnings} = cutInterchange(project, sources, format, language);
         const tracks = document.tracks.children;
-        setOutput({...summary, text: JSON.stringify(document, null, 2), warnings, tracks: tracks.length,
+        const encoder = new TextEncoder();
+        let text = JSON.stringify(document, null, 2);
+        if (encoder.encode(text).length > OTIO_MAX_BYTES) text = JSON.stringify(document);
+        if (encoder.encode(text).length > OTIO_MAX_BYTES) return setError(t('otio.tooLargeToReopen'));
+        setOutput({...summary, text, warnings, tracks: tracks.length,
           clips: tracks.reduce((n, track) => n + track.children.filter(c => c.OTIO_SCHEMA !== 'Gap.1').length, 0),
           markers: document.tracks.markers.length});
       }
@@ -537,6 +544,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const tracks = cuts?.tracks.filter(track => !audioOnly || track.kind === 'Audio') ?? [];
   const clips = tracks.reduce((total, track) => total + track.clips.length, 0);
 
+  const levels = levelCounts(tracks);
+  const hasLevels = Object.values(levels).some(Boolean);
   const importWarnings = cuts?.warnings.slice() ?? [];
   const dest = review?.project;
   if (dest && cuts) {
@@ -549,6 +558,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         fps: frameRateLabel(dest.frameRate ?? cuts.frameRate ?? 25),
       }));
     }
+    if (hasLevels && !keepLevels) importWarnings.unshift(t('otio.discardLevels'));
     if (audioOnly) importWarnings.unshift(t('otio.omitPicture'));
     if (importWarnings.length > 64) importWarnings.splice(63, Infinity, t('otio.moreWarnings'));
   }
@@ -568,6 +578,11 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       ] : output.warnings,
       tracks: output.tracks, clips: output.clips, markers: output.markers,
     } : {
+      audioLevels: hasLevels ? {enabled: keepLevels, ...levels, tracks: tracks.filter(track =>
+        track.mix || track.clips.some(c => c.audio)).map(track => ({
+          name: track.name, mix: track.mix, clips: track.clips.filter(c => c.audio).map(c =>
+            ({name: c.name, startTime: c.startTime, duration: c.duration, audio: c.audio})),
+        }))} : undefined,
       direction: 'import', aaf: importedAaf?.edit, aafExtractionFolder: importedAaf?.folder,
       sequence: cuts!.name, fps: cuts!.frameRate,
       format: premiere ? 'PremiereData' : importedAaf?.folder ? 'Embedded PCM AAF'
@@ -699,6 +714,14 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         <p>{t('otio.summary', {tracks: tracks.length, clips, markers: cuts.markers.length, seconds: cuts.duration.toFixed(3)})}</p>
         <p className="text-gray-300">{t('otio.clock', {start: cuts.globalStart.toFixed(3), fps: cuts.frameRate ? frameRateLabel(cuts.frameRate) : '–', mode: cuts.dropFrame ? 'DF' : 'NDF'})}</p>
         <p>{t('otio.append')}</p>
+        {hasLevels && <div className="space-y-1 rounded border border-gray-700 p-2">
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" disabled={busy} checked={keepLevels}
+              onChange={e => setKeepLevels(e.target.checked)}/>{t('otio.keepLevels')}
+          </label>
+          <p className="text-sm tabular-nums">{t('otio.levelCounts', levels)}</p>
+          <p className="text-xs text-gray-300">{t('otio.levelDetails')}</p>
+        </div>}
         {hasPicture && hasAudio && <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" disabled={busy} checked={audioOnly} onChange={e => {
             setAudioOnly(e.target.checked); setPage(0); setError('');

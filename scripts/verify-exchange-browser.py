@@ -49,7 +49,9 @@ def fixtures(folder):
 <timecode><string>02:00:00:00</string><reel><name>U1</name></reel></timecode>
 <media><audio><channelcount>2</channelcount>
 <samplecharacteristics><samplerate>48000</samplerate></samplecharacteristics>
-</audio></media></file></clipitem></track></audio></media>
+</audio></media></file><filter><effect><effectid>audiolevels</effectid>
+<parameter><parameterid>level</parameterid><value>0.5</value></parameter>
+</effect></filter></clipitem></track></audio></media>
 <marker><name>Cue</name><in>76</in><out>-1</out></marker>
 </sequence></children></bin></children></project></xmeml>''', encoding='utf-8')
 
@@ -83,6 +85,15 @@ def run(browser, url, folder, lang):
     panel.get_by_role('alert').filter(has_text='Invalid cut').wait_for()
     select.select_option('1')
     panel.locator('strong').filter(has_text='Ton & Bild').wait_for()
+    levels = panel.get_by_role('checkbox', name='Importierte Pegel' if de else 'Apply imported gain')
+    assert levels.is_checked()
+    levels.uncheck()
+    panel.get_by_text('hörbar werden' if de else 'may become audible').wait_for()
+    levels.check()
+    incoming = download('Prüfbericht speichern' if de else 'Save review report', 'import.json')
+    report = json.loads(incoming.read_text(encoding='utf-8'))['audioLevels']
+    assert report['enabled'] and report['gains'] == 1
+    assert report['tracks'][0]['clips'][0]['audio']['gain'] == 0.5
     pick('Datei wählen · Audio' if de else 'Choose file · Audio', 'Sound.wav')
     panel.get_by_role('button', name='Als neue Spuren hinzufügen' if de else 'Add as new tracks').click()
     panel.get_by_text('Spuren hinzugefügt.' if de else 'Tracks added.').wait_for()
@@ -94,6 +105,7 @@ def run(browser, url, folder, lang):
     out = ET.parse(download('FCP-7-XML speichern' if de else 'Save FCP 7 XML', 'xml')).getroot()
     assert out.findtext('sequence/timecode/frame') == '90000'
     assert len(out.findall('.//clipitem')) == 2
+    assert [float(p.text) for p in out.findall('.//clipitem/filter/effect/parameter/value')] == [0.5, 0.5]
     assert out.findtext('.//file/timecode/frame') == '180000'
     assert out.findtext('.//file/timecode/reel/name') == 'U1'
     assert out.findtext('.//file/media/audio/samplecharacteristics/samplerate') == '48000'
@@ -103,6 +115,7 @@ def run(browser, url, folder, lang):
     path = download('OTIO-Schnitte speichern' if de else 'Save OTIO cuts', 'otio')
     timeline = otio.adapters.read_from_file(str(path))
     clip, = timeline.find_clips()
+    assert clip.metadata['crispaudio']['audio']['gain'] == 0.5
     assert clip.source_range.start_time.to_seconds() == 7202
     assert clip.media_reference.available_range.start_time.to_seconds() == 7200
     assert clip.range_in_parent().start_time.to_seconds() == 3
@@ -114,6 +127,7 @@ def run(browser, url, folder, lang):
     assert doc.find('project/sequence').get('tcStart') == '3600s'
     anchor = doc.find('project/sequence/spine/gap')
     boom = anchor.find('asset-clip')
+    assert abs(float(boom.find('adjust-volume').get('amount')[:-2]) + 6.02059991328) < 1e-9
     assert boom.get('lane') == '-1' and boom.get('offset') == '3s' and boom.get('start') == '7202s'
     assert anchor.find('marker').get('start') == '76/25s'
     original = doc.find('resources/asset')
@@ -130,6 +144,9 @@ def run(browser, url, folder, lang):
     (bundle / 'ignore' / 'Info.fcpxml').write_text('invalid', encoding='utf-8')
     doc.find('project').set('name', 'Bundle ' + lang)
     boom.set('start', '345696001/48000s')
+    volume = ET.SubElement(boom.find('adjust-volume'), 'param', name='amount')
+    ET.SubElement(volume, 'fadeIn', type='linear', duration='1/48000s')
+    ET.SubElement(volume, 'fadeOut', type='linear', duration='1/5s')
     ET.ElementTree(doc).write(bundle / 'Info.fcpxml', encoding='utf-8', xml_declaration=True)
     pick('.fcpxmld-Ordner öffnen' if de else 'Open .fcpxmld folder', bundle.name)
     panel.locator('strong').filter(has_text='Bundle ' + lang).wait_for()
@@ -140,6 +157,13 @@ def run(browser, url, folder, lang):
     returned = download('FCPXML speichern' if de else 'Save FCPXML', 'returned.fcpxml')
     trims = sorted(Fraction(c.get('start')[:-1]) for c in ET.parse(returned).iter('asset-clip'))
     assert trims == [7202, 7202 + Fraction(1, 48000)], trims
+    fade, = ET.parse(returned).findall('.//asset-clip/adjust-volume/param')
+    assert Fraction(fade.find('fadeIn').get('duration')[:-1]) == Fraction(1, 48000)
+    assert Fraction(fade.find('fadeOut').get('duration')[:-1]) == Fraction(1, 5)
+    select.select_option('xmeml')
+    loss = download('Prüfbericht speichern' if de else 'Save review report', 'loss.json')
+    notices = json.loads(loss.read_text(encoding='utf-8'))['warnings']
+    assert any(('separate Clip-Blenden × 2' if de else 'independent clip fades × 2') in w for w in notices), notices
     # EDL files have no universal frame-rate field. The browser shows
     # the reel and allows source clock correction without opening video.
     edl = folder / 'Review.edl'

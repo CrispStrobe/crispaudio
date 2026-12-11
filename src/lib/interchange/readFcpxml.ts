@@ -1,4 +1,5 @@
 import { parseFcpxTime } from './fcpxmlTime';
+import { readFcpxVolume, trimFcpxVolume } from './fcpxmlLevels';
 import type { CutItem, CutKind, CutMedia, CutTimeline, CutTrack } from './model';
 import { supportsDropFrame } from './xmemlTime';
 import { children, preflight } from './xmlPreflight';
@@ -29,6 +30,7 @@ interface Scope {
   enabled: boolean;
   audio: boolean;
   video: boolean;
+  gain: number;
 }
 
 /** Only the selected project's primary storyline is interpreted. Sequences
@@ -336,6 +338,14 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       const inside: Scope = {...scope, enabled, trim: {
         from: Math.max(scope.trim?.from ?? 0, record), to: Math.min(scope.trim?.to ?? maxSeconds, end),
       }};
+      const level = one(el, 'adjust-volume');
+      if (level && (wrapper || ref)) {
+        const volume = readFcpxVolume(level, length, charge, warn, fail);
+        inside.gain *= volume?.gain ?? 1;
+        if (volume?.fadeInDuration || volume?.fadeOutDuration) warn(
+          'Container fades are omitted when flattening the edit.',
+          'Container-Blenden entfallen beim Auflösen des Schnitts.');
+      }
       if (ref) compound(el, record - start, start, length, lane, inside, depth);
       if (asset) {
         if (el.hasAttribute('format')) resource(attr(el, 'format'), 'format');
@@ -350,6 +360,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
         const component = one(el, 'audio-channel-source');
         if ((el.hasAttribute('audioStart') || el.hasAttribute('audioDuration')) && !(audio && video)) invalid();
         if (component && !audio) channels();
+        if (component) charge(component);
         for (const kind of ['Video', 'Audio'] as const) {
           const isAudio = kind === 'Audio';
           if (isAudio ? !audio || !scope.audio : !video || !scope.video) continue;
@@ -363,23 +374,39 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
           const media = source(asset, kind, el);
           let role = attr(el, isAudio ? 'audioRole' : 'videoRole') || attr(el, 'role');
           let active = enabled;
+          const cut: CutItem = {
+            name: name || media.name, mediaKey: media.key,
+            startTime: at + left, sourceOffset: local - media.sourceStart! + left, duration: duration - left - right,
+          };
           if (isAudio) {
             const config = component ?? el;
-            if (config.hasAttribute('outCh') || (component && (component.firstElementChild ||
+            if (config.hasAttribute('outCh') || (component && (
+                children(component).some(c => !['adjust-volume', 'mute'].includes(c.tagName)) ||
                 component.hasAttribute('start') || component.hasAttribute('duration')))) channels();
             if (component || config.hasAttribute('srcCh')) {
               const all = media.channels === 1 ? '1' : media.channels === 2 ? '1,2' : '';
               if (!all || attr(config, 'srcCh') !== all) channels();
             }
+            let adjustment = level, muted = false;
             if (component) {
               active = active && flag(component, 'enabled', true) && flag(component, 'active', true);
               role = attr(component, 'role') || role;
+              const inner = one(component, 'adjust-volume');
+              if (level && inner) fail('Stacked clip and component gain requires a render.',
+                'Gleichzeitiger Clip- und Komponentenpegel erfordert eine gerenderte Datei.');
+              adjustment = inner ?? level;
+              const mute = one(component, 'mute');
+              if (mute) {
+                if (mute.firstElementChild || Math.abs(time(mute, 'start') - local) > epsilon ||
+                    Math.abs(time(mute, 'duration') - duration) > epsilon) {
+                  fail('Only a complete audio clip can be muted.', 'Nur vollständige Audioclips können stummgeschaltet werden.');
+                }
+                muted = true;
+              }
             }
+            const volume = adjustment && readFcpxVolume(adjustment, duration, charge, warn, fail);
+            trimFcpxVolume(cut, volume, left, right, scope.gain, muted, warn, fail);
           }
-          const cut: CutItem = {
-            name: name || media.name, mediaKey: media.key,
-            startTime: at + left, sourceOffset: local - media.sourceStart! + left, duration: duration - left - right,
-          };
           add(kind, lane, role, active, media, cut);
           emitted.push(cut);
         }
@@ -406,6 +433,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
           context = here;
         } else if (tag === 'marker' || tag === 'chapter-marker') marker(child, record, start, length, scope);
         else if (tag === 'audio-channel-source' && asset) continue;
+        else if (tag === 'adjust-volume' && (asset || wrapper || ref)) continue;
         else if (tag.startsWith('adjust-') || tag.startsWith('filter-') || tag === 'param' ||
             (tag === 'conform-rate' && !flag(child, 'scaleEnabled', true))) {
           warn('Filters and adjustments are omitted.', 'Filter und Anpassungen entfallen.');
@@ -416,7 +444,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       if (wrapper && !primary) unsupported(el);
       return end;
     }
-    serial(spine, -globalStart, [0], {enabled: true, audio: true, video: true}, 0, globalStart);
+    serial(spine, -globalStart, [0], {enabled: true, audio: true, video: true, gain: 1}, 0, globalStart);
     context = prefix;
     if (!cuts) fail('No audio or video clips found.', 'Keine Audio- oder Videoclips gefunden.');
     if (seq.hasAttribute('duration')) {

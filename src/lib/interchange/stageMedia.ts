@@ -99,7 +99,7 @@ export async function chooseCutMedia(
 }
 
 /** Resolve staged choices on a copy. Discard unused choices and never create an uncut media clip. */
-export function assembleCutImport(review: CutReview, audioOnly: boolean) {
+export function assembleCutImport(review: CutReview, audioOnly: boolean, keepLevels = true) {
   const { project, cuts } = review;
   const selected = audioOnly ? {
     ...cuts,
@@ -130,6 +130,11 @@ export function assembleCutImport(review: CutReview, audioOnly: boolean) {
       }
     }
   }
-  const next = applyCuts(selected, video === project.video ? project : {...project, video}, sources, bindings);
+  // Transition timing is structural. Deselecting levels leaves the original
+  // matched dissolve in place and discards only the optional mix attributes.
+  const edit = keepLevels ? selected : {...selected, tracks: selected.tracks.map(track =>
+    track.kind === 'Video' ? track : {...track, mix: undefined,
+      clips: track.clips.map(c => ({...c, audio: undefined}))})};
+  const next = applyCuts(edit, video === project.video ? project : {...project, video}, sources, bindings);
   return {project: next, sources: sources.size === review.sources.size ? review.sources : sources};
 }
