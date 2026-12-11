@@ -237,6 +237,10 @@ def read_otio(path, approved, warnings):
                     edits.append(Cut('', None, 0, at - position))
                 edits.append(cut)
                 position = at + cut.length
+            trailing = units(cursor * hz, 'Track end') - position
+            require(trailing >= 0, 'Negative trailing silence')
+            if trailing:
+                edits.append(Cut('', None, 0, trailing))
             tracks.append(Track(label(track.get('name') or 'Audio'), hz, edits))
         elif enabled and kind == 'Audio':
             warnings.add('Empty audio tracks omitted.')

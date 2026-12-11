@@ -1,4 +1,4 @@
-"""Exercise the production XML adapters offline from Python verification scripts."""
+"""Exercise the production interchange adapters offline from Python verification scripts."""
 import json
 from pathlib import Path
 import subprocess
@@ -20,11 +20,14 @@ const server = await createServer({
 });
 try {
   const {dialect, batch} = inputs;
-  const [{['open'+dialect]: open}, {['write'+dialect]: write}] = await Promise.all([
+  const [{['open'+dialect]: open, ['read'+dialect]: read}, {['write'+dialect]: write}] = await Promise.all([
     server.ssrLoadModule('/src/lib/interchange/read' + dialect + '.ts'),
-    server.ssrLoadModule('/src/lib/interchange/write' + dialect + '.ts'),
+    server.ssrLoadModule(dialect === 'Otio' ? '/src/lib/cutInterchange.ts' :
+      '/src/lib/interchange/write' + dialect + '.ts'),
   ]);
   const results = batch.map(input => {
+    if (dialect === 'Edl') return input.cuts ? write(input.cuts, input.track ?? 0) : read(input.edl, input.rate);
+    if (dialect === 'Otio') return read(input.otio);
     if (input.cuts) return write(input.cuts);
     const doc = open(input.xml);
     return {names: doc.names, cuts: doc.read(input.index)};
@@ -38,8 +41,8 @@ try {
 
 
 def crisp(inputs, dialect='Xmeml'):
-    if dialect not in ('Xmeml', 'Fcpxml'):
-        raise ValueError('Unknown XML interchange dialect')
+    if dialect not in ('Xmeml', 'Fcpxml', 'Edl', 'Otio'):
+        raise ValueError('Unknown interchange dialect')
     result = subprocess.run(
         ['node', '--input-type=module', '-e', BRIDGE], cwd=ROOT,
         input=json.dumps(dict(dialect=dialect, batch=inputs)), stdout=subprocess.PIPE, encoding='utf-8',

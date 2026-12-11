@@ -32,8 +32,15 @@ jobs:
       - run: python3 -m pip install opentimelineio==0.18.1 pyaaf2==1.7.1 otio-aaf-adapter==2.0.0 otio-cmx3600-adapter==1.0.0
       - run: python3 scripts/test-aaf-pcm.py
       - run: python3 scripts/test-aaf-exchange.py
+      - run: python3 scripts/verify-edl-aaf.py
+        if: ${{ !cancelled() }}
       - run: python3 scripts/verify-otio.py
       - run: python3 scripts/verify-fcpxml.py ModernXml.test_compound_trims
+        if: ${{ !cancelled() }}
+      - run: npx vite build
+      - run: python3 -m pip install playwright==1.56.0
+      - run: python3 -m playwright install chromium --only-shell
+      - run: python3 scripts/verify-exchange-browser.py
 
   media-cli:
     name: Media CLI integration

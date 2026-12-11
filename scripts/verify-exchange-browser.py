@@ -136,6 +136,30 @@ def run(browser, url, folder, lang):
     returned = download('FCPXML speichern' if de else 'Save FCPXML', 'returned.fcpxml')
     trims = sorted(Fraction(c.get('start')[:-1]) for c in ET.parse(returned).iter('asset-clip'))
     assert trims == [7202, 7202 + Fraction(1, 48000)], trims
+    # EDL files have no universal frame-rate field. The browser shows
+    # the reel and allows source clock correction without opening video.
+    edl = folder / 'Review.edl'
+    edl.write_text('TITLE: Slate 1\nFCM: DROP FRAME\n'
+                   '001 R1 V C 02:00:00;00 02:00:01;00 00:00:59;29 00:01:01;01\n'
+                   '* FROM CLIP NAME: Camera\n', encoding='utf-8')
+    pick('CMX-3600-EDL importieren' if de else 'Import CMX 3600 EDL', edl.name)
+    rate = panel.get_by_role('combobox')
+    assert rate.input_value() == ''
+    rate.select_option('25')
+    panel.get_by_role('alert').wait_for()
+    rate.select_option(label='29.97 fps')
+    panel.locator('strong').filter(has_text='Slate 1').wait_for()
+    start = panel.get_by_role('textbox')
+    start.fill('02:00:01;00')
+    assert start.get_attribute('aria-invalid') == 'true'
+    start.fill('02:00:00;00')
+    assert start.get_attribute('aria-invalid') == 'false'
+    assert panel.get_by_role('button', name='Als neue Spuren hinzufügen' if de else 'Add as new tracks').is_disabled()
+    report = download('Prüfbericht speichern' if de else 'Save review report', 'edl.json')
+    details = json.loads(report.read_text(encoding='utf-8'))
+    assert details['format'] == 'CMX 3600' and details['dropFrame'] and details['missing'] == 1
+    assert details['reels'][0]['reel'] == 'R1' and details['fps'] == 30000 / 1001
+    assert abs(details['reels'][0]['sourceStart'] * details['fps'] - 215784) < 1e-6
     assert not errors, errors
     print('PASS', lang, browser.version, clip.name, clip.range_in_parent(), clip.source_range)
     page.context.close()

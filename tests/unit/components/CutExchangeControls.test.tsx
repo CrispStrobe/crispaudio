@@ -305,3 +305,106 @@ it('reads only a bundle root, applies a sample-accurate cut and exports a distin
   expect(useProjectStore.getState().project.tracks).toHaveLength(0);
   expect(screen.queryByText('otio.saveFcpx')).toBeNull();
 });
+
+async function chooseEdl() {
+  const edl = [
+    'TITLE: Interview 7', 'FCM: NON-DROP FRAME',
+    '001  ROLL01 V C 02:00:02:00 02:00:03:00 01:00:00:00 01:00:01:00',
+    '* FROM CLIP NAME: Wide', '* FROM CLIP: file:///original.mov',
+  ].join('\r\n');
+  fireEvent.change(document.querySelector('input[accept=".edl"]')!,
+    {target: {files: [{size: edl.length, text: async () => edl}]}});
+  return screen.findByRole('combobox', {name: 'otio.edlRate'});
+}
+
+it('requires an EDL rate and verifies file starts before applying or saving the reel map', async () => {
+  const initial = useProjectStore.getState().project;
+  render(<CutExchangeControls desktop/>);
+  const rate = await chooseEdl();
+  expect(rate).toHaveValue('');
+  expect(screen.queryByText('otio.apply')).toBeNull();
+  fireEvent.change(rate, {target: {value: '25'}});
+  expect(screen.getByText('Interview 7')).toBeInTheDocument();
+  expect(open).not.toHaveBeenCalled();
+  open.mockResolvedValue('/picked.mov');
+  invoke.mockResolvedValue({duration: 5, channels: 0, has_video: true, sample_rate: 48000});
+  fireEvent.click(screen.getByRole('button', {name: /otio.locate/}));
+  await screen.findByText('/picked.mov');
+  fireEvent.click(button('otio.apply'));
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.bounds');
+  const start = screen.getByRole('textbox', {name: /otio.edlSource/});
+  fireEvent.change(start, {target: {value: '02:00:03:00'}});
+  expect(start).toBeInvalid();
+  expect(button('otio.apply')).toBeDisabled();
+  expect(button('otio.report')).toBeDisabled();
+  fireEvent.change(start, {target: {value: '02:00:00:00'}});
+  expect(start).toBeValid();
+  saveText.mockResolvedValue(undefined);
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[0][0])).toMatchObject({
+    format: 'CMX 3600', fps: 25, startSeconds: 3600, reels: [{reel: 'ROLL01', sourceStart: 7200}],
+  });
+  expect(useProjectStore.getState().project).toBe(initial);
+  fireEvent.click(button('otio.apply'));
+  const project = useProjectStore.getState().project;
+  expect(project.video?.clips?.[0]).toMatchObject({
+    sourceOffset: 2, duration: 1, startTime: 0, sourceClock: {sourceStart: 7200, reel: 'ROLL01'},
+  });
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: 'edl'}});
+  fireEvent.click(button('otio.saveEdl'));
+  const [text, , ext] = saveText.mock.calls[1];
+  expect(ext).toBe('edl');
+  expect(text).toContain('02:00:02:00 02:00:03:00 01:00:00:00 01:00:01:00');
+  expect(text).toContain('* FROM CLIP: file:///picked.mov');
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[2][0])).toMatchObject({
+    direction: 'export', format: 'CMX 3600', tracks: 1, clips: 1, markers: 0,
+    reels: [{id: 'ROLL01', url: 'file:///picked.mov'}],
+  });
+  act(() => useProjectStore.temporal.getState().undo());
+  expect(screen.queryByText('otio.saveEdl')).toBeNull();
+  expect(useProjectStore.getState().project).toBe(initial);
+});
+
+it('discards EDL assignments on rate change and asks which picture layer to export', async () => {
+  render(<CutExchangeControls desktop/>);
+  open.mockResolvedValue('/camera.mov');
+  invoke.mockResolvedValue({duration: 10, channels: 0, has_video: true, sample_rate: 48000});
+  const rate = await chooseEdl();
+  fireEvent.change(rate, {target: {value: '24'}});
+  fireEvent.click(screen.getByRole('button', {name: /otio.locate/}));
+  await screen.findByText('/camera.mov');
+  fireEvent.change(rate, {target: {value: '25'}});
+  expect(button('otio.apply')).toBeDisabled();
+  expect(screen.queryByText('/camera.mov')).toBeNull();
+  fireEvent.click(button('common.cancel'));
+  await review(video, track('Video', 'file:///other.mov'));
+  for (const [i, pick] of screen.getAllByRole('button', {name: /otio.locate/}).entries()) {
+    open.mockResolvedValue('/camera-' + i + '.mov');
+    fireEvent.click(pick);
+    await screen.findByText('/camera-' + i + '.mov');
+  }
+  fireEvent.click(button('otio.apply'));
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: 'edl'}});
+  expect(screen.queryByText('otio.saveEdl')).toBeNull();
+  const lane = screen.getByRole('combobox', {name: 'otio.edlLane'});
+  saveText.mockResolvedValue(undefined);
+  for (const i of [1, 0]) {
+    fireEvent.change(lane, {target: {value: String(i)}});
+    fireEvent.click(button('otio.saveEdl'));
+    const doc = saveText.mock.calls.at(-1)![0];
+    expect(doc).toContain('file:///camera-' + i + '.mov');
+    expect(doc).not.toContain('file:///camera-' + (1 - i) + '.mov');
+  }
+});
+
+it('invalidates even the pre-parse rate prompt on playback', async () => {
+  render(<CutExchangeControls desktop={false}/>);
+  await chooseEdl();
+  act(() => useProjectStore.setState({isPlaying: true}));
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.stale');
+  act(() => useProjectStore.setState({isPlaying: false}));
+});

@@ -15,8 +15,12 @@ import { writeXmeml } from '../../lib/interchange/writeXmeml';
 import { openFcpxml } from '../../lib/interchange/readFcpxml';
 import { writeFcpxml } from '../../lib/interchange/writeFcpxml';
 
+import { edlRates, readEdl, withEdlSourceStart } from '../../lib/interchange/readEdl';
+import { writeEdl } from '../../lib/interchange/writeEdl';
+import { formatTimecode } from '../../lib/interchange/xmemlTime';
+
 type XmlFormat = 'xmeml' | 'fcpxml';
-type ExportFormat = 'Clip.1' | 'Clip.2' | XmlFormat;
+type ExportFormat = 'Clip.1' | 'Clip.2' | XmlFormat | 'edl';
 type Sequences = {format: XmlFormat; names: string[]; read: (index: number) => CutTimeline};
 interface ExportReview {
   text: string;
@@ -28,6 +32,8 @@ interface ExportReview {
   tracks: number;
   clips: number;
   markers: number;
+  pictureTrack?: string;
+  reels?: ReturnType<typeof writeEdl>['reels'];
 }
 
 function filename(name: string) {
@@ -35,6 +41,24 @@ function filename(name: string) {
 }
 
 const pageSize = 6;
+const formats = {
+  'Clip.1': ['OTIO Clip.1', 'otio', 'delivery.cutNote', 'delivery.saveCuts'],
+  'Clip.2': ['OTIO Clip.2', 'otio', 'delivery.cutNote', 'delivery.saveCuts'],
+  xmeml: ['xmeml v5', 'xml', 'otio.xmlNote', 'otio.saveXml'],
+  fcpxml: ['FCPXML 1.10', 'fcpxml', 'otio.fcpxNote', 'otio.saveFcpx'],
+  edl: ['CMX 3600', 'edl', 'otio.edlNote', 'otio.saveEdl'],
+} as const;
+
+interface EdlReview {
+  text: string;
+  rate?: number;
+  starts: Map<string, {value: string; problem?: string}>;
+}
+interface PictureChoice {
+  index: number;
+  name: string;
+  enabled: boolean;
+}
 
 function MediaRow({media, review, desktop, disabled, onChoose, onBind}: {
   media: CutMedia;
@@ -92,6 +116,10 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [edl, setEdl] = useState<EdlReview>();
+  const [lanes, setLanes] = useState<PictureChoice[]>([]);
+  const [selectedLane, setSelectedLane] = useState<number>();
+  const edlInput = useRef<HTMLInputElement>(null);
   const fcpxInput = useRef<HTMLInputElement>(null);
   const bundleInput = useRef<HTMLInputElement>(null);
   const xmlInput = useRef<HTMLInputElement>(null);
@@ -108,6 +136,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       pending.current.abort();
       pending.current = undefined;
       setReview(undefined);
+      setEdl(undefined);
+      setLanes([]);
       setSequences(undefined);
       setOutput(undefined);
       setExporting(false);
@@ -134,6 +164,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setBusy(false);
     setError('');
     setReview(undefined);
+    setEdl(undefined);
+    setLanes([]);
+    setSelectedLane(undefined);
     setSequences(undefined);
     setExporting(false);
     setOutput(undefined);
@@ -157,7 +190,33 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     catch (e) { setError(e instanceof Error ? e.message : t('otio.failed')); }
   }
 
-  async function read(file: File, xml?: XmlFormat) {
+  function chooseRate(rate: number) {
+    if (!edl || !pending.current || busy) return;
+    setReview(undefined);
+    setEdl({text: edl.text, rate, starts: new Map()});
+    setPage(0);
+    setError('');
+    try { inspect(readEdl(edl.text, rate, language)); }
+    catch (e) { setError(e instanceof Error ? e.message : t('otio.failed')); }
+  }
+
+  // Keep invalid edits visible and block Apply even if the user pages away.
+  const invalidClock = !!edl && [...edl.starts.values()].some(item => item.problem);
+  function changeClock(key: string, value: string) {
+    if (!edl || !review || !pending.current || busy) return;
+    const starts = new Map(edl.starts);
+    setError('');
+    try {
+      const cuts = withEdlSourceStart(review.cuts, key, value, language);
+      setReview({...review, cuts});
+      starts.set(key, {value});
+    } catch (e) {
+      starts.set(key, {value, problem: e instanceof Error ? e.message : t('otio.failed')});
+    }
+    setEdl({...edl, starts});
+  }
+
+  async function read(file: File, xml?: XmlFormat | 'edl') {
     reset();
     const {isPlaying} = useProjectStore.getState();
     if (isPlaying || useUIStore.getState().timelineRecording) return setError(t('otio.stop'));
@@ -167,7 +226,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     try {
       const text = await file.text();
       if (token.signal.aborted) return;
-      if (xml) {
+      if (xml === 'edl') {
+        setEdl({text, starts: new Map()});
+      } else if (xml) {
         const open = xml === 'fcpxml' ? openFcpxml : openXmeml;
         const doc = {format: xml, ...open(text, language)};
         setSequences(doc);
@@ -210,7 +271,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
 
   function apply() {
     const state = useProjectStore.getState();
-    if (!review || !pending.current || busy || state.isPlaying || useUIStore.getState().timelineRecording ||
+    if (!review || !pending.current || busy || invalidClock || state.isPlaying || useUIStore.getState().timelineRecording ||
       review.project !== state.project || review.sources !== state.sources) return setError(t('otio.stale'));
     try {
       const next = assembleCutImport(review, audioOnly);
@@ -223,7 +284,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     }
   }
 
-  function preview(format: ExportFormat) {
+  function preview(format: ExportFormat, laneIndex?: number) {
     reset();
     setSchema(format);
     setExporting(true);
@@ -234,7 +295,20 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       start: project.sequenceStartSeconds ?? 0,
     };
     try {
-      if (format === 'xmeml' || format === 'fcpxml') {
+      if (format === 'edl') {
+        const cuts = projectCuts(project, sources, language, 'edl');
+        const choices = cuts.tracks.flatMap(({kind, name, enabled}, index) =>
+          kind === 'Video' ? [{index, name, enabled}] : []).reverse();
+        setLanes(choices);
+        if (!choices.length) return setError(t('otio.edlEmpty'));
+        const index = laneIndex ?? (choices.length === 1 ? choices[0].index : undefined);
+        if (index === undefined) return;
+        setSelectedLane(index);
+        const {document, warnings, reels} = writeEdl(cuts, index, language);
+        const track = cuts.tracks[index];
+        setOutput({...summary, text: document, warnings, reels, tracks: 1,
+          pictureTrack: track.name, clips: track.clips.length, markers: 0});
+      } else if (format === 'xmeml' || format === 'fcpxml') {
         const cuts = projectCuts(project, sources, language, format === 'xmeml' ? 'xmeml' : 'flat');
         const write = format === 'xmeml' ? writeXmeml : writeFcpxml;
         setOutput({...summary, ...write(cuts, language), tracks: cuts.tracks.length,
@@ -285,11 +359,14 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   function report() {
     if (!output && !cuts) return;
     const details = output ? {
-      direction: 'export', format: schema === 'xmeml' ? 'xmeml v5' : schema === 'fcpxml' ? 'FCPXML 1.10' : 'OTIO ' + schema, sequence: output.name,
+      direction: 'export', format: formats[schema][0], sequence: output.name,
+      pictureTrack: output.pictureTrack, reels: output.reels,
       fps: output.fps, dropFrame: output.dropFrame, startSeconds: output.start, warnings: output.warnings,
       tracks: output.tracks, clips: output.clips, markers: output.markers,
     } : {
-      direction: 'import', format: sequences?.format ?? 'OTIO', sequence: cuts!.name, fps: cuts!.frameRate,
+      direction: 'import', format: edl ? 'CMX 3600' : sequences?.format ?? 'OTIO', sequence: cuts!.name, fps: cuts!.frameRate,
+      reels: edl ? media.map(({name, reel, sourceStart, sourceDropFrame}) =>
+        ({name, reel, sourceStart, sourceDropFrame})) : undefined,
       dropFrame: cuts!.dropFrame, startSeconds: cuts!.globalStart, warnings: importWarnings, tracks: tracks.length,
       clips, audioOnly, missing, durationSeconds: cuts!.duration, markers: cuts!.markers.length,
     };
@@ -339,8 +416,28 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           picker.click();
         } else { reset(); setError(t('otio.bundleError')); }
       }}>{t('otio.importBundle')}</button>
+      <input hidden type="file" accept=".edl" ref={edlInput} onChange={e => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) void read(file, 'edl');
+      }}/>
+      <button className="timeline-tool" disabled={busy || blocked} onClick={() => edlInput.current?.click()}>{t('otio.importEdl')}</button>
       <button className="timeline-tool" disabled={busy} onClick={() => preview(schema)}>{t('delivery.reviewCuts')}</button>
     </div>
+    <details>
+      <summary className="min-h-11 cursor-pointer content-center">{t('otio.aafHelp')}</summary>
+      <p className="break-words text-gray-300">{t('otio.aafNote')}</p>
+    </details>
+    {edl && <>
+      <label className="flex flex-wrap items-center gap-2">{t('otio.edlRate')}
+        <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" disabled={busy}
+          value={edl.rate ?? ''} onChange={e => chooseRate(Number(e.target.value))}>
+          <option disabled value="">{t('otio.edlChoose')}</option>
+          {edlRates.map(rate => <option value={rate} key={rate}>{frameRateLabel(rate)} fps</option>)}
+        </select>
+      </label>
+      <p className="text-gray-300">{t('otio.edlRateHint')}</p>
+    </>}
     {blocked && <p>{t('otio.stop')}</p>}
     {sequences && sequences.names.length > 1 && <label className="flex flex-wrap items-center gap-2">
       {t('otio.sequence')}
@@ -369,12 +466,26 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       </div>
       <p className="text-gray-300">{t('otio.bindingHelp')}</p>
       <p role="status">{t('otio.remaining', {missing, total: media.length})}</p>
-      {media.slice(page * pageSize, (page + 1) * pageSize).map(m =>
-        <MediaRow key={m.key} media={m} review={review} desktop={desktop} disabled={busy} onChoose={locate} onBind={bind}/>)}
+      {edl && <p className="text-gray-300">{t('otio.edlSourceHint')}</p>}
+      {media.slice(page * pageSize, (page + 1) * pageSize).map(m => {
+        const start = edl?.starts.get(m.key);
+        return <div key={m.key}>
+          <MediaRow media={m} review={review} desktop={desktop} disabled={busy} onChoose={locate} onBind={bind}/>
+          {edl && <label className="flex flex-wrap items-center gap-2">
+            {t('otio.edlSource')} · {m.sourceDropFrame ? 'DF' : 'NDF'}
+            <input className="min-h-11 w-36 rounded bg-gray-800 px-2 font-mono"
+              aria-label={t('otio.edlSource') + ' · ' + m.name} aria-invalid={!!start?.problem}
+              disabled={busy} maxLength={11} value={start?.value ??
+                formatTimecode(Math.round((m.sourceStart ?? 0) * cuts.frameRate!), cuts.frameRate!, !!m.sourceDropFrame)}
+              onChange={e => changeClock(m.key, e.target.value)}/>
+          </label>}
+          {start?.problem && <p role="alert" className="text-amber-200">{start.problem}</p>}
+        </div>;
+      })}
       {media.length > pageSize && <div className="flex items-center justify-between">
-        <button className="timeline-tool" disabled={!page || busy} onClick={() => setPage(page - 1)}>{t('otio.previous')}</button>
+        <button className="timeline-tool" disabled={!page || busy || invalidClock} onClick={() => setPage(page - 1)}>{t('otio.previous')}</button>
         {page + 1} / {Math.ceil(media.length / pageSize)}
-        <button className="timeline-tool" disabled={(page + 1) * pageSize >= media.length || busy} onClick={() => setPage(page + 1)}>{t('otio.next')}</button>
+        <button className="timeline-tool" disabled={(page + 1) * pageSize >= media.length || busy || invalidClock} onClick={() => setPage(page + 1)}>{t('otio.next')}</button>
       </div>}
     </>}
     {busy && <p role="status">{t('otio.reading')}</p>}
@@ -385,26 +496,42 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           <option value="Clip.1">OTIO · Clip.1</option><option value="Clip.2">OTIO · Clip.2</option>
           <option value="xmeml">Final Cut Pro 7 XML · xmeml v5</option>
           <option value="fcpxml">Final Cut Pro · FCPXML 1.10</option>
+          <option value="edl">CMX 3600 · EDL</option>
         </select>
       </label>
-      <p>{t(schema === 'xmeml' ? 'otio.xmlNote' : schema === 'fcpxml' ? 'otio.fcpxNote' : 'delivery.cutNote')}</p>
+      {schema === 'edl' && lanes.length > 0 && <label className="flex flex-wrap items-center gap-2">
+        {t('otio.edlLane')}
+        <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" value={selectedLane ?? ''}
+          onChange={e => preview('edl', Number(e.target.value))}>
+          <option disabled value="">{t('otio.edlSelect')}</option>
+          {lanes.map((lane, i) => <option value={lane.index} key={lane.index}>
+            {i + 1}. {lane.name} {!lane.enabled && t('otio.disabled')}
+          </option>)}
+        </select>
+      </label>}
+      <p>{t(formats[schema][2])}</p>
     </>}
     {output && <>
       <p>{t('otio.exportClock', {fps: frameRateLabel(output.fps), mode: output.dropFrame ? 'DF' : 'NDF',
         start: output.start.toFixed(3)})}</p>
+      {output.reels && <details>
+        <summary className="min-h-11 cursor-pointer content-center">{t('otio.edlMap')}</summary>
+        <ul className="max-h-44 overflow-y-auto">{output.reels.map(({id, reel, name, url}) =>
+          <li key={id} className="break-all"><strong>{id}</strong> · {[reel, name, url].filter(Boolean).join(' · ')}</li>)}</ul>
+      </details>}
       <div className="max-h-56 space-y-1 overflow-y-auto" tabIndex={0} role="region" aria-label={t('otio.notices')}>
         {output.warnings.map(w => <p className="break-words text-sm text-amber-200" key={w}>{w}</p>)}
       </div>
     </>}
     {error && <p role="alert" className="break-words text-amber-200">{error === 'otio.stale' ? t(error) : error}</p>}
     {done && <p role="status" className="text-emerald-300">{t('otio.done')}</p>}
-    {(busy || review || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">
+    {(busy || review || edl || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">
       <button className="timeline-tool" onClick={reset}>{t('common.cancel')}</button>
-      {(output || review) && <button className="timeline-tool" disabled={busy} onClick={report}>{t('otio.report')}</button>}
-      {review && <button className="timeline-tool" disabled={busy || blocked || missing > 0} onClick={apply}>{t('otio.apply')}</button>}
+      {(output || review) && <button className="timeline-tool" disabled={busy || invalidClock} onClick={report}>{t('otio.report')}</button>}
+      {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || missing > 0} onClick={apply}>{t('otio.apply')}</button>}
       {output && <button className="timeline-tool"
-        onClick={() => save(output.text, output.name, schema === 'xmeml' ? 'xml' : schema === 'fcpxml' ? 'fcpxml' : 'otio')}>
-        {t(schema === 'xmeml' ? 'otio.saveXml' : schema === 'fcpxml' ? 'otio.saveFcpx' : 'delivery.saveCuts')}
+        onClick={() => save(output.text, output.name, formats[schema][1])}>
+        {t(formats[schema][3])}
       </button>}
     </div>}
   </section>;
