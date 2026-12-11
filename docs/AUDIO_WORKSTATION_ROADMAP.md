@@ -128,6 +128,10 @@ Use software fixtures first; external hardware and each platform need separate c
 
 ## 5. Session efficiency and delivery
 
+The [timeline interchange roadmap](TIMELINE_INTERCHANGE.md) extends this phase
+with IX-00–12. Start with sample-accurate OTIO and picture ordering, then exchange
+editable cuts, audio post-production sessions and selectively rendered media.
+
 - Searchable local file/region browser with cancellable audition; portable session
   templates; project snapshots/version comparison and useful navigation.
 - Reference-aware asset cleanup covering saved, unsaved, recovery and Undo/Redo

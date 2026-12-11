@@ -1,0 +1,256 @@
+# Timeline interchange for picture and sound
+
+Accepted scope on 11 December 2026 · [Product plan](../PLAN.md) ·
+[Workstation phase 5](AUDIO_WORKSTATION_ROADMAP.md) · [Delivery](DELIVERY.md)
+
+## What an editor should be able to do
+
+Open a cut from Premiere or Resolve, choose a sequence, locate its sources and
+review losses before committing a single undoable edit. Clean dialogue, sync
+cameras and microphones, cut by transcript, repair audio, duck music and return
+the edit to picture finishing. Keep camera originals, handles and project history
+available. The native CrispAudio project remains the full-fidelity master.
+
+| Workflow | Expected output |
+| --- | --- |
+| Premiere to CrispAudio | Editable picture, camera sound and separate microphones with their own in/out points. |
+| CrispAudio to Resolve | A synced rough cut ready for colour work, including J/L cuts and media references. |
+| Resolve to CrispAudio and back | Unchanged picture timing plus edited dialogue, music, effects and optional stems. |
+| CrispAudio to Final Cut Pro | Storyline, connected clips, roles and supported transitions. |
+| Premiere through CrispAudio to Final Cut | Conversion through a shared model with a per-feature loss report. |
+| CrispAudio to Pro Tools or Avid | AAF with individually editable tracks and optional handles. |
+
+Offer three delivery choices. **Editable timeline** references original sources
+and carries the supported edit decisions. **Audio post-production** keeps picture
+cuts and delivers processed audio, channel splits, stems and handles. **Rendered
+compatibility** bakes only selected unsupported features into new derivatives.
+Show what stays editable, what is baked, what is omitted and what needs relinking.
+Retain originals and prevent double processing when reopening or returning an edit.
+
+## Baseline and first regressions
+
+At [522d341](https://github.com/CrispStrobe/crispaudio/tree/522d3411355002114b7a0ff4e25276324e75fc90),
+[cutInterchange](../src/lib/cutInterchange.ts) writes reviewed OTIO Clip.1
+JSON with gaps, source offsets, extra lanes for overlaps, mute/visibility, escaped
+file references and missing-media warnings. Unlinked audio remains offline. Start
+time is zero. Gain, routing, automation, FX, fades, titles, captions, markers,
+transitions, multicam/comp state and transcripts are omitted. Retimed derivatives
+are ordinary files. Import is absent at this baseline.
+
+An exploratory conversion through @chatoctopus/timeline 0.3.1 retained selected
+frame-aligned cuts at 25, 30000/1001 and 24000/1001 fps and generated parseable
+xmeml and FCPXML. At 25 fps it rounded a 3.010 s placement and 2.010 s source
+offset to 3 s and 2 s, losing 480 samples at 48 kHz. Encoding audio at 48 kHz
+helped its reader, but its writer still rounded on re-export. CrispAudio picture
+tracks run top first while the [OTIO stack](https://github.com/AcademySoftwareFoundation/OpenTimelineIO/blob/main/docs/tutorials/otio-timeline-structure.md)
+paints bottom first. Cover both regressions. These were synthetic checks.
+Premiere, Resolve, Final Cut and DAW acceptance remains open.
+
+## Architecture
+
+Map the [current session model](../src/types/audio.ts) to a common representation
+of sequences, media, independent source and timeline intervals, tracks, linked
+clips, gaps, transitions, markers, channel layout and diagnostics. Keep master
+timecode, source timecode, frame rate and drop-frame display separate. Use half-open
+ranges, exact frame-rate ratios and integer samples. Evaluate craft-time's
+254,016,000,000 ticks/s against rational arithmetic. Use decimal strings or
+lossless integer transport across Rust and JavaScript for unsafe integer ranges.
+Convert absolute boundaries once. Avoid accumulated rounded durations.
+
+Start with the TypeScript delivery path. Put shared native readers/writers under
+`media/src/interchange/` if qualified, with modules for model, time, timecode,
+diagnostics, relinking and each format. Reuse this layer from Tauri and the CLI.
+Keep review, compatibility reports and session mapping in `src/lib/interchange/`
+and the existing Delivery surface. Evaluate WASM for the browser. Keep a small
+JSON path usable offline without Python, FFmpeg or a commercial editor. Use the
+official reader and independent adapters in tests. Avoid divergent time semantics.
+
+Treat external documents as untrusted data. Bound bytes, nesting, tracks, items,
+diagnostics and decompression. Disable external entity resolution and network
+fetches. Resolve media through approved selections and the existing media store.
+Never execute project scripts, instantiate referenced plug-ins or follow archive
+paths outside the destination. Keep original files immutable. Reject ambiguous
+matches, unsupported structures that change timing and stale review snapshots.
+Provide offline placeholders or block Apply with a precise explanation.
+
+## Tasks and definitions of done
+
+Each item is proposed until evidence is recorded. IX-00, IX-01 and IX-02 come
+first. Follow with IX-03/04, IX-06 and IX-07. IX-05 can proceed once timing is
+stable. Run IX-12 for each format as it becomes available.
+
+### IX-00 — Dependency and fixture qualification
+
+- Compare isolated craft-timeline and craft-time against the existing TypeScript
+  implementation. Test Rust 1.95 upstream against our declared Tauri minimum
+  1.77.2 and current CI toolchains. Measure build size and web feasibility.
+- Pin the selected revisions and review the effective production features,
+  transitive licences, attribution files, assets and source delivery per target.
+- **Done when** repeatable offline tests use original speech-free synthetic WAV,
+  slate, timecode, flash and click fixtures plus independently generated documents.
+  Record tested versions, size, constraints and evidence in the format matrix.
+
+### IX-01 — Shared model and accurate timing
+
+- Preserve source IDs, links, mono/stereo and multichannel layout, gaps, A/V
+  offsets, mute/visibility, start timecode and separate source and project rates.
+  Reverse only the picture ordering at the boundary. Keep implicit first-layer
+  clips on their correct layer. Report each approximation and missing reference.
+- **Done when** the two baseline regressions pass, camera origins and mixed rates
+  survive, and a two-hour test has no cumulative drift. Cover 44.1/48/96 kHz,
+  24/25/30/50/60 fps, 24000/1001, 30000/1001, 60000/1001 and drop-frame boundaries.
+
+### IX-02 — Bidirectional OpenTimelineIO
+
+- Read Clip.1 and Clip.2 including active references. Qualify both output schemas.
+  Handle external and missing media, audio/video tracks, gaps, enabled states,
+  point and range markers, sequence timecode and supported transitions.
+- Preview the sequence, choose media or relink explicitly, show omissions, then
+  apply to a new or existing session. Reject unsupported trims or nested timing
+  until mapped. Carry safe CrispAudio-specific metadata in its own namespace.
+- **Done when** import, cancellation, one-step Undo/Redo, project save/reopen and
+  re-export preserve supported cuts. Validate with official OTIO and independently
+  exported Premiere/Resolve files. Check for duplicate camera audio.
+
+### IX-03 — Premiere and Resolve XML
+
+- Read and write Final Cut Pro 7 XML (`xmeml` v4/v5). Resolve file ID reuse,
+  multiple sequences, bins, reel IDs, NTSC flags, source timecodes, stereo pairs,
+  linked clip items, disconnected J/L cuts, markers and simple dissolves.
+- **Done when** Premiere and Resolve can open the new documents and the returned
+  timeline matches a reference render and cut list. Preserve a conversion report.
+
+### IX-04 — Modern Final Cut Pro
+
+- Support FCPXML documents and `.fcpxmld` bundles with root `Info.fcpxml`.
+  Start with 1.9–1.11 and qualify other versions explicitly. Map rational seconds,
+  resources, spines, gaps, roles, connected lanes and compound clips. Never label
+  this format as Premiere's older XML dialect.
+- **Done when** Final Cut and Resolve fixtures reopen with connected audio in
+  sync, including nonzero parent source offsets. Flag unhandled auditions, sync
+  and multicam containers without collapsing time.
+
+### IX-05 — EDL and ALE
+
+- Read/write CMX 3600 EDL with selected picture track, reel mapping, source and
+  record timecode, FCM mode, cuts, supported dissolves and clip/path comments.
+  Ask for missing rate information. Report flattening and reel collisions.
+  Read/write Avid ALE as a media log with explicitly mapped metadata columns.
+- **Done when** drop/non-drop minute, tenth-minute and hour boundaries, long
+  filenames and reel round trips pass. Keep ALE distinct from edit decisions.
+
+### IX-06 — AAF and OMF sound exchange
+
+- Start with linked PCM WAV/AIFF and AAF Edit Protocol cut lists. Follow with
+  embedded PCM, split mono, gain/keyframes, fades, markers, transitions, silence,
+  channel mapping and consolidated handles of 0, 1, 2, 5 or 10 seconds. Clamp
+  handles to available source media. Add OMF 2 read/write as a separate profile.
+- **Done when** independent readers and actual Pro Tools or Media Composer
+  sessions confirm editable tracks, correct handles and sample offsets. Test
+  Premiere and Resolve exports separately, including large media and cancellation.
+
+### IX-07 — Premiere project import
+
+- Evaluate craft-prproj for plain or compressed `.prproj`. Select a sequence,
+  resolve bins, media, nested dependencies, exact ticks, linked items, markers,
+  supported motion and audio controls. Report missing graphics, Lumetri, third-party
+  FX and Dynamic Link explicitly. Leave the native project untouched.
+- **Done when** a versioned set of own projects matches their reviewed OTIO/XML
+  equivalents and imported media can be relinked. Return edits via interchange.
+
+### IX-08 — Portable and consolidated delivery
+
+- Offer reference-only, collected originals, trimmed handles, selected processed
+  derivatives and full OTIOZ bundles. Reuse current collection, file ownership,
+  deduplication, space checks and cancellable publication.
+- **Done when** moving the package to a new root relinks correctly on Mac and
+  Windows. Show full-source inclusion, paths and size before packaging. An OTIOZ
+  with complete interview recordings can expose discarded passages. Check actual
+  packaged content and prevent extraction outside the selected directory.
+
+### IX-09 — Advanced mappings
+
+- Add transitions, automation, opacity, transforms, retiming, reverse, freeze
+  frames, captions and SRT/VTT sidecars, titles, multicam choices and nested
+  sequences by format. Preserve editable parameters where possible. Offer
+  selective rendering and audio stems for other features.
+- **Done when** rendered frames and audio agree with references at boundaries.
+  Every unsupported feature is visible in the review and saved report.
+
+### IX-10 — Resolve and experimental native writing
+
+- Study read-only Resolve `.drt` timelines and `.drp` projects, including Fairlight
+  clips, buses, fades and markers. Treat `.dra` as a separate archive. Keep
+  project databases untouched. Evaluate native Premiere/Resolve writing only
+  after provenance, licence, version and actual render review. Write new copies.
+- **Done when** each tested version has documented supported fields, failure
+  cases and visible/audible results. Record a go/no-go decision for each writer.
+  Investigate REAPER RPP and Blender VSE separately for both directions.
+
+### IX-11 — Application integration
+
+- Explore optional Premiere UXP export via ProjectConverter for OTIO/XML from
+  26.2 and AAF from 26.3. Evaluate official Resolve scripting separately. Keep
+  ordinary files available. Expose inspection and conversion to the CLI where
+  supported and qualify web/WASM capabilities without runtime subprocesses.
+- **Done when** users can send a sequence, review the result and return it with
+  explicit consent, including when integration is missing or access is denied.
+
+### IX-12 — External acceptance
+
+- Publish format × direction × application/build × platform × feature results.
+  Separate parser tests, independent reader verification, actual application
+  import, rendered picture and audible sync. Test one-way and return paths.
+- **Done when** the supported profiles have frame-exact cuts, sample-exact audio
+  where representable, declared rounding elsewhere, correct layering and
+  timecode, and two-hour drift checks. Verify offline media, Unicode paths, stale
+  reviews, cancellation, Undo/Redo, save/reopen and untouched originals.
+- Exercise English/German, keyboard, accessible controls and touch. Show the
+  affected sequence, track, item and reason for each loss. Keep unverified
+  applications labelled as such. Never infer compatibility from parsing alone.
+
+## Licensing and provenance
+
+CrispAudio remains MIT. MIT, BSD, Apache-2.0 and **MPL-2.0** components are
+acceptable. MPL is file-level copyleft. Preserve notices, keep covered files
+and their modifications under MPL, make corresponding covered source available
+and tell binary recipients how to obtain it. Keep independent MIT files separate.
+See [MPL §§3.1–3.4](https://www.mozilla.org/en-US/MPL/2.0/) and the
+[Mozilla FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/). Exclude NC, GPL, AGPL
+and LGPL dependencies from the bundled interchange path. Review optional codecs,
+patents, tools, SDK terms, assets and trademarks independently. An external
+[FFmpeg](https://ffmpeg.org/legal.html) install stays optional.
+
+Prefer documented formats, authorised use and original fixtures. Cite the origin
+of every adapter, including ported code. Do not copy vendor code, manuals, DTDs,
+templates, icons or media without redistribution rights. Avoid protected access
+mechanisms and confidential information. Use product names factually for
+compatibility without suggesting endorsement. Review applicable agreements before
+native analysis. This is engineering guidance for Germany/EU, not legal clearance.
+
+- [CJEU C-406/10, SAS Institute, paras 39–46](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:62010CJ0406)
+  distinguishes functional formats from software expression. Paragraph 45
+  reserves separate copyright in qualifying original works.
+- [UrhG §69a](https://www.gesetze-im-internet.de/urhg/__69a.html),
+  [§69d(3)](https://www.gesetze-im-internet.de/urhg/__69d.html),
+  [§69e](https://www.gesetze-im-internet.de/urhg/__69e.html) and
+  [§69g](https://www.gesetze-im-internet.de/urhg/__69g.html) distinguish lawful
+  observation from narrowly constrained decompilation and mandatory exceptions.
+  Check [GeschGehG §3](https://www.gesetze-im-internet.de/geschgehg/__3.html),
+  [MarkenG §23](https://www.gesetze-im-internet.de/markeng/__23.html) and
+  [Adobe terms §17](https://www.adobe.com/de/legal/terms.html), including its
+  information request provision before interoperability decompilation.
+  No decompilation is planned.
+
+## Reference implementations and evidence
+
+| Source | What to evaluate |
+| --- | --- |
+| [Adobe release notes](https://helpx.adobe.com/premiere/desktop/whats-new/release-notes.html), [ProjectConverter](https://developer.adobe.com/premiere-pro/uxp/ppro-reference/classes/projectconverter), [Resolve 18.5 guide p. 10](https://documents.blackmagicdesign.com/SupportNotes/DaVinci_Resolve_18.5_New_Features_Guide.pdf#page=10) | Official OTIO paths. Blackmagic distinguishes DRT exchange between Resolve installations from OTIO exchange across applications. |
+| [Adobe XML](https://helpx.adobe.com/premiere/desktop/organize-media/import-files/migrate-from-final-cut-pro-x.html), [Apple FCPXML](https://developer.apple.com/documentation/professional-video-applications), [Adobe AAF](https://helpx.adobe.com/premiere/desktop/render-and-export/export-files/export-aaf-files.html) | Dialects, bundles and vendor limits. |
+| [Craft libraries](https://github.com/storytold/craft-libs) · MIT or Apache-2.0 | Inspect craft-timeline with only xml/otio, craft-time, craft-xml, craft-cfb, craft-prproj with its upstream MIT notice, and craft-aaf with its broader native audio dependency graph. |
+| [OpenTimelineIO](https://github.com/AcademySoftwareFoundation/OpenTimelineIO) · Apache-2.0 | C++ core, opentime and Python bindings. Independent checks via separate [FCP7](https://github.com/OpenTimelineIO/otio-fcp-adapter), [FCPXML](https://github.com/OpenTimelineIO/otio-fcpx-xml-adapter), [EDL](https://github.com/OpenTimelineIO/otio-cmx3600-adapter) and [AAF](https://github.com/OpenTimelineIO/otio-aaf-adapter) adapters. Check version and effect limits individually. |
+| [pyaaf2](https://github.com/markreidvfx/pyaaf2), [ChatOctopus/timeline](https://github.com/ChatOctopus/timeline) · MIT | Independent AAF reader/writer and TypeScript conversion comparison. Watch subframe rounding, Node-specific helpers and optional ffprobe. |
+| [py-premiere](https://github.com/pouf/py-premiere), [drpkit](https://github.com/higuchiki/drpkit) · MIT | Native precedents, limited writing and Fairlight inspection. Treat templates separately. [DRP authoring notes](https://github.com/samuelgursky/davinci-resolve-mcp/blob/main/resolve-advanced/vendor/drp-format/README.md) show how a title may pass structural tests but render blank. |
+| [FilmCraft](https://github.com/storytold/filmcraft), [SoundCraft](https://github.com/storytold/soundcraft) · MIT or Apache-2.0 | Study the [format matrix](https://github.com/storytold/filmcraft/blob/main/docs/file-format-parity.md), layered editing, picture sync, common commands and timecode. Review Symphonia under MPL-2.0 separately. Brand and asset terms differ. |
+| [Uncut](https://github.com/blazejkustra/uncut), [MakeMyClip](https://github.com/MakeMyClip/editor) · MIT | Study user-facing loss reports, transcript-based J/L edits, XML output and caption sidecars. Exclude bundled or external media tools from source licence assumptions. |
