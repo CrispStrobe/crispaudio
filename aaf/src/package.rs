@@ -10,6 +10,7 @@ use std::{
 mod extract;
 pub use extract::{extract, extract_with_cancel, ExtractionQueue};
 mod platform;
+pub mod otioz;
 pub mod portable;
 mod queue;
 pub use queue::{Queue, Review};
