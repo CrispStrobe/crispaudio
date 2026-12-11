@@ -135,14 +135,31 @@ async function compareSink(plan, signal, blob, read) {
   return stats;
 }
 
+const sampleRate = 48000;
+const left = i => (i - 2 ** 22) / 2 ** 21;
+const right = i => ((53 * i + 7) % 2 ** 23 - 2 ** 22) / 2 ** 21;
+
+// Reuse exactly the same input in the optional process memory measurements.
+export function nearLimitPlan(frames) {
+  const buffer = new AudioBuffer({length: frames, numberOfChannels: 2, sampleRate});
+  const l = buffer.getChannelData(0), r = buffer.getChannelData(1);
+  for (let i = 0; i < frames; i++) {
+    l[i] = left(i);
+    r[i] = right(i);
+  }
+  const source = {id: 's', name: 'Stereo', buffer, sampleRate, channels: 2, duration: buffer.duration};
+  const clip = {id: 'c', sourceId: 's', startTime: 0, sourceOffset: 3 / sampleRate,
+    duration: (frames - 4) / sampleRate};
+  const project = {name: 'Near limit', sampleRate, duration: clip.duration, masterEffects: [],
+    tracks: [{id: 't', name: 'Track', volume: 1, segments: [clip]}]};
+  return reviewOtioz(project, new Map([[source.id, source]]), 'Clip.2', 'en');
+}
+
 // Use a real download and a fresh document's File input for the large probe.
 // Only counters and offsets cross the bridge. The monotone left channel makes
 // every frame unique, even for errors exactly one encoder block apart.
 export async function nearLimit({phase, frames}) {
   const signal = new AbortController().signal;
-  const sampleRate = 48000;
-  const left = i => (i - 2 ** 22) / 2 ** 21;
-  const right = i => ((53 * i + 7) % 2 ** 23 - 2 ** 22) / 2 ** 21;
   const stats = {reads: 0, bytes: 0, largest: 0, pcmBytes: 0, largestPCM: 0};
   const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function (job, ...args) {
@@ -164,18 +181,7 @@ export async function nearLimit({phase, frames}) {
   };
   try {
     if (phase === 'export') {
-      const buffer = new AudioBuffer({length: frames, numberOfChannels: 2, sampleRate});
-      const l = buffer.getChannelData(0), r = buffer.getChannelData(1);
-      for (let i = 0; i < frames; i++) {
-        l[i] = left(i);
-        r[i] = right(i);
-      }
-      const source = {id: 's', name: 'Stereo', buffer, sampleRate, channels: 2, duration: buffer.duration};
-      const clip = {id: 'c', sourceId: 's', startTime: 0, sourceOffset: 3 / sampleRate,
-        duration: (frames - 4) / sampleRate};
-      const project = {name: 'Near limit', sampleRate, duration: clip.duration, masterEffects: [],
-        tracks: [{id: 't', name: 'Track', volume: 1, segments: [clip]}]};
-      const plan = reviewOtioz(project, new Map([[source.id, source]]), 'Clip.2', 'en');
+      const plan = nearLimitPlan(frames);
       const blob = await plan.build(signal);
       if (plan.size !== blob.size) throw Error('Incorrect predicted archive size');
       const sink = await compareSink(plan, signal, blob, read);
