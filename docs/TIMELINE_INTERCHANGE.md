@@ -46,6 +46,24 @@ tracks run top first while the [OTIO stack](https://github.com/AcademySoftwareFo
 paints bottom first. Cover both regressions. These were synthetic checks.
 Premiere, Resolve, Final Cut and DAW acceptance remains open.
 
+## Implementation checkpoint · 11 December 2026
+
+The [Delivery workflow](DELIVERY.md#otio-cut-exchange) implements the first
+IX-01/02 profile in TypeScript with no new runtime dependency. It supports
+flat Clip.1/Clip.2 cuts, explicit relinking, sound-only extraction, additive
+Undo/Redo, project clock origin, sample-rate audio, ordered picture, A/V link
+metadata, markers, regions and trailing gaps. Source, parser, mapping and UI
+tests are in `tests/unit/`. The [optional official-library tests](../scripts/verify-otio.py)
+passed against OpenTimelineIO 0.18.1. A browser check in English and German
+imported an independently generated timeline, assigned a local WAV and exported
+Clip.2. The official reader confirmed 3.010 s placement, 2.010 s file trim,
+a one-hour origin and the marker. Desktop media selection has automated mock
+coverage. Native editors and actual desktop video remain unqualified.
+
+This evidence partially covers IX-00/01/02/12. Dependency pinning and Rust
+evaluation, transitions, alternate timecode display modes, vendor-generated
+fixtures and rendered picture/sound comparison remain open.
+
 ## Architecture
 
 Map the [current session model](../src/types/audio.ts) to a common representation

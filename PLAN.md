@@ -26,7 +26,13 @@ Preserve frame and sample accuracy and report each unsupported mapping before Ap
 | IX-11 | Editor integration | Qualify optional official APIs, CLI and web paths, including file-based fallback. |
 | IX-12 | External acceptance | Publish a versioned reader/writer matrix with real playback and sync results. |
 
-First priorities are IX-00–02, both XML dialects, AAF and Premiere import.
+**First implementation, 11 December** — IX-01/02 now cover a flat
+[OTIO import and export profile](docs/DELIVERY.md#otio-cut-exchange) with
+media review, Undo, subframe audio timing and ordered picture layers. The
+[official reader check](scripts/verify-otio.py) is part of IX-00/12. Remaining
+work includes the Rust evaluation, independent editor fixtures, advanced
+mappings, external playback and rendered sync checks. Continue with both
+XML dialects, AAF and Premiere import.
 MPL-2.0 dependencies are accepted alongside MIT, BSD and Apache-2.0. Keep
 CrispAudio MIT and fulfil MPL obligations for covered files. The
 [licensing checklist](docs/TIMELINE_INTERCHANGE.md#licensing-and-provenance)
