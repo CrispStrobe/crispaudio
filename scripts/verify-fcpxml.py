@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Independent offline FCPXML checks with synthetic, unlinked edits.
+
+Install OpenTimelineIO 0.18.1 and otio-fcpx-xml-adapter 1.1.0 for
+the adapter check. Optional DTD validation uses lxml and FCPXML_DTD_DIR
+containing the original FCPXMLv1_9.dtd, FCPXMLv1_10.dtd and FCPXMLv1_11.dtd.
+Neither external media nor DTDs are fetched here or by the application.
+"""
+import copy
+from fractions import Fraction
+import os
+from pathlib import Path
+import unittest
+from xml.etree import ElementTree as ET
+
+import opentimelineio as otio
+
+from exchange_bridge import crisp
+
+DTD_DIR = os.getenv('FCPXML_DTD_DIR')
+VERSIONS = ('1.9', '1.10', '1.11')
+
+
+def independent(version):
+    """One sample after the picture cut, with nonzero origin on each clock."""
+    return f'''<fcpxml version="{version}"><resources>
+      <format id="f" frameDuration="1/25s" width="1920" height="1080"/>
+      <asset id="v" name="Wide" start="7200s" duration="45s" hasVideo="1" format="f">
+        <media-rep src="file:///media/camera.mov"/>
+      </asset>
+      <asset id="a" name="Boom" start="120s" duration="40s" hasAudio="1" audioChannels="2" audioRate="48000">
+        <media-rep src="file:///media/boom.wav"/>
+      </asset></resources>
+      <library><event name="Studio"><project name="Interview">
+        <sequence format="f" tcStart="3600s" duration="9s" audioRate="48k">
+        <spine>
+          <gap offset="3600s" duration="1s"/>
+          <asset-clip ref="v" offset="3601s" start="7203s" duration="4s" videoRole="Base">
+            <asset-clip ref="a" lane="-1" offset="345744001/48000s" start="5760001/48000s"
+              duration="5s" audioRole="dialogue.interview"/>
+            <asset-clip ref="v" lane="1" offset="7204s" start="7210s" duration="1s" videoRole="Insert"/>
+            <marker start="7205s" value="Cut"/>
+          </asset-clip>
+          <gap offset="3605s" duration="4s"/>
+        </spine></sequence>
+      </project></event></library></fcpxml>'''
+
+
+def time(element, attr):
+    value = element.get(attr)
+    if not value.endswith('s'):
+        raise ValueError(value)
+    return Fraction(value[:-1])
+
+
+class ModernXml(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cuts = [r['cuts'] for r in crisp([dict(xml=independent(v), index=0) for v in VERSIONS], 'Fcpxml')]
+        # Adapter 1.1.0 expects integer frame positions and the older asset
+        # src attribute. Check only timing on its own supported grid.
+        whole = copy.deepcopy(cls.cuts[0])
+        whole['globalStart'] = 0
+        whole['tracks'][2]['clips'][0].update(startTime=2.4, sourceOffset=1)
+        cls.xml, cls.whole = [r['text'] for r in crisp(
+            [dict(cuts=cls.cuts[0]), dict(cuts=whole)], 'Fcpxml')]
+
+    @unittest.skipUnless(DTD_DIR, 'set FCPXML_DTD_DIR to check against the three local DTDs')
+    def test_dtd(self):
+        from lxml import etree
+        for version in VERSIONS:
+            path = Path(DTD_DIR) / ('FCPXMLv' + version.replace('.', '_') + '.dtd')
+            dtd = etree.DTD(str(path))
+            dtd.assertValid(etree.fromstring(independent(version).encode()))
+            if version == '1.10':
+                for xml in (self.xml, self.whole):
+                    dtd.assertValid(etree.fromstring(xml.encode()))
+
+    def test_independent_import(self):
+        for cuts in self.cuts:
+            self.assertEqual((cuts['duration'], cuts['globalStart']), (9, 3600))
+            self.assertEqual([t['name'] for t in cuts['tracks']], ['Base', 'Insert', 'dialogue.interview'])
+            self.assertEqual(cuts['tracks'][1]['clips'][0]['startTime'], 2)
+            self.assertEqual(cuts['markers'][0]['start'], 3)
+            audio, = cuts['tracks'][2]['clips']
+            self.assertEqual(round(audio['startTime'] * 48000), 48001)
+            self.assertEqual(round(audio['sourceOffset'] * 48000), 1)
+            self.assertEqual(audio['duration'], 5)
+
+    def test_exact_export(self):
+        root = ET.fromstring(self.xml)
+        seq = root.find('project/sequence')
+        parent = seq.find('spine/asset-clip')
+        mic = parent.find('asset-clip[@lane="-1"]')
+        source = root.find("resources/asset[@id='%s']" % mic.get('ref'))
+        self.assertEqual(source.find('media-rep').get('src'), 'file:///media/boom.wav')
+        self.assertEqual(time(mic, 'start') - time(source, 'start'), Fraction(1, 48000))
+        record = time(parent, 'offset') - time(seq, 'tcStart') + time(mic, 'offset') - time(parent, 'start')
+        self.assertEqual(record, Fraction(48001, 48000))
+        self.assertEqual(time(mic, 'duration'), 5)
+        self.assertEqual(time(seq, 'duration'), 9)
+
+    def test_otio_integer_frame_subset(self):
+        timeline = otio.adapters.read_from_string(self.whole, adapter_name='fcpx_xml')
+        clips = {c.name: c for c in timeline.find_clips()}
+        self.assertEqual(len(list(timeline.find_clips())), 3)
+        self.assertEqual(len(timeline.tracks), 3)
+        # Distinguish the two uses of the same camera by their source trims.
+        self.assertEqual(set(clips), {'Wide', 'Boom'})
+        self.assertEqual(sorted((c.range_in_parent().start_time.to_seconds(),
+                                 c.source_range.start_time.to_seconds(), c.duration().to_seconds())
+                                for c in timeline.find_clips()),
+                         [(1, 7203, 4), (2, 7210, 1), (2.4, 121, 5)])
+        self.assertEqual(len(timeline.audio_tracks()), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()
