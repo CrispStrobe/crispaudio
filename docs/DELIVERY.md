@@ -324,7 +324,7 @@ does not open media, create clips or change the project's Undo history.
 
 ## Inspect a Premiere project
 
-Open **File → Delivery → Inspect a Premiere project (.prproj)** and
+Open **File → Delivery → Timeline exchange → Inspect a Premiere project (.prproj)** and
 choose a plain or gzip-compressed Premiere XML project. Select a sequence
 to see its audio and video track counts, clip count, ticks per frame,
 direct dependencies, nested sequence names and unresolved references.
@@ -337,12 +337,45 @@ and compatibility warnings, even if the view is filtered. Check paths
 before sharing. Proxy flags, offline reasons and conflicting paths come
 from project metadata. The inspector never tries to open those paths.
 It flags recognized effects, captions, graphics, Lumetri and Dynamic Link.
-It does not apply edits or change the Premiere file. To exchange cuts,
-use [FCP 7 XML](#final-cut-pro-7-xml) or [OTIO](#otio-cut-exchange).
+Inspection leaves both projects untouched. To add cuts, review one sequence
+as described below. The inventory report remains available separately.
 
 Both the input and expanded UTF-8 XML are capped at 8 MiB. The inspector
 allows up to 512 sequences, 10,000 media records, 4,096 track visits and
 50,000 clip items. Encrypted or unrelated project formats cannot be read.
+
+### Review Premiere cuts
+
+1. Pick a sequence, then choose **Review Premiere cuts**. The selection
+   uses the sequence ID, so two sequences with the same name stay distinct.
+   The review covers the whole sequence. Check **Cut positions in seconds**
+   for timeline and source intervals and explicit link groups. The sequence
+   timecode is separate from these positions.
+2. Match the listed sources or select **Audio only** for a mixed sequence.
+   Unique absolute paths can match already loaded sources. No media is
+   fetched from project paths. Offline, proxy or conflicting references
+   need manual assignment. For a nested edit supply a render of the complete
+   child sequence from zero, separately for each required kind of media.
+   For a still supply a held video long enough for its longest use. Every
+   use starts at zero. Child timelines and still images remain external.
+3. **Save review report** records the selected sequence ID, direct nested
+   IDs, reviewed tracks, cuts, link groups, marker names and ranges, plus
+   warnings. Check names before sharing. **Add as new tracks** applies
+   everything in one undoable step after the media checks. Selecting a
+   different sequence discards pending assignments.
+
+The reader accepts normal-speed cuts and gaps, static track mute,
+explicit links (including split edits), sequence markers and regions.
+Check the mix and picture against a reference render. Effects, motion,
+automation, routing, clip markers, captions and multicam choices do not
+transfer. Unsupported transitions, disabled clips, retiming, ambiguous
+references, cycles and unsupported channel selections block the sequence.
+Try a cuts-only copy, [FCP 7 XML](#final-cut-pro-7-xml) or
+[OTIO](#otio-cut-exchange) in those cases. Keep the original .prproj.
+CrispAudio does not write Premiere projects.
+
+Limits per review are seven days, 128 tracks including at most 32 video
+tracks, 10,000 cuts, 512 media references and 2,000 sequence markers.
 
 ## Linked PCM AAF
 
@@ -360,7 +393,7 @@ The web and mobile apps retain OTIO exchange.
    Review omitted processing and the complete recording paths. Use
    **Select original recordings** to authorize the listed WAV or AIFF files.
    Repeat for additional directories. Changing the project invalidates review.
-3. Choose **Save linked AAF** and a new `.aaf` name. The writer checks the
+3. For whole recordings, choose **Save linked AAF** and a new `.aaf` name. The writer checks the
    selected PCM headers against the edit and reopens the generated AAF before
    publishing without replacement. A resampled or trimmed substitute with a
    different sample rate or frame count fails the check. Use the matching
@@ -369,11 +402,12 @@ The web and mobile apps retain OTIO exchange.
    extents, timecodes, channels and paths. A source's available head is
    `offset` samples and its tail is `frames − offset − length`.
 
-**Privacy.** The desktop AAF references whole files, including unused
-passages, via absolute local paths. It contains no audio. Deliver the
-recordings separately or use the optional converter below to limit handles.
-A moved collection may need relinking. Confirm both channels and slip an
-edit by one sample in the receiving application before relying on it.
+**Privacy.** The default export links entire files including unused
+passages. Deliver the recordings separately or choose
+[trimmed WAVs](#trimmed-aaf-packages). Both modes use absolute paths and
+store no audio inside the AAF. The review report contains original paths
+even when you trim. Check the destination, both channels and a one-sample
+slip in the receiving application before relying on the result.
 
 The native reader accepts a single flat audio composition with sample-based
 sound slots, filler and simple master-to-file links. It reads compact WAVE,
@@ -384,6 +418,35 @@ to 64 MiB, the edit model to 8 MiB, and the project to 128 tracks, 512
 linked sources, 10,000 clips and gaps, and seven days. Subframe source
 timecode uses a whole frame plus a CrispAudio tag. Other editors may
 discard the remainder. See [independent checks](AAF_LIBRARY_EVALUATION.md).
+
+### Trimmed AAF packages
+
+After selecting the original recordings in the desktop export review,
+enable **Copy trimmed WAVs with handles**. Choose 0, 1, 2, 5 or 10 seconds
+per side. Zero copies just the edited interval. Extra audio stops at the
+original file boundaries. Each cut gets its own WAV, even when two cuts
+use the same recording. This mode accepts up to 512 cuts.
+
+1. Enter a new folder name. Choose **Choose destination and preview** and
+   select its parent directory. Review the final AAF path, exact WAV bytes
+   and each cut's head, duration and tail in sample frames. Leave extra
+   space for the AAF and filesystem overhead. Preview writes no files.
+2. **Save AAF and WAVs** copies the reviewed sample ranges without
+   resampling or mixing. AIFF integer samples change byte order for WAV.
+   Channel order and bit depth stay fixed. Ancillary file metadata is
+   omitted. File timecode advances to the first copied sample, which can
+   fall between picture frames.
+3. **Cancel copy** requests cancellation until publication. Wait for the
+   result. Cancelled and failed jobs discard staging. The app checks input
+   identity, WAV headers and lengths and reopens the AAF before publishing
+   the folder in one operation. Existing destinations stay untouched.
+   Review again after changing media, folder or handles, or after a failed
+   attempt. Use a local filesystem with exclusive rename support.
+4. Deliver the entire folder containing `edit.aaf` and
+   `media/0001.wav`, `media/0002.wav` and so on. The AAF links the final
+   copies by absolute path. Relink them to the new folder after moving if
+   required. **Save review report** includes the preview in `aafDelivery`.
+   Its `handles` field is null for original links and zero for an exact trim.
 
 ### Optional OTIO converter and handles
 

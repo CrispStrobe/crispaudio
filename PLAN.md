@@ -37,11 +37,15 @@ connected lanes. IX-04b flattens selected containers on import.
 review, reel and file clock correction, a lane selector and CMX export.
 [IX-05b](docs/DELIVERY.md#avid-ale-media-logs) reads and writes separate
 media logs with editable mappings. [IX-06](docs/DELIVERY.md#linked-pcm-aaf)
-now reads and writes linked PCM AAF directly on desktop. The optional
-converter still prepares consolidated handles. The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md)
-covers three binary implementations and a deliberate one-sample mismatch.
-[IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain and
-compressed .prproj files and reports direct sequence dependencies.
+reads and writes linked PCM AAF directly on desktop.
+[IX-06d](docs/DELIVERY.md#trimmed-aaf-packages) adds cancellable native
+consolidation, preview and lossless WAVs with actual head and tail counts.
+The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
+implementations and a deliberate one-sample mismatch.
+[IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain
+and compressed .prproj files. [IX-07b](docs/DELIVERY.md#review-premiere-cuts)
+imports selected normal-speed A/V cuts, explicit links and sequence markers.
+Nested sequences and stills need separately rendered replacements.
 See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 for exact coverage and omissions.
 
@@ -49,9 +53,10 @@ for exact coverage and omissions.
 in Premiere, Resolve and Final Cut. Check real dissolves and ticks independently.
 Open the linked and consolidated AAF fixtures in actual DAWs. Check both
 channels, slip by one sample and measure the available handles. Follow with
-native handle consolidation, split channels, embedded AAF and OMF 2.
-For IX-07b compare native Premiere track intervals against reviewed XML
-and OTIO before applying cuts. Verify ALE in Media Composer. Desktop
+split channels, embedded AAF and OMF 2. Check moved packages and long
+recordings on each desktop filesystem. For IX-07b compare more native
+Premiere projects with matching editor-exported XML and OTIO files,
+especially mixed camera audio and nested timelines. Verify ALE in Media Composer. Desktop
 picker tests on each OS and full rendered sync qualification remain open.
 
 MPL-2.0 dependencies are accepted alongside MIT, BSD and Apache-2.0. Keep

@@ -31,7 +31,17 @@ path accordingly. No DAW, user project or original media is needed.
 |---|---|
 | Python → Craft | 12 cases combine 44.1 and 48 kHz, 24-bit mono and stereo WAV, and original links or consolidated files with zero or one second of handles. Each channel has a distinct 24-bit ramp. The samples in every linked file match the expected range byte for byte. The strict turnover reader matches track names and order, 30000/1001 drop-frame start, a two-hour gap plus one sample, one-sample source offset, gap and last edit, trailing filler, absolute escaped locators and both actual handle lengths. Moving one cut by one sample causes the expected source-offset mismatch. |
 | Desktop Rust → Craft and Python | The same 12 cases pass after the native reader loads the Python composition and the native writer links explicitly selected media. Python generates the handle copies. Craft checks the rewritten timing and locators. Python reopens both AAFs offline and compares complete edit models, including file clocks, fractional frame tags, reel, clip names, bit depth and channel counts. |
+| Native Rust packages → Craft | 20 additional cases cross 44.1 and 48 kHz, 24-bit mono and stereo and all five handle settings. Rust copies the PCM and writes the AAF. After the WAVs are removed, Craft resolves the recorded references within the composition. The test compares each complete captured sample window with the original ramp, checks offsets, file extents, gaps and ordered tracks, and matches the preview byte count. |
 | Craft → Python and desktop Rust | Four independently authored linked PCMDescriptor files use 512-byte sectors for mono and 4096-byte sectors for stereo. Both offline readers match the expected names, drop-frame start, edit sample positions, durations, channels, sample rate and URL. Python also checks the 24-bit depth. The Craft writer reports rounding to whole edit units. The sound edits match exactly. |
+
+The three directions above plus native packages cover **48 exchange
+cases** and a separate deliberate one-sample mismatch. The
+[native fixture suite](../scripts/test-native-aaf.py) additionally compares
+the Rust preview and files against the Python handle planner and copier.
+At every handle setting it checks mixed 16-bit mono WAV and 24-bit stereo
+AIFF, repeated uses, a one-sample EOF cut, both channels, fractional file
+clocks, and reopens the composition after moving the folder. Parsing a
+moved AAF does not establish successful media relinking in a DAW.
 
 ## Library choice
 
