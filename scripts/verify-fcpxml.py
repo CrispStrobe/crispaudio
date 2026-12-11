@@ -100,6 +100,45 @@ class ModernXml(unittest.TestCase):
         self.assertEqual(time(mic, 'duration'), 5)
         self.assertEqual(time(seq, 'duration'), 9)
 
+    def test_two_hour_connected_audio(self):
+        frame, sample = Fraction(1001, 30000), Fraction(1, 48000)
+        origin, count = 107892 * frame, 1800
+        tracks = []
+        for kind, key in [('Video', 'Cam'), ('Audio', 'Mic')]:
+            audio = kind == 'Audio'
+            clips = [dict(name=str(i), mediaKey=key,
+                          startTime=float(i * 120 * frame + (sample if audio else 0)),
+                          sourceOffset=float((i + 1) * sample if audio else (i % 117) * frame),
+                          duration=3 if audio else float(120 * frame)) for i in range(count)]
+            tracks.append(dict(kind=kind, name=key, enabled=True, clips=clips))
+        media = [
+            dict(kind='Video', name='Cam', key='Cam', url='file:///Cam.mov', duration=10,
+                 sourceStart=float(2 * origin), sourceRate=float(1 / frame), sourceDropFrame=True),
+            dict(kind='Audio', name='Mic', key='Mic', url='file:///Mic.wav', duration=10,
+                 sampleRate=48000, channels=2),
+        ]
+        cuts = dict(name='Long edit', tracks=tracks, media=media, warnings=[], markers=[],
+                    frameRate=float(1 / frame), width=1920, height=1080, sampleRate=48000,
+                    dropFrame=True, globalStart=float(origin), duration=float(120 * count * frame))
+        export, = crisp([dict(cuts=cuts)], 'Fcpxml')
+        self.assertEqual(export['warnings'], [])
+        seq = ET.fromstring(export['text']).find('project/sequence')
+        self.assertEqual(time(seq, 'duration'), count * 120 * frame)
+        self.assertEqual(time(seq, 'tcStart'), origin)
+        parents = seq.findall('spine/asset-clip')
+        self.assertEqual(len(parents), count)
+        for i, base in enumerate(parents):
+            self.assertEqual(time(base, 'offset'), origin + i * 120 * frame)
+            child = base.find('asset-clip')
+            self.assertEqual(time(child, 'offset'), 2 * origin + (i % 117) * frame + sample)
+            self.assertEqual(time(child, 'start'), (i + 1) * sample)
+        returned, = crisp([dict(xml=export['text'], index=0)], 'Fcpxml')
+        for before, after in zip(tracks, returned['cuts']['tracks'], strict=True):
+            for a, b in zip(before['clips'], after['clips'], strict=True):
+                for key in ('startTime', 'sourceOffset', 'duration'):
+                    self.assertAlmostEqual(a[key], b[key], delta=1e-9)
+
+
     def test_otio_integer_frame_subset(self):
         timeline = otio.adapters.read_from_string(self.whole, adapter_name='fcpx_xml')
         clips = {c.name: c for c in timeline.find_clips()}
