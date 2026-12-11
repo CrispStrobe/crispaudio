@@ -59,7 +59,8 @@ export function projectCuts(
       ref = {
         kind, key: 'source-' + media.size, name: audio?.name || video?.name || cut.name || cut.id,
         url: mediaUrl(audio?.filePath ?? video?.path), duration: audio?.duration ?? video?.duration,
-        sampleRate: audio?.sampleRate, channels: audio?.channels,
+        sampleRate: clock?.sampleRate ?? audio?.sampleRate, channels: audio?.channels,
+        width: clock?.width, height: clock?.height,
         sourceRate: clock?.sourceRate ?? video?.frameRate, sourceStart: clock?.sourceStart,
         sourceDropFrame: clock?.sourceDropFrame, reel: clock?.reel,
       };

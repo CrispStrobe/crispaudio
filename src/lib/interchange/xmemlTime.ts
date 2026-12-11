@@ -2,6 +2,7 @@
  * https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/FinalCutPro_XML/FrameRate/FrameRate.html
  */
 export function xmemlRate(fps: number) {
+  if (!Number.isFinite(fps)) throw new RangeError('Invalid frame rate');
   if (Number.isInteger(fps) && fps >= 1 && fps <= 120) return {fps, timebase: fps, ntsc: false};
   for (const timebase of [24, 30, 60]) {
     const exact = timebase * 1000 / 1001;
@@ -14,7 +15,7 @@ export function xmemlRate(fps: number) {
 }
 
 export function supportsDropFrame(fps?: number) {
-  if (fps == null) return false;
+  if (!Number.isFinite(fps) || fps === undefined) return false;
   return [30, 60].some(base => Math.abs(fps - base * 1000 / 1001) < 1e-9 || fps === base * 999 / 1000);
 }
 

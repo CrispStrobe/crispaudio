@@ -22,6 +22,9 @@ interface ExportReview {
   fps: number;
   dropFrame: boolean;
   start: number;
+  tracks: number;
+  clips: number;
+  markers: number;
 }
 
 function filename(name: string) {
@@ -226,10 +229,15 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     };
     try {
       if (format === 'xmeml') {
-        setOutput({...summary, ...writeXmeml(projectCuts(project, sources, language), language)});
+        const cuts = projectCuts(project, sources, language);
+        setOutput({...summary, ...writeXmeml(cuts, language), tracks: cuts.tracks.length,
+          clips: cuts.tracks.reduce((n, track) => n + track.clips.length, 0), markers: cuts.markers.length});
       } else {
         const {document, warnings} = cutInterchange(project, sources, format, language);
-        setOutput({...summary, text: JSON.stringify(document, null, 2), warnings});
+        const tracks = document.tracks.children;
+        setOutput({...summary, text: JSON.stringify(document, null, 2), warnings, tracks: tracks.length,
+          clips: tracks.reduce((n, track) => n + track.children.filter(c => c.OTIO_SCHEMA !== 'Gap.1').length, 0),
+          markers: document.tracks.markers.length});
       }
     } catch (e) { setError(e instanceof Error ? e.message : t('otio.failed')); }
   }
@@ -251,14 +259,31 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const tracks = cuts?.tracks.filter(track => !audioOnly || track.kind === 'Audio') ?? [];
   const clips = tracks.reduce((total, track) => total + track.clips.length, 0);
 
+  const importWarnings = cuts?.warnings.slice() ?? [];
+  const dest = review?.project;
+  if (dest && cuts) {
+    if ((dest.frameRate !== undefined && cuts.frameRate !== undefined &&
+        frameRateLabel(dest.frameRate) !== frameRateLabel(cuts.frameRate)) ||
+        (dest.sequenceStartSeconds !== undefined && Math.abs(dest.sequenceStartSeconds - cuts.globalStart) > 1e-9) ||
+        (dest.sequenceStartSeconds !== undefined && !!dest.sequenceDropFrame !== !!cuts.dropFrame)) {
+      importWarnings.unshift(t('otio.clockConflict', {
+        start: (dest.sequenceStartSeconds ?? cuts.globalStart).toFixed(3),
+        fps: frameRateLabel(dest.frameRate ?? cuts.frameRate ?? 25),
+      }));
+    }
+    if (audioOnly) importWarnings.unshift(t('otio.omitPicture'));
+    if (importWarnings.length > 64) importWarnings.splice(63, Infinity, t('otio.moreWarnings'));
+  }
+
   function report() {
     if (!output && !cuts) return;
     const details = output ? {
       direction: 'export', format: schema === 'xmeml' ? 'xmeml v5' : 'OTIO ' + schema, sequence: output.name,
       fps: output.fps, dropFrame: output.dropFrame, startSeconds: output.start, warnings: output.warnings,
+      tracks: output.tracks, clips: output.clips, markers: output.markers,
     } : {
       direction: 'import', format: sequences ? 'xmeml' : 'OTIO', sequence: cuts!.name, fps: cuts!.frameRate,
-      dropFrame: cuts!.dropFrame, startSeconds: cuts!.globalStart, warnings: cuts!.warnings, tracks: tracks.length,
+      dropFrame: cuts!.dropFrame, startSeconds: cuts!.globalStart, warnings: importWarnings, tracks: tracks.length,
       clips, audioOnly, missing, durationSeconds: cuts!.duration, markers: cuts!.markers.length,
     };
     save(JSON.stringify({profile: 'crispaudio-cuts-1', ...details}, null, 2), filename(details.sequence) + '.report', 'json');
@@ -305,7 +330,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           <ul className="max-h-44 space-y-1 overflow-y-auto">{tracks.map((track, index) =>
             <li key={index} className="break-words">{t('otio.' + track.kind)} · {track.name} · {track.clips.length} {!track.enabled && t('otio.disabled')}</li>)}</ul>
         </details>
-        {cuts.warnings.map((warning, index) => <p key={index} className="break-words text-amber-200">{warning}</p>)}
+        {importWarnings.map((warning, index) => <p key={index} className="break-words text-amber-200">{warning}</p>)}
       </div>
       <p className="text-gray-300">{t('otio.bindingHelp')}</p>
       <p role="status">{t('otio.remaining', {missing, total: media.length})}</p>
@@ -331,7 +356,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     {output && <>
       <p>{t('otio.exportClock', {fps: frameRateLabel(output.fps), mode: output.dropFrame ? 'DF' : 'NDF',
         start: output.start.toFixed(3)})}</p>
-      {output.warnings.map(w => <p className="break-words text-xs text-amber-200" key={w}>{w}</p>)}
+      <div className="max-h-56 space-y-1 overflow-y-auto" tabIndex={0} role="region" aria-label={t('otio.notices')}>
+        {output.warnings.map(w => <p className="break-words text-sm text-amber-200" key={w}>{w}</p>)}
+      </div>
     </>}
     {error && <p role="alert" className="break-words text-amber-200">{error === 'otio.stale' ? t(error) : error}</p>}
     {done && <p role="status" className="text-emerald-300">{t('otio.done')}</p>}

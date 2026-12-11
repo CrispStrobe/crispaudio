@@ -52,7 +52,10 @@ export function cutInterchange(
     const available = sourceStart !== undefined && source.duration !== undefined
       ? range(start, source.duration, clock) : null;
     const reference = {
-      metadata: {crispaudio: {reel, source_rate: sourceRate, drop_frame: sourceDropFrame}},
+      metadata: {crispaudio: {
+        reel, source_rate: sourceRate, drop_frame: sourceDropFrame, sample_rate: source.sampleRate,
+        channels: source.channels, width: source.width, height: source.height,
+      }},
       name: source.name, available_range: available,
       ...(target ? { OTIO_SCHEMA: 'ExternalReference.1', target_url: target } : { OTIO_SCHEMA: 'MissingReference.1' }),
     };

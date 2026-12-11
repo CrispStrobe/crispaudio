@@ -107,6 +107,10 @@ export interface SourceClock {
   sourceStart?: number;
   sourceDropFrame?: boolean;
   reel?: string;
+  /** Declared file properties, before any session-rate audio decoding. */
+  sampleRate?: number;
+  width?: number;
+  height?: number;
 }
 
 export interface AudioSegment {

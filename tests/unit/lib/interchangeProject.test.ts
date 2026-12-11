@@ -17,7 +17,8 @@ const xml = `<xmeml version="4"><sequence><name>Test</name>${rate}${clock}<durat
 <track><clipitem id="v"><name>Shot B</name><start>60</start><end>90</end><in>6</in><out>36</out>
 <file id="file"><pathurl>file:///Cam.mov</pathurl><duration>270</duration>${rate}
 <timecode><string>02:00:00:00</string><displayformat>NDF</displayformat><reel><name>Roll 7</name></reel></timecode>
-<media><video/><audio><channelcount>1</channelcount></audio></media></file>
+<media><video><samplecharacteristics><width>3840</width><height>2160</height></samplecharacteristics></video>
+<audio><channelcount>1</channelcount><samplecharacteristics><samplerate>96000</samplerate></samplecharacteristics></audio></media></file>
 <link><linkclipref>a</linkclipref></link></clipitem></track></video>
 <audio><track><clipitem id="a"><name>Boom</name><start>57</start><end>90</end><in>3</in><out>36</out>
 <file id="file"/></clipitem></track></audio></media></sequence></xmeml>`;
@@ -59,6 +60,8 @@ it('keeps independent camera and sequence origins through project reopen, XML, O
     expect(audio.sourceOffset).toBeCloseTo(3 / fps, 9);
     expect(audio.linkGroup).toBeTruthy();
     expect(video.linkGroup).toBe(audio.linkGroup);
+    expect(result.media.find(m => m.kind === 'Audio')).toMatchObject({sampleRate:96000, channels:1});
+    expect(result.media.find(m => m.kind === 'Video')).toMatchObject({width:3840, height:2160});
     for (const m of result.media) {
       expect(m.sourceStart).toBeCloseTo(216000 / fps, 9);
       expect(m).toMatchObject({sourceRate:fps, sourceDropFrame:false, reel:'Roll 7'});

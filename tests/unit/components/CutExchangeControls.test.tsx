@@ -250,3 +250,19 @@ it('keeps format selection available when a cut cannot fit the XML grid', async 
   fireEvent.change(screen.getByRole('combobox'), {target:{value:'Clip.2'}});
   expect(button('delivery.saveCuts')).toBeEnabled();
 });
+
+it('records destination clock differences and omitted picture on the import report', async () => {
+  const initial = useProjectStore.getState().project;
+  useProjectStore.setState({project:{...initial, frameRate:24, sequenceStartSeconds:0}});
+  render(<CutExchangeControls desktop={false}/>);
+  await review(dialogue, video);
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(screen.getByText('otio.clockConflict')).toBeInTheDocument();
+  saveText.mockResolvedValue(undefined);
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[0][0])).toMatchObject({
+    warnings:['otio.omitPicture','otio.clockConflict'], audioOnly:true, clips:1, tracks:1, missing:0,
+  });
+  fireEvent.click(button('otio.apply'));
+  expect(useProjectStore.getState().project).toMatchObject({frameRate:24, sequenceStartSeconds:0});
+});

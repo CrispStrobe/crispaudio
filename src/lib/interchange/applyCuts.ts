@@ -86,9 +86,9 @@ export function applyCuts(
         || startTime < 0 || sourceOffset < 0 || duration <= 0
         || sourceOffset + duration > source.duration + 1e-6) throw new Error('otio.bounds');
     if (linkGroup && !groups.has(linkGroup)) groups.set(linkGroup, crypto.randomUUID());
-    const {sourceRate, sourceStart, sourceDropFrame, reel} = reference;
-    const clock = sourceRate != null || sourceStart != null || sourceDropFrame != null || reel != null
-      ? {sourceId: id, sourceRate, sourceStart, sourceDropFrame, reel} : undefined;
+    const {sourceRate, sourceStart, sourceDropFrame, reel, sampleRate, width, height} = reference;
+    const clock = [sourceRate, sourceStart, sourceDropFrame, reel, sampleRate, width, height].some(v => v != null)
+      ? {sourceId: id, sourceRate, sourceStart, sourceDropFrame, reel, sampleRate, width, height} : undefined;
     return {
       ...(clock && {sourceClock: clock}),
       id: crypto.randomUUID(), startTime, sourceOffset, duration, sourceId: id,

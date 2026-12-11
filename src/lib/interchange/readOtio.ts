@@ -140,13 +140,21 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
       sourceRate < 1 || sourceRate > 120)) invalid();
     const sourceDropFrame = dropFlag(data.drop_frame, sourceRate);
     const sourceStart = available?.start.seconds;
-    const identity = JSON.stringify([kind, url, sourceStart, sourceRate, sourceDropFrame, reel]);
+    function positive(value: unknown) {
+      if (value === undefined) return;
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) invalid();
+      return value;
+    }
+    const fields = kind === 'Audio'
+      ? {sampleRate: positive(data.sample_rate), channels: positive(data.channels)}
+      : {width: positive(data.width), height: positive(data.height)};
+    const identity = JSON.stringify([kind, url, sourceStart, sourceRate, sourceDropFrame, reel, fields]);
     const found = url && mediaByURL.get(identity);
     if (found) return found.key;
     if (result.media.length >= 512) limit();
     const entry: CutMedia = {
       kind, name: string(ref.name, clipName), key: 'media-' + result.media.length,
-      sourceRate, sourceStart, sourceDropFrame, reel, duration: available?.duration,
+      ...fields, sourceRate, sourceStart, sourceDropFrame, reel, duration: available?.duration,
     };
     if (url) {
       entry.url = url;
