@@ -80,6 +80,57 @@ function compareEdit(name, seq, edit) {
   totals.reviewed++;
 }
 
+// The pinned dumps expose Seq B's uses of Seq A but no flattened timeline.
+// Intersect their independent editor positions in seconds, without parsing
+// object references, projecting a second timecode or reading any media.
+const expanded = {reviewed: 0, refused: 0, placements: 0, nested: 0, stills: 0};
+function compareExpansion(name, parent, child, edit) {
+  const expected = [];
+  for (const lanes of ['videoTracks', 'audioTracks']) {
+    for (const row of parent[lanes]) {
+      for (const use of row.clips) {
+        if (use.name !== child.name) {
+          expected.push({name: use.name, kind: row.mediaType, enabled: !row.isMuted,
+            start: use.start.seconds, end: use.end.seconds, offset: use.inPoint.seconds});
+          continue;
+        }
+        for (const lane of child[lanes]) {
+          for (const item of lane.clips) {
+            const a = Math.max(item.start.seconds, use.inPoint.seconds);
+            const b = Math.min(item.end.seconds, use.outPoint.seconds);
+            if (b <= a) continue;
+            const shift = use.start.seconds - use.inPoint.seconds;
+            expected.push({name: item.name, kind: lane.mediaType, enabled: !row.isMuted && !lane.isMuted,
+              start: a + shift, end: b + shift, offset: item.inPoint.seconds + a - item.start.seconds});
+            expanded.nested++;
+          }
+        }
+      }
+    }
+  }
+  const actual = edit.tracks.flatMap(t => t.clips.map(c => ({...c, kind: t.kind, enabled: t.enabled})));
+  assert.equal(actual.length, expected.length, name);
+  assert.equal(edit.markers.length, parent.markers.length, name);
+  assert.ok(Math.abs(edit.duration - Number(parent.end) / hz) < 1e-9, name);
+  assert.ok(edit.media.every(m => !m.key.startsWith('nested:') && actual.some(c => c.mediaKey === m.key)), name);
+  for (const [i, item] of expected.entries()) {
+    const cut = actual[i];
+    const label = name + ' · ' + item.name;
+    assert.equal(cut.kind, item.kind, label);
+    assert.equal(cut.enabled, item.enabled, label);
+    assert.equal(cut.name, item.name, label);
+    assert.ok(edit.media.some(m => m.kind === cut.kind && m.key === cut.mediaKey), label);
+    assert.ok(Math.abs(cut.startTime - item.start) < 1e-9, label);
+    assert.ok(Math.abs(cut.startTime + cut.duration - item.end) < 1e-9, label);
+    if (item.name.endsWith('.bmp')) {
+      assert.equal(cut.sourceOffset, 0, label);
+      expanded.stills++;
+    } else assert.ok(Math.abs(cut.sourceOffset - item.offset) < 1e-9, label);
+    expanded.placements++;
+  }
+  expanded.reviewed++;
+}
+
 const directory = process.argv[2];
 if (!directory) throw new Error('Pass a directory of .prproj files and corresponding .json dumps.');
 const names = new Set((await readdir(directory, {withFileTypes: true})).filter(e => e.isFile()).map(e => e.name));
@@ -128,6 +179,16 @@ try {
       } else {
         compareEdit(name, seq, await readPremiere(file, row.key));
       }
+      if (row.nestedSequenceKeys.length) {
+        const child = expected.sequences.find(s => s.name === 'Seq A');
+        assert.ok(child && seq.name === 'Seq B', name);
+        const rejected = refusal || expectedRefusal(name, child.name) || (name.startsWith('24_') && /multicam/i);
+        const expandedEdit = readPremiere(file, row.key, 'en', 'expand');
+        if (rejected) {
+          await assert.rejects(expandedEdit, rejected, name);
+          expanded.refused++;
+        } else compareExpansion(name, seq, child, await expandedEdit);
+      }
       sequences++;
     }
     // Dumps expose panel paths, while Premiere also stores generated items
@@ -149,6 +210,8 @@ try {
   assert.equal(totals.reviewed + totals.refused, sequences);
   console.log(`${totals.reviewed} reconstructed sequences, ${totals.refused} expected refusals, ${totals.markers} markers, ` +
     `${totals.clips} cuts (${totals.files} file trims, ${totals.nested} nested trims, ${totals.stills} still placements)`);
+  console.log(`${expanded.reviewed} expanded sequences, ${expanded.refused} expected refusals, ` +
+    `${expanded.placements} placements (${expanded.nested} from child tracks, ${expanded.stills} total held stills)`);
   console.log(`${checked} Premiere projects inspected, ${media} media records, ${pairs} paired dumps, ${sequences} sequences and ${paths} paths compared`);
 } finally {
   dom.window.close();

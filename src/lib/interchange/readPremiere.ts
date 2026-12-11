@@ -1,3 +1,4 @@
+import {expandPremiere, type PremiereSpan, type ParsedSequence} from './expandPremiere';
 import {openPremiereGraph} from './inspectPremiere';
 import type {CutItem, CutKind, CutMedia, CutTimeline, CutTrack} from './model';
 import {premiereSeconds as seconds, premiereTicksPerSecond as hz} from './premiereTime';
@@ -5,12 +6,48 @@ import {xmemlRate} from './xmemlTime';
 
 const maxTicks = 7n * 86400n * hz;
 
-/** Review a single sequence. Only the user can supply the actual media.
- * Each nested sequence is a separate render reference, never recursively
- * expanded: a parent may use only the picture, only sound or different trims. */
-export async function readPremiere(file: Blob, sequenceKey: string, language: 'en' | 'de' = 'en'): Promise<CutTimeline> {
-  const {report, objects, one, many, read, resolve, objectKey, limit} = await openPremiereGraph(file);
-  const tr = (en: string, de: string) => language === 'de' ? de : en;
+export type PremiereNests = 'render' | 'expand';
+type Translate = (en: string, de: string) => string;
+
+function indexProject(graph: Awaited<ReturnType<typeof openPremiereGraph>>) {
+  const sequences = new Map(graph.report.sequences.map(s => [s.key, s]));
+  const media = new Map(graph.report.media.map(m => [m.key, m]));
+  return {...graph, sequences, media};
+}
+
+/** Inspect the selected sequence on one bounded graph. The default keeps
+ * separate render references. Expansion is all-or-nothing and opt-in. */
+export async function readPremiere(
+  file: Blob, sequenceKey: string, language: 'en' | 'de' = 'en', nests: PremiereNests = 'render',
+): Promise<CutTimeline> {
+  const graph = indexProject(await openPremiereGraph(file));
+  const tr: Translate = (en, de) => language === 'de' ? de : en;
+  const visiting = new Set<string>(), checked = new Set<string>();
+  function checkDependency(key: string) {
+    if (checked.has(key)) return;
+    if (visiting.has(key)) throw new Error(tr('Cyclic sequence reference.', 'Zyklischer Sequenzverweis.'));
+    visiting.add(key);
+    for (const nested of graph.sequences.get(key)?.nestedSequenceKeys ?? []) checkDependency(nested);
+    visiting.delete(key);
+    checked.add(key);
+  }
+  checkDependency(sequenceKey);
+  const load = (key: string) => readSequence(graph, key, tr, nests, key === sequenceKey);
+  const root = load(sequenceKey);
+  if (nests === 'render' || checked.size === 1) return root.edit;
+  if (graph.report.warnings.includes('multicam')) {
+    throw new Error(tr('Check multicam selections in Premiere and use nested renders.',
+      'Multicam-Auswahl in Premiere prüfen und Untersequenzen als Renderdateien verwenden.'));
+  }
+  return expandPremiere(root, load, tr, graph.limit);
+}
+
+function readSequence(
+  graph: ReturnType<typeof indexProject>, sequenceKey: string, tr: Translate, nests: PremiereNests, root: boolean,
+): ParsedSequence {
+  const {report, objects, sequences, media, one, many, read, resolve, objectKey, limit} = graph;
+  const spans = new Map<CutItem, PremiereSpan>();
+  let extent = 0n;
   let context = '';
   const warnings = new Set<string>();
   function warn(en: string, de: string) {
@@ -70,8 +107,6 @@ export async function readPremiere(file: Blob, sequenceKey: string, language: 'e
     return {width: +match[1], height: +match[2]};
   }
 
-  const sequences = new Map(report.sequences.map(s => [s.key, s]));
-  const media = new Map(report.media.map(m => [m.key, m]));
   const sequence = sequences.get(sequenceKey);
   const node = objects.get(sequenceKey);
   if (!sequence || !node) invalid();
@@ -79,24 +114,13 @@ export async function readPremiere(file: Blob, sequenceKey: string, language: 'e
   if (sequence.unresolved) invalid();
   if (sequence.clipItems > 10000 || sequence.mediaKeys.length > 512 ||
       sequence.videoTracks > 32 || sequence.audioTracks + sequence.videoTracks > 128) limit();
-  const visiting = new Set<string>(), checked = new Set<string>();
-  function checkDependency(key: string) {
-    if (checked.has(key)) return;
-    if (visiting.has(key)) fail('Cyclic sequence reference.', 'Zyklischer Sequenzverweis.');
-    visiting.add(key);
-    for (const nested of sequences.get(key)!.nestedSequenceKeys) checkDependency(nested);
-    visiting.delete(key);
-    checked.add(key);
-  }
-  checkDependency(sequenceKey);
-
   const result: CutTimeline = {
     name: sequence.name || sequenceKey, globalStart: seconds(ticks(sequence.zeroPointTicks ?? '0')), duration: 0,
     tracks: [], media: [], markers: [], warnings: [],
   };
   const props = one(node, 'Node', 'Properties');
   const display = read(props, 'MZ.Sequence.VideoTimeDisplayFormat');
-  if (one(props, 'MZ.InPoint') || one(props, 'MZ.OutPoint')) {
+  if (root && (one(props, 'MZ.InPoint') || one(props, 'MZ.OutPoint'))) {
     warn('The entire sequence is included, even outside its in/out selection.',
       'Enthalten ist die gesamte Sequenz einschließlich der Bereiche außerhalb der In-/Out-Auswahl.');
   }
@@ -171,14 +195,14 @@ export async function readPremiere(file: Blob, sequenceKey: string, language: 'e
         delete previous.url;
         manualLink();
       }
-      return {reference: previous, still};
+      return {reference: previous, still, child: nested ? id : undefined};
     }
     if (sources.size >= 512) limit();
     const reference: CutMedia = {kind, key, name: '', channels: channelCount, duration};
     if (nested) {
       const child = sequences.get(id)!;
       reference.name = 'Render · ' + (child.name || id) + ' [' + (report.sequences.indexOf(child) + 1) + ']';
-      warn('Nested edits need separate renders of the entire child sequence from zero. Relink picture and sound independently.',
+      if (nests === 'render') warn('Nested edits need separate renders of the entire child sequence from zero. Relink picture and sound independently.',
         'Verschachtelte Schnitte erfordern separate Render der vollständigen Untersequenz ab null. Bild und Ton einzeln zuweisen.');
     } else {
       const record = media.get(id)!;
@@ -206,7 +230,7 @@ export async function readPremiere(file: Blob, sequenceKey: string, language: 'e
     }
     result.media.push(reference);
     sources.set(key, reference);
-    return {reference, still};
+    return {reference, still, child: nested ? id : undefined};
   }
 
   // Audio track mute is normally on the fader in the component chain.
@@ -275,15 +299,16 @@ export async function readPremiere(file: Blob, sequenceKey: string, language: 'e
       }
       const source = resolve(one(data, 'Source'));
       if (!source) invalid();
-      const {reference, still} = sourceFor(kind, clip, source, output);
+      const {reference, still, child} = sourceFor(kind, clip, source, output);
       const cut: CutItem = {
         name: read(sub, 'Name') || reference.name, mediaKey: reference.key,
         startTime: seconds(start), duration: seconds(end - start), sourceOffset: still ? 0 : seconds(input),
       };
       if (cut.startTime + cut.duration <= cut.startTime || cut.sourceOffset + cut.duration <= cut.sourceOffset) invalid();
+      if (nests === 'expand') spans.set(cut, {start, end, input, child, still, reference});
       cuts.set(item, cut);
       row.clips.push(cut);
-      result.duration = Math.max(result.duration, seconds(end));
+      if (end > extent) extent = end;
     }
   }
 
@@ -318,16 +343,22 @@ export async function readPremiere(file: Blob, sequenceKey: string, language: 'e
     const link = target(ref, 'Link');
     const refs = list(one(link, 'TrackItemGroup', 'TrackItems'), 'TrackItem');
     if (refs.length < 2) invalid();
+    const members: PremiereSpan[] = [];
     for (const member of refs) {
       const item = resolve(member);
       const cut = item && cuts.get(item);
       if (!cut || cut.linkGroup) fail('Broken or ambiguous clip link.', 'Fehlerhafte oder mehrdeutige Clip-Verknüpfung.');
       cut.linkGroup = objectKey(link);
+      if (nests === 'expand') members.push(spans.get(cut)!);
+    }
+    const [a, b] = members;
+    if (members.length === 2 && a.child && a.child === b.child && a.reference.kind !== b.reference.kind) {
+      a.paired = b.paired = true;
     }
   }
 
   const markerRef = one(node, 'MarkerOwner', 'Markers');
-  if (markerRef) {
+  if (root && markerRef) {
     const owner = target(markerRef, 'Markers');
     const entries = list(one(owner, 'Markers'), 'Marker');
     if (entries.length > 2000) limit();
@@ -355,6 +386,7 @@ export async function readPremiere(file: Blob, sequenceKey: string, language: 'e
     if (typeof value !== 'string' && !Number.isSafeInteger(value)) invalid();
     return ticks(String(value));
   }
+  result.duration = seconds(extent);
   result.warnings = [...warnings];
-  return result;
+  return {edit: result, extent, spans};
 }

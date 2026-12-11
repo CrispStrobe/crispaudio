@@ -5,7 +5,9 @@ import { open } from '../nativeDialog';
 import { invoke } from '@tauri-apps/api/core';
 import { readFile } from '@tauri-apps/plugin-fs';
 import type { CutKind, CutTimeline } from './model';
+import type { AafEdit } from './aaf';
 import { applyCuts } from './applyCuts';
+import { mediaUrl } from './projectCuts';
 
 export type StagedMedia =
   | { kind: 'Audio'; source: AudioSource }
@@ -17,6 +19,55 @@ export interface CutReview {
   cuts: CutTimeline;
   bindings: Map<string, string>;
   staged: Map<string, StagedMedia>;
+}
+
+function pickedAudio(path: string): AudioImportInput {
+  return {
+    name: path.split(/[\\/]/).pop() || path, filePath: path,
+    read: async () => {
+      const bytes = await readFile(path);
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    },
+  };
+}
+
+/** Stage the full set or return nothing. AAF labels and picker order never determine channel assignment. */
+export async function chooseExtractedWavs(edit: AafEdit, folder: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const selection = await open({multiple: true, directory: false, defaultPath: folder,
+    filters: [{name: 'WAV', extensions: ['wav']}]});
+  signal.throwIfAborted();
+  if (!selection) return;
+  const paths = Array.isArray(selection) ? selection : [selection];
+  const byUrl = new Map<string, string>();
+  for (const path of paths) {
+    // Rust's local_url escapes these five characters in addition to encodeURIComponent.
+    const url = mediaUrl(path)?.replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+    if (!url?.startsWith('file:///') || byUrl.has(url)) throw new Error('otio.aafBatchError');
+    byUrl.set(url, path);
+  }
+  if (byUrl.size !== edit.sources.length) throw new Error('otio.aafBatchError');
+  const ordered = edit.sources.map(({url}) => {
+    const path = byUrl.get(url);
+    if (!path) throw new Error('otio.aafBatchError');
+    byUrl.delete(url);
+    return path;
+  });
+  // Verify every path before the first read, then decode sequentially at the original rates.
+  const staged = new Map<string, StagedMedia>();
+  let context: OfflineAudioContext | undefined;
+  for (const [i, path] of ordered.entries()) {
+    signal.throwIfAborted();
+    const {rate, channels, frames} = edit.sources[i];
+    if (context?.sampleRate !== rate) context = new OfflineAudioContext(2, 1, rate);
+    const source = await prepareAudioImport(context, pickedAudio(path), signal, () => {});
+    signal.throwIfAborted();
+    if (source.channels !== channels || source.buffer.length !== frames || source.sampleRate !== rate) {
+      throw new Error('otio.aafBatchError');
+    }
+    staged.set(String(i), {kind: 'Audio', source});
+  }
+  return staged;
 }
 
 // Only user-selected paths enter the media APIs. A timeline URL is display/match data.
@@ -41,13 +92,7 @@ export async function chooseCutMedia(
       }
       return {kind, info: {...info, path}};
     }
-    audio = {
-      name: path.split(/[\\/]/).pop() || path, filePath: path,
-      read: async () => {
-        const bytes = await readFile(path);
-        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      },
-    };
+    audio = pickedAudio(path);
   }
   const source = await prepareAudioImport(new OfflineAudioContext(2, 1, rate), audio, signal, () => {});
   return {kind: 'Audio', source};

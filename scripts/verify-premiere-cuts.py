@@ -14,7 +14,7 @@ RT = otio.opentime.RationalTime
 TR = otio.opentime.TimeRange
 
 
-def premiere(frame, slip=1):
+def premiere(frame, slip=1, nested=False):
     """Use native ticks for two cuts of a take and its linked, slipped sound."""
     def item(n, kind, start, end, trim, delta=0):
         return f'''<{kind}ClipTrackItem ObjectID="{n}"><ClipTrackItem>
@@ -24,6 +24,40 @@ def premiere(frame, slip=1):
           <{kind}Clip ObjectID="{n+20}"><Clip><Source ObjectRef="{kind}"/>
             <InPoint>{trim * frame + delta}</InPoint><OutPoint>{(trim + end - start) * frame + delta}</OutPoint>
           </Clip></{kind}Clip>'''
+
+    # Give the child extra picture and sound before and after the selected
+    # intervals. Its record origin differs by twenty frames from the parent.
+    wrapper = ''
+    if nested:
+        def lane(kind, end, rate):
+            return f'''<{kind}TrackGroup ObjectID="{kind}Group"><TrackGroup>
+              <Tracks><Track ObjectURef="{kind}Lane"/></Tracks><FrameRate>{rate}</FrameRate></TrackGroup>
+            </{kind}TrackGroup>
+            <{kind}ClipTrack ObjectUID="{kind}Lane"><ClipTrack>
+              <ClipItems><TrackItems><TrackItem ObjectRef="use{kind}"/></TrackItems></ClipItems>
+            </ClipTrack></{kind}ClipTrack>
+            <{kind}ClipTrackItem ObjectID="use{kind}"><ClipTrackItem>
+              <TrackItem><Start>{10 * frame}</Start><End>{end * frame}</End></TrackItem>
+              <SubClip ObjectRef="sub{kind}"/></ClipTrackItem></{kind}ClipTrackItem>
+            <SubClip ObjectID="sub{kind}"><Clip ObjectRef="clip{kind}"/></SubClip>
+            <{kind}Clip ObjectID="clip{kind}"><Clip><Source ObjectRef="source{kind}"/>
+              <InPoint>{30 * frame}</InPoint><OutPoint>{(end + 20) * frame}</OutPoint>
+            </Clip></{kind}Clip>
+            <{kind}SequenceSource ObjectID="source{kind}"><SequenceSource>
+              <Sequence ObjectURef="edit"/></SequenceSource></{kind}SequenceSource>'''
+
+        wrapper = f'''<Sequence ObjectUID="outer"><Name>Review</Name>
+          <Node><Properties><MZ.ZeroPoint>{1200000 * frame}</MZ.ZeroPoint></Properties></Node>
+          <MarkerOwner><Markers ObjectRef="2"/></MarkerOwner>
+          <PersistentGroupContainer><LinkContainer><Links><Link ObjectRef="pair"/></Links></LinkContainer></PersistentGroupContainer>
+          <TrackGroups><TrackGroup><Second ObjectRef="VideoGroup"/></TrackGroup>
+            <TrackGroup><Second ObjectRef="AudioGroup"/></TrackGroup></TrackGroups>
+        </Sequence>
+        <Link ObjectID="pair"><TrackItemGroup><TrackItems>
+          <TrackItem ObjectRef="useVideo"/><TrackItem ObjectRef="useAudio"/>
+        </TrackItems></TrackItemGroup></Link>
+        {lane('Video', 85, frame)}
+        {lane('Audio', 50, 5292000)}'''
 
     return f'''<PremiereData Version="3"><Project ObjectID="1"/>
       <Sequence ObjectUID="first"><Name>Review</Name></Sequence>
@@ -45,9 +79,10 @@ def premiere(frame, slip=1):
       <AudioClipTrack ObjectUID="a"><ClipTrack><Track><Index>0</Index></Track>
         <ClipItems><TrackItems><TrackItem ObjectRef="12"/></TrackItems></ClipItems>
       </ClipTrack></AudioClipTrack>
-      {item(10, 'Video', 10, 50, 50)}
-      {item(11, 'Video', 65, 85, 5)}
-      {item(12, 'Audio', 10, 50, 50, slip * 5292000)}
+      {wrapper}
+      {item(10, 'Video', 20, 70, 40) if nested else item(10, 'Video', 10, 50, 50)}
+      {item(11, 'Video', 85, 110, 5) if nested else item(11, 'Video', 65, 85, 5)}
+      {item(12, 'Audio', 20, 78, 40, slip * 5292000) if nested else item(12, 'Audio', 10, 50, 50, slip * 5292000)}
       <VideoMediaSource ObjectID="Video"><MediaSource><Media ObjectURef="file"/></MediaSource></VideoMediaSource>
       <AudioMediaSource ObjectID="Audio"><MediaSource><Media ObjectURef="file"/></MediaSource></AudioMediaSource>
       <Media ObjectUID="file"><FilePath>/example/take.mov</FilePath><Title>take.mov</Title>
@@ -127,14 +162,17 @@ class PremiereCuts(unittest.TestCase):
     def test_two_rates_and_shifted_source(self):
         native = crisp([dict(xml=premiere(frame, slip), key='uid:edit')
                         for frame in (10160640000, 8475667200) for slip in (1, 2)], 'Premiere')
+        expanded = crisp([dict(xml=premiere(frame, slip, nested=True), key='uid:outer', nests='expand')
+                          for frame in (10160640000, 8475667200) for slip in (1, 2)], 'Premiere')
         xml = crisp([dict(xml=reference_xml(ntsc), index=0) for ntsc in (False, True)])
         official = crisp([dict(otio=reference_otio(ntsc)) for ntsc in (False, True)], 'Otio')
         for i in range(2):
             for reference in (xml[i]['cuts'], official[i]):
-                self.compare(native[2*i], reference)
-                # One sample of extra slip changes both source endpoints, never the edit length.
-                with self.assertRaisesRegex(AssertionError, 'sourceOffset'):
-                    self.compare(native[2*i+1], reference)
+                for cases in native, expanded:
+                    self.compare(cases[2*i], reference)
+                    # An extra sample changes both source endpoints, never the edit length.
+                    with self.assertRaisesRegex(AssertionError, 'sourceOffset'):
+                        self.compare(cases[2*i+1], reference)
 
 
 if __name__ == '__main__':

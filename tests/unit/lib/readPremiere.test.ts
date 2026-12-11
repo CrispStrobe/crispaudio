@@ -139,3 +139,106 @@ it('refuses partial or unsafe edits and detects even a single inconsistent tick 
   await expect(readPremiere(blob(project.replace('<ClipTrackItem>', '<ClipTrackItem><TailTransition/>')), 'uid:edit', 'de'))
     .rejects.toThrow('Übergänge');
 });
+
+// Wrap an existing sequence in explicitly linked, individually trimmed A/V
+// uses. The child has a one-hour display origin unrelated to its clip zero.
+function parent(xml: string, id: string, child: string, start: bigint, input: bigint, length: bigint,
+  {soundSlip = 0n, soundDelay = 0n, muted = false, uses = 1, kinds = ['Video', 'Audio']} = {}) {
+  const pieces = Array.from({length: uses}, (_, i) => id + '-' + i);
+  const links = kinds.length === 2 ? pieces : [];
+  return xml.replace('</PremiereData>', `
+    <Sequence ObjectUID="${id}"><Name>${id}</Name>
+      <TrackGroups>${kinds.map(k => `<TrackGroup><Second ObjectRef="${id}-${k}"/></TrackGroup>`).join('')}</TrackGroups>
+      <PersistentGroupContainer><LinkContainer><Links>
+        ${links.map(p => `<Link ObjectRef="${p}"/>`).join('')}
+      </Links></LinkContainer></PersistentGroupContainer>
+    </Sequence>
+    ${links.map(p => `<Link ObjectID="${p}"><TrackItemGroup><TrackItems>
+      <TrackItem ObjectRef="${p}-Video"/><TrackItem ObjectRef="${p}-Audio"/>
+    </TrackItems></TrackItemGroup></Link>`).join('')}
+    ${kinds.map(k => {
+      const audio = k === 'Audio';
+      const trim = input + (audio ? soundSlip : 0n);
+      return `<${k}TrackGroup ObjectID="${id}-${k}"><TrackGroup>
+        <FrameRate>${audio ? sample : 8475667200n}</FrameRate>
+        <Tracks><Track ObjectURef="${id}-${k}"/></Tracks></TrackGroup></${k}TrackGroup>
+        <${k}ClipTrack ObjectUID="${id}-${k}"><ClipTrack><Track><IsMuted>${muted}</IsMuted></Track>
+          <ClipItems><TrackItems>${pieces.map(p => `<TrackItem ObjectRef="${p}-${k}"/>`).join('')}</TrackItems></ClipItems>
+        </ClipTrack></${k}ClipTrack>
+        ${pieces.map((p, i) => {
+          const at = start + (audio ? soundDelay : 0n) + length * BigInt(i);
+          return `<${k}ClipTrackItem ObjectID="${p}-${k}"><ClipTrackItem>
+            <TrackItem><Start>${at}</Start><End>${at + length}</End></TrackItem>
+            <SubClip ObjectRef="sub-${p}-${k}"/></ClipTrackItem></${k}ClipTrackItem>
+            <SubClip ObjectID="sub-${p}-${k}"><Clip ObjectRef="clip-${p}-${k}"/></SubClip>
+            <${k}Clip ObjectID="clip-${p}-${k}"><Clip><Source ObjectRef="src-${id}-${k}"/>
+            <InPoint>${trim}</InPoint><OutPoint>${trim + length}</OutPoint></Clip></${k}Clip>`;
+        }).join('')}
+        <${k}SequenceSource ObjectID="src-${id}-${k}"><SequenceSource>
+          <Sequence ObjectURef="${child}"/></SequenceSource></${k}SequenceSource>`;
+    }).join('')}
+    </PremiereData>`);
+}
+
+const expand = (xml: string, id = 'outer') => readPremiere(blob(gzipSync(xml)), 'uid:' + id, 'en', 'expand');
+
+it('expands two levels in ticks, retaining split trims, child mute and only the outer clock', async () => {
+  const middle = parent(project, 'middle', 'edit', hz * 3n, hz / 8n, 3n * hz / 4n);
+  const xml = parent(middle, 'outer', 'middle', hz * 8n, 3n * hz + hz / 4n, hz / 4n,
+    {soundDelay: 2n * sample, soundSlip: sample, uses: 2});
+  const edit = await expand(xml);
+  expect(edit.globalStart).toBe(0);
+  expect(edit.markers).toEqual([]);
+  expect(edit.warnings.join(' ')).toContain('Nested cuts expanded');
+  expect(edit.media.map(m => m.key)).toEqual(['media:Video:uid:m', 'media:Audio:uid:m']);
+  expect(edit.duration).toBe(8.5 + 2/48000);
+  expect(edit.tracks.map(t => t.enabled)).toEqual([false, false, true, true]);
+  const [v1, v2, a1, a2] = edit.tracks.flatMap(t => t.clips);
+  expect(v1).toMatchObject({startTime: 8, duration: 0.25, sourceOffset: 1.375});
+  expect(a1).toMatchObject({startTime: 8 + 2/48000, duration: 0.25, sourceOffset: 518400.375 + 1/48000});
+  expect(v2.startTime).toBe(8.25);
+  expect(a2.startTime).toBe(8.25 + 2/48000);
+  expect(v1.linkGroup).toBeTruthy();
+  expect(v1.linkGroup).toBe(a1.linkGroup);
+  expect(v2.linkGroup).toBe(a2.linkGroup);
+  expect(v1.linkGroup).not.toBe(v2.linkGroup);
+  const original = {duration: 0, tracks: [], video: {path: '/edit/A.mov', duration: 2, clips: []}} as unknown as TimelineProject;
+  const audio = new Map([['sound', {id: 'sound', filePath: '/edit/A.mov', duration: 518402, channels: 2} as AudioSource]]);
+  const next = applyCuts(edit, original, audio, matchCutMedia(edit, original, audio));
+  expect(next.tracks[0].segments[0].sourceOffset).toBe(a1.sourceOffset);
+  expect(next.video!.tracks!.every(t => !t.visible)).toBe(true);
+});
+
+it('selects one kind per nest, inherits parent mute, trims through gaps and drops orphan links', async () => {
+  const audio = await expand(parent(project, 'outer', 'edit', 4n * hz, 0n, hz, {kinds: ['Audio'], muted: true}));
+  expect(audio.media.map(m => m.kind)).toEqual(['Audio']);
+  expect(audio.tracks).toMatchObject([{kind: 'Audio', enabled: false, clips: [
+    {startTime: 4 + 1/48000, sourceOffset: 518400 + 1/48000, duration: 1 - 1/48000},
+  ]}]);
+  expect(audio.tracks[0].clips[0].linkGroup).toBeUndefined();
+  const video = await expand(parent(project, 'outer', 'edit', hz, sample, hz, {kinds: ['Video']}));
+  expect(video.duration).toBe(2);
+  expect(video.media.map(m => m.kind)).toEqual(['Video']);
+  expect(video.tracks[0].clips[0]).toMatchObject({startTime: 1, sourceOffset: 1 + 1/48000, duration: 1 - 1/48000});
+  const still = await expand(parent(project.replace('</VideoStream>', '<IsStill>true</IsStill></VideoStream>'),
+    'outer', 'edit', 0n, hz / 2n, hz / 2n, {kinds: ['Video']}));
+  expect(still.tracks[0].clips[0].sourceOffset).toBe(0);
+});
+
+it('keeps render review available when a child fails expansion and bounds repeated or deep nests', async () => {
+  const outer = parent(project, 'outer', 'edit', hz, 0n, hz);
+  const unsupported = outer.replace('<ClipTrackItem>', '<ClipTrackItem><TailTransition/>');
+  const rendered = await readPremiere(blob(unsupported), 'uid:outer');
+  expect(rendered.media.map(m => m.key)).toEqual(['nested:Video:uid:edit', 'nested:Audio:uid:edit']);
+  await expect(expand(unsupported)).rejects.toThrow(/transition/i);
+  await expect(expand(outer.replace('Format>102', 'Format>100').replace('8475667200', '10160640000'))).rejects.toThrow(/matching/);
+  await expect(expand(outer.replace('<FrameRate>5292000', '<FrameRate>5760000'))).rejects.toThrow(/matching/);
+  await expect(expand(outer.replace('<Project ', '<Source.Monitor.Multicam.Enabled/><Project '))).rejects.toThrow(/multicam/i);
+  await expect(expand(outer.replace('ObjectURef="edit"', 'ObjectURef="outer"'))).rejects.toThrow(/cyclic/i);
+  await expect(expand(parent(project, 'outer', 'edit', 0n, 0n, hz + sample + 1n))).rejects.toThrow(/exceeds/);
+  await expect(expand(parent(project, 'outer', 'edit', 0n, 0n, hz, {uses: 33}))).rejects.toThrow(/limit/);
+  let xml = project;
+  for (let i = 1; i <= 9; i++) xml = parent(xml, 'n' + i, i === 1 ? 'edit' : 'n' + (i - 1), 0n, 0n, hz);
+  expect((await expand(xml, 'n8')).media).toHaveLength(2);
+  await expect(expand(xml, 'n9')).rejects.toThrow(/limit/);
+});

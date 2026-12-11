@@ -1,13 +1,14 @@
 import {useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {inspectPremiere, type PremiereReport, type PremiereSequence} from '../../lib/interchange/inspectPremiere';
+import type {PremiereNests} from '../../lib/interchange/readPremiere';
 import {saveText} from '../../lib/transcript';
 
 const pageSize = 6;
 
 export function PremiereInspector({disabled, onReview, onChange}: {
   disabled?: boolean;
-  onReview?: (file: File, sequence: PremiereSequence) => void;
+  onReview?: (file: File, sequence: PremiereSequence, nests: PremiereNests) => void;
   onChange?: () => void;
 }) {
   const {t} = useTranslation();
@@ -18,6 +19,7 @@ export function PremiereInspector({disabled, onReview, onChange}: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [index, setIndex] = useState(0);
+  const [expand, setExpand] = useState(false);
   const [directOnly, setDirectOnly] = useState(false);
   const [offset, setOffset] = useState(0);
 
@@ -29,6 +31,7 @@ export function PremiereInspector({disabled, onReview, onChange}: {
     setSource(file);
     setIndex(0);
     setOffset(0);
+    setExpand(false);
     setDirectOnly(false);
     try {
       setReport(await inspectPremiere(file));
@@ -76,7 +79,7 @@ export function PremiereInspector({disabled, onReview, onChange}: {
         {sequence && <>
           <label className="block">{t('premiereInspector.sequence')}
             <select className="w-full min-h-11 rounded bg-gray-800 px-2" value={index} disabled={busy || disabled}
-              onChange={event => { onChange?.(); setIndex(Number(event.target.value)); setOffset(0); }}>
+              onChange={event => { onChange?.(); setExpand(false); setIndex(Number(event.target.value)); setOffset(0); }}>
               {report.sequences.map((row, i) => <option key={row.key} value={i}>{i + 1}. {row.name || row.key}</option>)}
             </select>
           </label>
@@ -88,9 +91,17 @@ export function PremiereInspector({disabled, onReview, onChange}: {
             names: report.sequences.filter(s => nested.has(s.key)).map(s => s.name || s.key).join(' · '),
           })}</p>}
           {source && onReview && <div className="space-y-1">
+            {nested.size > 0 && <>
+              <label className="flex min-h-11 gap-2 items-center">
+                <input type="checkbox" checked={expand} disabled={busy || disabled}
+                  onChange={event => {onChange?.(); setExpand(event.target.checked);}}/>
+                {t('premiereInspector.expand')}
+              </label>
+              <p className="text-xs text-gray-300">{t(expand ? 'premiereInspector.expandHelp' : 'premiereInspector.renderHelp')}</p>
+            </>}
             <button type="button" className="timeline-tool" disabled={busy || disabled} onClick={() => {
               if (panel.current) panel.current.open = false;
-              onReview(source, sequence);
+              onReview(source, sequence, expand && nested.size ? 'expand' : 'render');
             }}>{t('premiereInspector.reviewCuts')}</button>
             <p className="text-xs text-gray-300">{t('premiereInspector.scope')}</p>
           </div>}

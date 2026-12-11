@@ -25,7 +25,7 @@ try {
     ['Otio', 'Premiere'].includes(dialect) ? {} : server.ssrLoadModule('/src/lib/interchange/write' + dialect + '.ts'),
   ]);
   const results = await Promise.all(batch.map(input => {
-    if (dialect === 'Premiere') return read(new Blob([input.xml]), input.key);
+    if (dialect === 'Premiere') return read(new Blob([input.xml]), input.key, 'en', input.nests);
     if (dialect === 'Ale') return input.log ? write(input.log) : read(input.ale);
     if (dialect === 'Edl') return input.cuts ? write(input.cuts, input.track ?? 0) : read(input.edl, input.rate);
     if (dialect === 'Otio') return read(input.otio);

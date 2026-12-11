@@ -1,16 +1,24 @@
-import {useState} from 'react';
+import {useId, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {invoke} from '@tauri-apps/api/core';
 import {open, saveNative} from '../../lib/nativeDialog';
 import {mediaUrl} from '../../lib/interchange/projectCuts';
-import type {AafEdit} from '../../lib/interchange/aaf';
+import {aafFolderPath, validAafFolder, type AafEdit} from '../../lib/interchange/aaf';
 
-interface PackageSummary {
-  output: string;
+type Channels = 'keep' | 'split' | 'left' | 'right';
+interface Options {
+  embedded: boolean;
+  channels: Channels;
   handles: number;
+}
+interface PackageSummary extends Options {
+  output: string;
   copiedWavBytes: number;
+  pcmBytes: number;
   media: {
     name: string;
+    clipName: string;
+    channel: 'left' | 'right' | null;
     sampleRate: number;
     channels: number;
     bits: number;
@@ -21,13 +29,12 @@ interface PackageSummary {
   }[];
 }
 type Preview = PackageSummary & {token: string};
-export interface AafDelivery {
-  handles: number;
+export interface AafDelivery extends Options {
   preview?: PackageSummary;
   saved?: boolean;
 }
 
-const packageErrors = new Set(['otio.aafCancelled', 'otio.aafChanged', 'otio.aafSpace', 'otio.aafExists']);
+const packageErrors = new Set(['otio.aafCancelled', 'otio.aafChanged', 'otio.aafSpace', 'otio.aafExists', 'otio.aafEmbeddedLimit']);
 const cancel = (token: string) => invoke<boolean>('cancel_aaf_package', {token});
 
 export function AafExportControls({edit, name, signal, busy, setBusy, publishing, setPublishing, onDelivery}: {
@@ -44,23 +51,34 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
   const [approved, setApproved] = useState(new Map<string, string>());
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
-  const [handles, setHandles] = useState<number>();
+  const mode = useId();
+  const [options, setOptions] = useState<Options>();
   const [folder, setFolder] = useState(name + '-AAF');
   const [plan, setPlan] = useState<{token: string; summary: PackageSummary; release: () => void}>();
   const [stopping, setStopping] = useState(false);
   const links = [...new Set(edit.sources.map(s => s.url))];
   const ready = approved.size === links.length && !busy;
-  const clips = edit.tracks.flatMap(track => track.clips);
-  const validFolder = !!folder.trim() && folder.trim() === folder
-    && !/[\\/<>:"|?*]|[.]$/.test(folder) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])([.]|$)/i.test(folder);
-  const packageMode = handles !== undefined;
+  const validFolder = validAafFolder(folder);
+  const hasStereo = edit.sources.some(src => src.channels === 2);
+  let tracks = edit.tracks.length, clips = 0;
+  for (const track of edit.tracks) {
+    clips += track.clips.length;
+    if (options?.channels === 'split') {
+      const pairs = track.clips.filter(c => edit.sources[c.source].channels === 2).length;
+      clips += pairs;
+      if (pairs) tracks++;
+    }
+  }
+  const tooMany = clips > 512 || tracks > 128;
+  const bytes = plan?.summary.embedded ? plan.summary.pcmBytes : plan?.summary.copiedWavBytes ?? 0;
 
-  function invalidate(next: number | undefined) {
+  function invalidate(next: Options | undefined) {
     plan?.release();
     setPlan(undefined);
     setError('');
     setSaved('');
-    onDelivery(next === undefined ? undefined : {handles: next});
+    setOptions(next);
+    onDelivery(next);
   }
 
   async function select() {
@@ -75,7 +93,7 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
         if (!url || !links.includes(url)) return setError('otio.aafSelection');
         next.set(url, path);
       }
-      invalidate(handles);
+      invalidate(options);
       setApproved(next);
     } catch {
       if (!signal.aborted) setError('otio.aafSelection');
@@ -85,16 +103,17 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
   }
 
   async function preview() {
-    if (!ready || !validFolder || handles === undefined) return;
-    invalidate(handles);
+    if (!ready || !validFolder || !options || tooMany) return;
+    invalidate(options);
     setBusy(true);
     try {
       const parent = await open({directory: true, multiple: false, title: t('otio.aafParent')});
       if (typeof parent !== 'string' || signal.aborted) return;
-      const separator = parent.startsWith('/') ? '/' : '\\';
-      const output = (parent.endsWith(separator) ? parent : parent + separator) + folder;
+      const output = aafFolderPath(parent, folder);
       const {token, ...summary} = await invoke<Preview>('preview_aaf_package', {
-        edit, selected: [...approved.values()], output, handles,
+        edit, selected: [...approved.values()], output, handles: options.handles,
+        ...(options.embedded && {embedded: true}),
+        ...(options.channels !== 'keep' && {channels: options.channels}),
       });
       // Release the native reservation even when review closed before IPC returned.
       const release = () => {
@@ -104,7 +123,7 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
       if (signal.aborted) return release();
       signal.addEventListener('abort', release, {once: true});
       setPlan({token, summary, release});
-      onDelivery({handles, preview: summary});
+      onDelivery({...options, preview: summary});
     } catch (e) {
       if (!signal.aborted) setError(typeof e === 'string' && packageErrors.has(e) ? e : 'otio.aafPackageError');
     } finally {
@@ -113,17 +132,17 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
   }
 
   async function save() {
-    if (!ready || (packageMode && !plan)) return;
+    if (!ready || (options && !plan)) return;
     setError('');
     setSaved('');
     setBusy(true);
     try {
-      if (packageMode && plan) {
+      if (options && plan) {
         setPublishing(true);
         await invoke('export_aaf_package', {token: plan.token});
         if (!signal.aborted) {
           setSaved(plan.summary.output);
-          onDelivery({handles, preview: plan.summary, saved: true});
+          onDelivery({...options, preview: plan.summary, saved: true});
         }
       } else {
         const output = await saveNative({defaultPath: name + '.aaf', filters: [{name: 'AAF', extensions: ['aaf']}]});
@@ -134,8 +153,8 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
       }
     } catch (e) {
       if (!signal.aborted) {
-        setError(typeof e === 'string' && packageErrors.has(e) ? e : packageMode ? 'otio.aafPackageError' : 'otio.aafWrite');
-        if (packageMode) onDelivery({handles});
+        setError(typeof e === 'string' && packageErrors.has(e) ? e : options ? 'otio.aafPackageError' : 'otio.aafWrite');
+        if (options) onDelivery(options);
       }
     } finally {
       if (plan) signal.removeEventListener('abort', plan.release);
@@ -164,45 +183,66 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
     <ul className="max-h-44 overflow-y-auto">{links.map(url =>
       <li className="break-all" key={url}>{approved.has(url) ? '✓ ' : '○ '}{url}</li>)}</ul>
     <button className="timeline-tool" disabled={busy} onClick={() => void select()}>{t('otio.aafPick')}</button>
-    <label className="flex min-h-11 items-center gap-2">
-      <input type="checkbox" disabled={busy} checked={packageMode} onChange={event => {
-        const next = event.target.checked ? 0 : undefined;
-        invalidate(next);
-        setHandles(next);
-      }}/>
-      {t('otio.aafTrim')}
-    </label>
-    {packageMode ? <>
-      <p className="break-words text-amber-200">{t('otio.aafTrimNotice')}</p>
+    <fieldset className="min-w-0" disabled={busy}>
+      <legend className="font-medium">{t('otio.aafDelivery')}</legend>
+      <label className="flex min-h-11 items-center gap-2">
+        <input type="radio" name={mode} checked={!options} onChange={() => invalidate(undefined)}/>
+        {t('otio.aafLink')}
+      </label>
+      {[false, true].map(embedded => <label className="flex min-h-11 items-center gap-2" key={String(embedded)}>
+        <input type="radio" name={mode} checked={options?.embedded === embedded}
+          onChange={() => invalidate({handles: 0, channels: 'keep', ...options, embedded})}/>
+        {t(embedded ? 'otio.aafEmbed' : 'otio.aafTrim')}
+      </label>)}
+    </fieldset>
+    {options ? <>
+      <p className="break-words text-amber-200">{t(options.embedded ? 'otio.aafEmbedNotice' : 'otio.aafTrimNotice')}</p>
+      {hasStereo && <>
+        <label className="flex flex-wrap items-center gap-2">{t('otio.aafChannels')}
+          <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" disabled={busy} value={options.channels}
+            onChange={e => invalidate({...options, channels: e.target.value as Channels})}>
+            <option value="keep">{t('otio.aafKeep')}</option>
+            <option value="split">{t('otio.aafSplit')}</option>
+            <option value="left">{t('otio.aafLeft')}</option>
+            <option value="right">{t('otio.aafRight')}</option>
+          </select>
+        </label>
+        {options.channels !== 'keep' && <p className="text-amber-200">
+          {t(options.channels === 'split' ? 'otio.aafSplitNotice' : 'otio.aafSingleNotice')}
+        </p>}
+      </>}
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1">{t('otio.aafHandles')}
-          <select className="min-h-11 rounded bg-gray-800 px-2" disabled={busy} value={handles}
-            onChange={e => {const n = Number(e.target.value); invalidate(n); setHandles(n);}}>
+          <select className="min-h-11 rounded bg-gray-800 px-2" disabled={busy} value={options.handles}
+            onChange={e => invalidate({...options, handles: Number(e.target.value)})}>
             {[0, 1, 2, 5, 10].map(n => <option key={n} value={n}>{n} s</option>)}
           </select>
         </label>
         <label className="flex min-w-0 flex-1 flex-col gap-1">{t('otio.aafFolder')}
           <input className="min-h-11 min-w-0 rounded bg-gray-800 px-2" value={folder} maxLength={128}
-            disabled={busy} aria-invalid={!validFolder} onChange={e => {invalidate(handles); setFolder(e.target.value);}}/>
+            disabled={busy} aria-invalid={!validFolder} onChange={e => {invalidate(options); setFolder(e.target.value);}}/>
         </label>
       </div>
       {!validFolder && <p role="alert">{t('otio.aafFolderError')}</p>}
-      {clips.length > 512 && <p role="alert">{t('otio.aafPackageLimit')}</p>}
-      <button className="timeline-tool" disabled={!ready || !validFolder || clips.length > 512}
+      {tooMany && <p role="alert">{t('otio.aafPackageLimit')}</p>}
+      <button className="timeline-tool" disabled={!ready || !validFolder || tooMany}
         onClick={() => void preview()}>{t('otio.aafPreview')}</button>
       {plan && <div className="space-y-1 rounded border border-gray-700 p-2">
         <p className="break-all">{plan.summary.output}</p>
-        <p role="status">{t('otio.aafEstimate', {
-          files: plan.summary.media.length, bytes: plan.summary.copiedWavBytes.toLocaleString(i18n.language),
-          size: (plan.summary.copiedWavBytes / 1048576).toLocaleString(i18n.language, {maximumFractionDigits: 2}),
+        <p role="status">{t(plan.summary.embedded ? 'otio.aafEmbedEstimate' : 'otio.aafEstimate', {
+          files: plan.summary.media.length, tracks, bytes: bytes.toLocaleString(i18n.language),
+          size: (bytes / 1048576).toLocaleString(i18n.language, {maximumFractionDigits: 2}),
         })}</p>
         <ol className="max-h-44 overflow-y-auto space-y-1 text-xs">
-          {plan.summary.media.map((item, i) => <li className="break-all" key={item.name}>
-            <strong>{item.name}</strong> · {clips[i]?.name} · {item.sampleRate} Hz · {item.bits} bit
+          {plan.summary.media.map(item => <li className="break-all" key={item.name}>
+            <strong>{item.name}</strong> · {item.clipName} · {item.sampleRate} Hz · {item.bits} bit
+            {item.channel && <> · {t(item.channel === 'left' ? 'otio.aafLeft' : 'otio.aafRight')}</>}
             <p>{t('otio.aafWindow', {...item})}</p>
           </li>)}
         </ol>
-        <button className="timeline-tool" disabled={busy} onClick={() => void save()}>{t('otio.aafPublish')}</button>
+        <button className="timeline-tool" disabled={busy} onClick={() => void save()}>
+          {t(options.embedded ? 'otio.aafPublishEmbedded' : 'otio.aafPublish')}
+        </button>
         {publishing && <button className="timeline-tool" disabled={stopping}
           onClick={() => void stop()}>{t(stopping ? 'otio.aafStopping' : 'otio.aafStop')}</button>}
       </div>}
@@ -211,7 +251,7 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
       <button className="timeline-tool" disabled={!ready} onClick={() => void save()}>{t('otio.saveAaf')}</button>
     </>}
     {error && <p role="alert" className="text-amber-200">{t(error)}</p>}
-    {publishing && <p role="status">{t(packageMode ? 'otio.aafCopying' : 'otio.aafSaving')}</p>}
+    {publishing && <p role="status">{t(options ? 'otio.aafCopying' : 'otio.aafSaving')}</p>}
     {saved && <p role="status" className="break-all text-emerald-300">{t('otio.aafSaved', {path: saved})}</p>}
   </>;
 }

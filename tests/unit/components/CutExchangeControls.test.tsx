@@ -456,6 +456,7 @@ it('reviews native AAF with inert locators, applies once, then requires exact me
 it('does not expose AAF commands in web mode and discards late native reads after transport starts', async () => {
   const {rerender} = render(<CutExchangeControls desktop={false}/>);
   expect(screen.queryByText('otio.importAaf')).not.toBeInTheDocument();
+  expect(screen.queryByText('otio.importEmbeddedAaf')).not.toBeInTheDocument();
   rerender(<CutExchangeControls desktop/>);
   open.mockResolvedValueOnce('/late.aaf');
   let resolve!: (value: unknown) => void;
@@ -469,12 +470,80 @@ it('does not expose AAF commands in web mode and discards late native reads afte
   act(() => useUIStore.setState({timelineRecording: false}));
 });
 
+it('requires an explicit WAV destination and manual binding after extraction, even for a previously loaded path', async () => {
+  const prior = useProjectStore.getState().sources.get('s')!;
+  useProjectStore.setState({sources: new Map([['s', {...prior, filePath: '/tmp/Review/0001.wav'}]])});
+  const before = useProjectStore.getState();
+  render(<CutExchangeControls desktop/>);
+  open.mockResolvedValueOnce('/incoming/News.aaf');
+  fireEvent.click(button('otio.importEmbeddedAaf'));
+  const folder = await screen.findByLabelText('otio.aafFolder');
+  expect(folder).toHaveValue('News-PCM');
+  expect(screen.getByText('otio.aafExtractNotice')).toBeVisible();
+  fireEvent.change(folder, {target: {value: '../Review'}});
+  expect(button('otio.aafExtract')).toBeDisabled();
+  fireEvent.change(folder, {target: {value: 'Review'}});
+  open.mockResolvedValueOnce(null);
+  fireEvent.click(button('otio.aafExtract'));
+  await waitFor(() => expect(button('otio.aafExtract')).toBeEnabled());
+  expect(invoke).not.toHaveBeenCalled();
+  open.mockResolvedValueOnce('/tmp/');
+  const edit = {...aaf, sources: [{...aaf.sources[0], url: 'file:///tmp/Review/0001.wav'}]};
+  invoke.mockResolvedValueOnce(edit);
+  fireEvent.click(button('otio.aafExtract'));
+  await screen.findByText('otio.aafExtracted');
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('extract_aaf', {path: '/incoming/News.aaf', output: '/tmp/Review'});
+  expect(button('otio.apply')).toBeDisabled();
+  expect(useProjectStore.getState()).toBe(before);
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[0][0])).toMatchObject({
+    format: 'Embedded PCM AAF', aaf: edit, missing: 1, aafExtractionFolder: '/tmp/Review',
+  });
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: 's'}});
+  open.mockResolvedValueOnce(['/other/0001.wav']);
+  fireEvent.click(button('otio.aafBatch'));
+  await screen.findByText('otio.aafBatchError');
+  expect(screen.getByRole('combobox')).toHaveValue('s');
+  expect(useProjectStore.getState()).toBe(before);
+  fireEvent.click(button('otio.apply'));
+  expect(useProjectStore.getState().project.tracks[0].segments[0].sourceOffset).toBe(17/48000);
+  act(() => useProjectStore.temporal.getState().undo());
+  expect(useProjectStore.getState().project).toBe(before.project);
+});
+
+it('allows a fresh extraction folder on name collision and ignores late extraction results after playback starts', async () => {
+  render(<CutExchangeControls desktop/>);
+  open.mockResolvedValueOnce('C:\\edit.aaf').mockResolvedValueOnce('D:\\').mockResolvedValueOnce('D:\\');
+  fireEvent.click(button('otio.importEmbeddedAaf'));
+  const folder = await screen.findByLabelText('otio.aafFolder');
+  invoke.mockRejectedValueOnce('otio.aafExists');
+  fireEvent.click(button('otio.aafExtract'));
+  await screen.findByText('otio.aafExists');
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('extract_aaf', {path: 'C:\\edit.aaf', output: 'D:\\edit-PCM'});
+  fireEvent.change(folder, {target: {value: 'New'}});
+  let finish!: (result: object) => void;
+  invoke.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+  fireEvent.click(button('otio.aafExtract'));
+  await screen.findByText('otio.aafExtracting');
+  expect(button('common.cancel')).toBeDisabled();
+  act(() => useProjectStore.setState({isPlaying: true}));
+  await act(async () => finish(aaf));
+  expect(screen.getByText('otio.stale')).toBeVisible();
+  expect(screen.queryByText('otio.apply')).toBeNull();
+  act(() => useProjectStore.setState({isPlaying: false}));
+});
+
 const plan = {
   token: 'private-token', handles: 0, output: '/parent/Session/edit.aaf', copiedWavBytes: 96044,
-  media: [{name: '0001.wav', frames: 48000, head: 0, tail: 0, duration: 48000,
+  embedded: false, channels: 'keep', pcmBytes: 96000,
+  media: [{name: '0001.wav', clipName: 'Edit', channel: null, frames: 48000, head: 0, tail: 0, duration: 48000,
     bits: 16, channels: 1, sampleRate: 48000}],
 };
-async function preparePackage() {
+async function preparePackage(stereo = false) {
+  if (stereo) {
+    const source = useProjectStore.getState().sources.get('s')!;
+    useProjectStore.setState({sources: new Map([['s', {...source, channels: 2}]])});
+  }
   render(<CutExchangeControls desktop/>);
   await review(dialogue);
   fireEvent.click(button('otio.apply'));
@@ -492,6 +561,58 @@ async function preparePackage() {
   fireEvent.change(name, {target: {value: 'Session'}});
   open.mockResolvedValueOnce('/parent');
 }
+
+it('previews embedded stereo as two independent mono cuts and publishes only the reviewed token', async () => {
+  await preparePackage(true);
+  fireEvent.click(screen.getByLabelText('otio.aafEmbed'));
+  fireEvent.change(screen.getByLabelText('otio.aafChannels'), {target: {value: 'split'}});
+  const media = ['left', 'right'].map((channel, i) => ({...plan.media[0], channel, name: '000' + (i + 1) + '.wav'}));
+  invoke.mockResolvedValueOnce({...plan, embedded: true, channels: 'split', media, pcmBytes: 192000, copiedWavBytes: 0});
+  fireEvent.click(button('otio.aafPreview'));
+  await screen.findByText('otio.aafEmbedEstimate');
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('preview_aaf_package', {
+    edit: expect.any(Object), selected: ['/Mic.wav'], output: '/parent/Session', handles: 0, embedded: true, channels: 'split',
+  });
+  expect(screen.getByText('0001.wav').closest('li')).toHaveTextContent('Edit · 48000 Hz · 16 bit · otio.aafLeft');
+  expect(screen.getByText('0002.wav').closest('li')).toHaveTextContent('Edit · 48000 Hz · 16 bit · otio.aafRight');
+  invoke.mockResolvedValueOnce(undefined);
+  fireEvent.click(button('otio.aafPublishEmbedded'));
+  await screen.findByText('otio.aafSaved');
+  expect(invoke).toHaveBeenLastCalledWith('export_aaf_package', {token: plan.token});
+  fireEvent.click(button('otio.report'));
+  expect(saveText.mock.calls[0][0]).not.toContain(plan.token);
+  expect(JSON.parse(saveText.mock.calls[0][0])).toMatchObject({
+    format: 'Embedded PCM AAF', warnings: expect.arrayContaining(['otio.aafEmbedNotice', 'otio.aafSplitNotice']),
+    aafDelivery: {saved: true, channels: 'split', embedded: true, preview: {pcmBytes: 192000, media}},
+  });
+});
+
+it('invalidates the approval on channel and container changes and displays the embedded PCM limit', async () => {
+  await preparePackage(true);
+  const select = screen.getByLabelText('otio.aafChannels');
+  fireEvent.change(select, {target: {value: 'left'}});
+  invoke.mockResolvedValueOnce({...plan, channels: 'left'});
+  fireEvent.click(button('otio.aafPreview'));
+  await screen.findByText(plan.output);
+  expect(invoke).toHaveBeenLastCalledWith('preview_aaf_package', expect.objectContaining({channels: 'left'}));
+  invoke.mockResolvedValueOnce(true);
+  fireEvent.change(select, {target: {value: 'right'}});
+  expect(invoke).toHaveBeenLastCalledWith('cancel_aaf_package', {token: plan.token});
+  expect(screen.queryByText('otio.aafPublish')).toBeNull();
+  open.mockResolvedValueOnce('/parent');
+  invoke.mockResolvedValueOnce({...plan, channels: 'right', token: 'right-token'});
+  fireEvent.click(button('otio.aafPreview'));
+  await screen.findByText(plan.output);
+  invoke.mockResolvedValueOnce(true);
+  fireEvent.click(screen.getByLabelText('otio.aafEmbed'));
+  expect(invoke).toHaveBeenLastCalledWith('cancel_aaf_package', {token: 'right-token'});
+  open.mockResolvedValueOnce('/parent');
+  invoke.mockRejectedValueOnce('otio.aafEmbeddedLimit');
+  fireEvent.click(button('otio.aafPreview'));
+  await screen.findByText('otio.aafEmbeddedLimit');
+  expect(invoke).toHaveBeenLastCalledWith('preview_aaf_package', expect.objectContaining({channels: 'right', embedded: true}));
+  expect(screen.queryByText('otio.aafPublishEmbedded')).toBeNull();
+});
 
 it('previews only authorized files, reports actual handles without the token and publishes only the reviewed package', async () => {
   await preparePackage();

@@ -38,6 +38,19 @@ export interface AafEdit {
   tracks: Track[];
 }
 
+/** Both extraction and packaging create exactly one child of a picked directory. */
+export function validAafFolder(name: string) {
+  return !!name && name.trim() === name && name.length <= 128
+    && !/[\\/<>:"|?*]|[.]$/.test(name) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])([.]|$)/i.test(name)
+    && !Array.from(name).some(c => c.charCodeAt(0) < 32);
+}
+
+export function aafFolderPath(parent: string, name: string) {
+  if (!validAafFolder(name)) throw new Error('otio.aafFolderError');
+  const separator = parent.startsWith('/') ? '/' : '\\';
+  return (parent.endsWith(separator) ? parent : parent + separator) + name;
+}
+
 function seconds(clock: Clock) {
   return (clock.frame + (clock.sub ? clock.sub[0] / clock.sub[1] : 0)) * clock.den / clock.num;
 }

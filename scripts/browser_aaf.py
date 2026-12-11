@@ -21,12 +21,16 @@ def verify_aaf(browser, url, folder, lang, native):
     original = root / 'source.aaf'
     output = root / 'export.aaf'
     package = root / 'Native #1'
+    embedded = root / 'Embedded #2'
+    returned_aaf = embedded / 'edit.aaf'
+    extracted = root / 'edit-PCM'
+    extracted_files = [extracted / f'{i:04}.wav' for i in range(1, 5)]
     pending = {}
     with wave.open(str(source), 'wb') as file:
-        file.setparams((1, 2, 48000, 0, 'NONE', ''))
-        file.writeframes(bytes(range(256)) * 32)
+        file.setparams((2, 2, 48000, 0, 'NONE', ''))
+        file.writeframes(bytes(range(256)) * 64)
     samples = source.read_bytes()
-    audio = Source(source.as_uri(), source.name, 48000, 1, 16, 4096, None, 'A001')
+    audio = Source(source.as_uri(), source.name, 48000, 2, 16, 4096, None, 'A001')
     cuts = [Cut('', None, 0, 13), Cut('Start', audio, 1, 2049),
             Cut('', None, 0, 1), Cut('End', audio, 4095, 1)]
     expected = Edit('AAF review', Clock(Fraction(3600), Fraction(25), False), [Track('Boom', 48000, cuts)])
@@ -43,15 +47,20 @@ def verify_aaf(browser, url, folder, lang, native):
                 return str(root)
             name = options['filters'][0]['name']
             if name == 'AAF' and not options['multiple']:
-                return str(original)
+                return str(returned_aaf if returned_aaf.exists() else original)
             if name == 'Audio' and not options['multiple']:
                 return str(moved)
+            if name == 'WAV' and options['multiple']:
+                assert options['defaultPath'] == str(extracted)
+                return [str(path) for path in reversed(extracted_files)]
             if name == 'PCM' and options['multiple']:
                 return [str(moved)]
         if cmd == 'plugin:dialog|save' and args['options']['filters'][0]['extensions'] == ['aaf']:
             return str(output)
-        if cmd == 'plugin:fs|read_file' and args['path'] == str(moved):
-            return list(moved.read_bytes())
+        if cmd == 'plugin:fs|read_file':
+            for path in [moved, *extracted_files]:
+                if args['path'] == str(path):
+                    return list(path.read_bytes())
         if cmd == 'import_linked_aaf' and args['path'] == str(original):
             return json.loads(subprocess.check_output([native, 'read', original], timeout=20))
         if cmd == 'export_linked_aaf' and args['output'] == str(output) and args['selected'] == [str(moved)]:
@@ -69,6 +78,23 @@ def verify_aaf(browser, url, folder, lang, native):
             subprocess.check_output([native, 'package', package, '0', moved],
                                     input=pending.pop('once'), timeout=20)
             return None
+        if cmd == 'preview_aaf_package' and args['output'] == str(embedded) and args['selected'] == [str(moved)]:
+            assert args['embedded'] and args['channels'] == 'split' and args['handles'] == 1
+            pending['split'] = json.dumps(args['edit']).encode()
+            preview = subprocess.check_output([native, 'preview-embed', embedded, '1', 'split', moved],
+                                              input=pending['split'], timeout=20)
+            summary = json.loads(preview)
+            assert [item['channel'] for item in summary['media']] == ['left', 'left', 'right', 'right']
+            return dict(token='split', **summary)
+        if cmd == 'export_aaf_package' and args == {'token': 'split'}:
+            subprocess.check_output([native, 'embed', embedded, '1', 'split', moved],
+                                    input=pending.pop('split'), timeout=20)
+            return None
+        if cmd == 'extract_aaf' and args == {'path': str(returned_aaf), 'output': str(extracted)}:
+            edit = json.loads(subprocess.check_output([native, 'extract', returned_aaf, extracted], timeout=20))
+            assert len(edit['tracks']) == 2
+            assert [s['url'] for s in edit['sources']] == [p.as_uri() for p in extracted_files]
+            return edit
         errors.append(cmd)
         raise ValueError(f'Unexpected simulated IPC command: {cmd}')
 
@@ -106,7 +132,7 @@ def verify_aaf(browser, url, folder, lang, native):
         assert calls.count('plugin:fs|read_file') == calls.count('export_linked_aaf') == 1
         assert moved.read_bytes() == samples
         page.set_viewport_size({'width': 375, 'height': 740})
-        panel.get_by_role('checkbox', name='Gekürzte WAVs mit Schnittreserven kopieren' if de
+        panel.get_by_role('radio', name='Gekürzte WAVs mit Schnittreserven kopieren' if de
                           else 'Copy trimmed WAVs with handles').check()
         panel.get_by_role('textbox', name='Neuer Ordnername' if de else 'New folder name').fill(package.name)
         button('Choose destination and preview', 'Ziel wählen und Vorschau prüfen').click()
@@ -121,9 +147,22 @@ def verify_aaf(browser, url, folder, lang, native):
         for i, (offset, frames) in enumerate([(1, 2049), (4095, 1)], 1):
             with wave.open(str(package / 'media' / f'{i:04}.wav'), 'rb') as copied:
                 assert copied.getnframes() == frames
-                assert copied.readframes(frames) == samples[44 + 2 * offset:44 + 2 * (offset + frames)]
+                assert copied.readframes(frames) == samples[44 + 4 * offset:44 + 4 * (offset + frames)]
         trimmed, = read_aaf(package / 'edit.aaf', set()).tracks
         assert [(item.offset, item.source.frames) for item in trimmed.items if item.source] == [(0, 2049), (0, 1)]
+        panel.get_by_role('radio', name='Gekürzten PCM-Ton mit Schnittreserven einbetten' if de
+                          else 'Embed trimmed PCM with handles').check()
+        panel.get_by_role('combobox', name='Stereoaufnahmen' if de else 'Stereo recordings').select_option('split')
+        panel.get_by_role('combobox', name='Reserve je Seite' if de else 'Handles per side').select_option('1')
+        panel.get_by_role('textbox', name='Neuer Ordnername' if de else 'New folder name').fill(embedded.name)
+        button('Choose destination and preview', 'Ziel wählen und Vorschau prüfen').click()
+        panel.get_by_text(str(returned_aaf), exact=True).wait_for()
+        assert not embedded.exists()
+        assert panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+        button('Save embedded AAF', 'Eingebettetes AAF speichern').click()
+        panel.get_by_role('status').filter(has_text=str(returned_aaf)).wait_for()
+        assert list(embedded.iterdir()) == [returned_aaf]
+        assert moved.read_bytes() == samples
         # Reopen the emitted binary through pyaaf2 without the moved file present.
         moved.unlink()
         returned = read_aaf(output, set())
@@ -136,8 +175,29 @@ def verify_aaf(browser, url, folder, lang, native):
         for item in track.items:
             if item.source:
                 assert item.source.url == moved.as_uri() and item.source.reel == 'A001'
-                assert (item.source.rate, item.source.channels, item.source.frames) == (48000, 1, 4096)
-        print('PASS AAF', lang, 'simulated IPC, Rust codec and pyaaf2 readback')
+                assert (item.source.rate, item.source.channels, item.source.frames) == (48000, 2, 4096)
+        button('Import embedded AAF', 'Eingebettetes AAF importieren').click()
+        extract = button('Choose destination and extract WAVs', 'Ziel wählen und WAVs entpacken')
+        extract.wait_for()
+        assert not extracted.exists()
+        extract.click()
+        apply.wait_for()
+        assert apply.is_disabled() and calls.count('plugin:fs|read_file') == 1
+        assert panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+        button('Select all extracted WAVs', 'Alle entpackten WAVs auswählen').click()
+        for i, path in enumerate(extracted_files):
+            with wave.open(str(path), 'rb') as wav:
+                assert wav.getnchannels() == 1 and wav.getnframes() == 4096
+                expected_pcm = b''.join(samples[n:n+2] for n in range(44 + (i // 2) * 2, len(samples), 4))
+                assert wav.readframes(4096) == expected_pcm
+            panel.get_by_text(str(path), exact=True).wait_for()
+        assert [p for p in panel.locator('p').all_text_contents() if p.startswith(str(extracted))] == [
+            str(path) for path in extracted_files]
+        apply.click()
+        panel.get_by_text('Spuren hinzugefügt.' if de else 'Tracks added.').wait_for()
+        assert calls.count('extract_aaf') == 1 and calls.count('plugin:fs|read_file') == 5
+        assert not pending and not errors, (calls, errors)
+        print('PASS AAF', lang, 'simulated IPC, linked + embedded split PCM, WAV extraction and Apply')
     except Exception:
         print('AAF bridge failure', lang, calls, errors, panel.get_by_role('alert').all_text_contents())
         raise
