@@ -1,3 +1,5 @@
+import i18n from 'i18next';
+import {pcmLink, restorePcmLinks, type PcmLink, type LocatePcm} from './pcmLinks';
 import {readSavedHierarchy} from './interchange/writeFcpxmlHierarchy';
 import {validExchangeClocks} from './interchange/projectClock';
 import {validProjectSourceJournals,validateSourceJournalAudio} from './sourceEditJournal';
@@ -37,6 +39,7 @@ import {
 const FORMAT = 'crispaudio-project';
 const VERSION = 4;
 const FREEZE_VERSION = 5;
+const PCM_LINK_VERSION = 6;
 
 interface SerializedSource {
   id: string;
@@ -46,6 +49,7 @@ interface SerializedSource {
   duration: number;
   wav?: string; // portable project: base64-encoded 32-bit PCM WAV
   path?: string; // linked desktop project: unchanged aligned audio on disk
+  pcmLink?: PcmLink; // verified on reopen, including in browsers
   provenance?: AudioSource['provenance'];
 }
 
@@ -77,13 +81,18 @@ function base64ToArrayBuffer(b64: string): ArrayBuffer {
 export function serializeProject(
   project: TimelineProject,
   sources: Map<string, AudioSource>,
-  mode: 'portable' | 'linked' = 'portable',
+  mode: 'portable' | 'linked' | 'hybrid' = 'portable',
 ): string {
   if(!validProjectSourceChains(project))throw new Error('Invalid source effect chain');
   if(!validNativeRecordingImports(project))throw new Error('Invalid native recording import receipts');
   if(!validProjectNativeEffects(project))throw new Error('Invalid native effect rack');
   validateFrozenProjectAudio(project,sources);
   if (project.fcpxmlHierarchy !== undefined) readSavedHierarchy(project.fcpxmlHierarchy);
+  const hasLinks = [...sources.values()].some(source => !!source.regions);
+  if (hasLinks) {
+    if (mode === 'portable') throw new Error(i18n.t('pcmRegion.linkedOnly'));
+    if ([...projectSourceIds(project)].some(id => !sources.has(id))) throw new Error('Missing project audio');
+  }
   const serializedSources: SerializedSource[] = Array.from(
     sources.values(),
   ).map((src) => ({
@@ -92,15 +101,16 @@ export function serializeProject(
     sampleRate: src.sampleRate,
     channels: src.channels,
     duration: src.duration,
-    ...(mode === 'linked' && src.filePath
+    ...(src.regions ? {pcmLink: pcmLink(src)}
+      : mode === 'linked' && src.filePath
       ? { path: src.filePath }
       : { wav: arrayBufferToBase64(encodeAudioBufferToWav(src.buffer, 32,true)) }),
-    provenance: src.provenance,
+    provenance: src.regions ? undefined : src.provenance,
   }));
 
   const doc: SerializedProject = {
     format: FORMAT,
-    version: project.tracks.some(t=>t.freeze)?FREEZE_VERSION:hasStoredNativeEffects(project)?VERSION:3,
+    version: hasLinks ? PCM_LINK_VERSION : project.tracks.some(t=>t.freeze)?FREEZE_VERSION:hasStoredNativeEffects(project)?VERSION:3,
     project,
     sources: serializedSources,
   };
@@ -118,7 +128,7 @@ export function linkedRenderDocument(project: TimelineProject, sources: Map<stri
   const linked: SerializedSource[] = [];
   for (const id of ids) {
     const source = sources.get(id);
-    if (!source?.filePath || source.channels < 1 || source.channels > 2) return null;
+    if (source?.regions || !source?.filePath || source.channels < 1 || source.channels > 2) return null;
     linked.push({ id, name: source.name, path: source.filePath, duration: source.duration,
       channels: source.channels, sampleRate: source.sampleRate, provenance: source.provenance });
   }
@@ -174,16 +184,29 @@ export async function deserializeProject(
   json: string,
   ctx: BaseAudioContext,
   locateMissing?: (path:string)=>Promise<string|null>,
+  locatePcm?: LocatePcm,
+  signal = new AbortController().signal,
 ): Promise<{ project: TimelineProject; sources: Map<string, AudioSource> }> {
+  signal.throwIfAborted();
   const doc = JSON.parse(await restoreProjectResources(json)) as Partial<SerializedProject>;
   if (doc.format !== FORMAT || !doc.project || !Array.isArray(doc.sources)) {
     throw new Error('Not a valid CrispAudio project file');
   }
-  if (doc.version !== 1 && doc.version !== 2 && doc.version !== 3 && doc.version !== VERSION && doc.version !== FREEZE_VERSION) {
+  if (doc.version !== 1 && doc.version !== 2 && doc.version !== 3 && doc.version !== VERSION && doc.version !== FREEZE_VERSION && doc.version !== PCM_LINK_VERSION) {
     throw new Error('Unsupported CrispAudio project version');
   }
 
-  if(doc.project.tracks.some(t=>t.freeze)&&doc.version!==FREEZE_VERSION)throw new Error('Frozen tracks require project version 5');
+  const linked = doc.version === PCM_LINK_VERSION;
+  if (linked !== doc.sources.some(source => source.pcmLink !== undefined)) {
+    throw new Error('Linked recordings require project version 6');
+  }
+  if (linked) {
+    const ids = new Set(doc.sources.map(source => source.id));
+    if (ids.size !== doc.sources.length || [...projectSourceIds(doc.project)].some(id => !ids.has(id))) {
+      throw new Error('Invalid linked project source list');
+    }
+  }
+  if(doc.project.tracks.some(t=>t.freeze)&&doc.version<FREEZE_VERSION)throw new Error('Frozen tracks require project version 5');
   if(!validTrackFreezes(doc.project,new Set(doc.sources.map(s=>s.id))))throw new Error('Invalid frozen track');
   validateProjectMetadata(doc.project,doc.sources,doc.version!);
   if(doc.project.tracks.some(t=>t.freeze))validateProjectMetadata(retainedFreezeProject(doc.project),doc.sources,doc.version!);
@@ -200,8 +223,14 @@ export async function deserializeProject(
     const original=doc.project.video.path;doc.project.video.path=replacements.get(original)??original;
     doc.project.video.session={...doc.project.video.session,video:{...doc.project.video.session.video,path:doc.project.video.path}};
   }
+  const links = await restorePcmLinks(doc.sources, signal, locatePcm);
   const sources = new Map<string, AudioSource>();
   for (const s of doc.sources) {
+    signal.throwIfAborted();
+    if (s.pcmLink) {
+      sources.set(s.id, links.get(s.id)!);
+      continue;
+    }
     try {
       let bytes: ArrayBuffer;
       if (s.path) {
@@ -239,11 +268,13 @@ export async function deserializeProject(
       // Linked sources must not silently disappear: doing so could produce a
       // plausible but incomplete interview export.
       if (s.path) throw new Error(`Cannot load linked audio "${s.path}": ${String(err)}`, { cause: err });
+      if (linked) throw new Error(`Cannot load project audio "${s.name}"`, {cause: err});
       console.error(`Failed to decode audio source "${s.name}":`, err);
       // Skip corrupt sources instead of crashing the entire project load
     }
   }
 
+  signal.throwIfAborted();
   validateFrozenProjectAudio(doc.project,sources);
   return { project: doc.project, sources };
 }
@@ -254,6 +285,12 @@ export function validateFrozenProjectAudio(project:TimelineProject,sources:Map<s
  // of a speed edit would silently remove playback or the Restore command.
  for (const track of project.tracks) {
    for (const clip of [...track.segments, ...(track.compBaseSegments ?? [])]) {
+     const wav = sources.get(clip.sourceId)?.regions?.wav;
+     if (wav && (!Number.isFinite(clip.sourceOffset) || clip.sourceOffset < 0 ||
+         !Number.isFinite(clip.duration) || clip.duration <= 0 ||
+         Math.round((clip.sourceOffset + clip.duration) * wav.sampleRate) > wav.frames)) {
+       throw new Error('Clip outside linked recording');
+     }
      if (clip.retime && (!sources.has(clip.sourceId) || !clip.retime.original?.sourceId ||
          !sources.has(clip.retime.original.sourceId))) throw new Error('Missing retimed audio or original source');
    }
@@ -266,7 +303,7 @@ export function validateFrozenProjectAudio(project:TimelineProject,sources:Map<s
  validateProjectMetadata(project,metadata,FREEZE_VERSION);
  validateProjectMetadata(retainedFreezeProject(project),metadata,FREEZE_VERSION);
  if([...projectSourceIds(project)].some(id=>!sources.has(id)))throw new Error('Missing retained freeze audio');
- for(const track of project.tracks){const f=track.freeze;if(f){const buffer=sources.get(f.sourceId)!.buffer;if(buffer.length!==f.frames||buffer.sampleRate!==f.sampleRate||buffer.numberOfChannels!==2)throw new Error('Invalid frozen audio format');for(const clip of f.original.segments){const original=sources.get(clip.sourceId)!.buffer;if(Math.round((clip.sourceOffset+clip.duration)*original.sampleRate)>original.length)throw new Error('Missing retained freeze audio');}}}
+ for(const track of project.tracks){const f=track.freeze;if(f){const buffer=sources.get(f.sourceId)!.buffer;if(!buffer||buffer.length!==f.frames||buffer.sampleRate!==f.sampleRate||buffer.numberOfChannels!==2)throw new Error('Invalid frozen audio format');for(const clip of f.original.segments){const original=sources.get(clip.sourceId)!.buffer;if(!original||Math.round((clip.sourceOffset+clip.duration)*original.sampleRate)>original.length)throw new Error('Missing retained freeze audio');}}}
 }
 
 /** Include alternate takes and originals, without importing another project's source map. */

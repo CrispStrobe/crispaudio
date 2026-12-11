@@ -7,6 +7,34 @@ const blockFrames = 131072;
 const hashBytes = 32;
 const maxEntries = 16;
 
+// Only a completed scan of this immutable snapshot can supply a link. A
+// matching name, size, mtime, old peak entry or first block is insufficient.
+const identities = new WeakMap<PcmWav, string>();
+
+export function requiredPcmIdentity(source: PcmWav) {
+  const hash = identities.get(source);
+  if (!hash) throw new Error('pcmRegion.noIdentity');
+  return hash;
+}
+
+// v6 project identity. Group SHA-256 digests of the raw interleaved blocks
+// in runs of 1024. Hash each run prefixed by the preceding run's digest
+// (empty for run zero). Memory stays bounded even beyond the peak cache.
+function pcmIdentity() {
+  const group = new Uint8Array((1024 + 1) * hashBytes);
+  let offset = 0;
+  return async (bytes: ArrayBuffer, block: number, final: boolean) => {
+    const hash = await digest(bytes);
+    group.set(hash, offset);
+    offset += hashBytes;
+    if (final || (block + 1) % 1024 === 0) {
+      group.set(await digest(group.buffer.slice(0, offset)));
+      offset = hashBytes;
+    }
+    return {hash, identity: final ? hex(group.subarray(0, hashBytes)) : undefined};
+  };
+}
+
 function openCache(signal: AbortSignal): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('crispaudio-pcm-peaks', 1);
@@ -86,12 +114,14 @@ export async function pcmPeaks(
   const bins = Math.max(1, Math.min(8000, Math.ceil(frames / sampleRate * 200)));
   const width = frames / bins, blocks = Math.ceil(frames / blockFrames);
   const min = new Float32Array(bins), max = new Float32Array(bins);
+  let identify = persist && globalThis.crypto?.subtle ? pcmIdentity() : undefined;
+  let identity: string | undefined;
   let db: IDBDatabase | undefined;
   let cache: Awaited<ReturnType<typeof loadCache>> | undefined;
   try {
     // Up to 24,576 hashes and 32,575 pairs fit in 1 MiB. Larger recordings
     // still get the same incremental waveform without disk caching.
-    if (persist && blocks <= 24576 && globalThis.crypto?.subtle) {
+    if (identify && blocks <= 24576) {
       db = await openCache(signal).catch(() => undefined);
     }
     let planes: Float32Array[] | undefined;
@@ -102,9 +132,19 @@ export async function pcmPeaks(
       const raw = await source.readBlock(first, end - first, signal);
       signal.throwIfAborted();
       let reuse = false;
-      if (db) {
+      let hash: Uint8Array | undefined;
+      if (identify) {
         try {
-          const hash = await digest(raw.bytes);
+          ({hash, identity} = await identify(raw.bytes, block, end === frames));
+        } catch {
+          // Plain overviews still work if Web Crypto is unavailable.
+          identify = undefined;
+          db?.close();
+          db = cache = undefined;
+        }
+      }
+      if (db && hash) {
+        try {
           // The first block locates a candidate only. Names, paths, mtimes
           // and opening silence are never used as proof of a match.
           if (!cache) {
@@ -177,6 +217,7 @@ export async function pcmPeaks(
       }
     }
     signal.throwIfAborted();
+    if (identity) identities.set(source, identity);
     return {min, max};
   } finally {
     db?.close();

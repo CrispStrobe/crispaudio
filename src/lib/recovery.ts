@@ -3,6 +3,7 @@ import {prepareDecodedAudio} from './audioImport';
 import {validMixVersions} from './mixVersions';
 import {validProjectNativeEffects} from './nativeEffects';
 import {inspectPcmWav} from './pcmWav';
+import {pcmLink, restorePcmLinks, type PcmLink, type LocatePcm} from './pcmLinks';
 import {projectSourceIds, validateFrozenProjectAudio} from './projectFile';
 import {encodeSourceBufferWav, sourceWavBlocks} from './wavExport';
 
@@ -16,6 +17,9 @@ interface RecoverySource {
   // Embedded audio in v4. Earlier snapshots used the source ID as the media key.
   mediaId?: string;
   frames?: number;
+  // v5 links never have an embedded media key or a native path.
+  pcmLink?: PcmLink;
+  duration?: number;
 }
 interface Snapshot {project: TimelineProject; sources: RecoverySource[]; savedAt: string}
 
@@ -26,9 +30,9 @@ const savedMedia = new WeakMap<AudioBuffer, string>();
 
 function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    // Preserve existing stores. Readers that assume one key per source must
-    // not silently open a project whose aliases share a single WAV.
-    const request = indexedDB.open('crispaudio-recovery', 4);
+    // Preserve v1–4 stores. Older readers would interpret a file link
+    // as a legacy audio key and could play unrelated media under its ID.
+    const request = indexedDB.open('crispaudio-recovery', 5);
     request.onupgradeneeded = () => {
       for (const store of ['audio', 'snapshot']) {
         if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store);
@@ -104,7 +108,10 @@ export async function cacheRecovery(project: TimelineProject, sources: Map<strin
       if (!source) throw new Error('Recovery: missing audio source');
       const {name, provenance, buffer} = source;
       const path = '__TAURI_INTERNALS__' in window ? source.filePath : undefined;
-      if (path) {
+      if (source.regions) {
+        metadata.push({id, name, pcmLink: pcmLink(source), duration: source.duration,
+          sampleRate: source.sampleRate, channels: source.channels});
+      } else if (path) {
         metadata.push({id, name, path, sampleRate: source.sampleRate, channels: source.channels, provenance});
       } else {
         const mediaId = keys.get(buffer) ?? await stage(db, buffer);
@@ -152,7 +159,7 @@ async function readSnapshot(db: IDBDatabase) {
     if (source.mediaId !== undefined && (source.path || !source.mediaId || typeof source.mediaId !== 'string')) {
       throw new Error('Invalid recovery media reference');
     }
-    if (!source.path) keys.add(source.mediaId ?? source.id);
+    if (!source.path && source.pcmLink === undefined) keys.add(source.mediaId ?? source.id);
   }
   const media = new Map<string, Blob>();
   await Promise.all([...keys].map(async key => {
@@ -207,14 +214,19 @@ async function restoreBuffer(ctx: BaseAudioContext, source: RecoverySource, blob
   return decoder.decodeAudioData(bytes);
 }
 
-export async function loadRecovery(ctx: BaseAudioContext, signal = new AbortController().signal) {
+export async function loadRecovery(ctx: BaseAudioContext, signal = new AbortController().signal, locatePcm?: LocatePcm) {
   signal.throwIfAborted();
   const db = await database();
   const {snapshot, media} = await readSnapshot(db).finally(() => db.close());
+  const links = await restorePcmLinks(snapshot.sources, signal, locatePcm);
   const sources = new Map<string, AudioSource>();
   const decoded = new Map<string, AudioSource>();
   for (const source of snapshot.sources) {
     signal.throwIfAborted();
+    if (source.pcmLink) {
+      sources.set(source.id, links.get(source.id)!);
+      continue;
+    }
     const key = source.path ? undefined : source.mediaId ?? source.id;
     let audio = key === undefined ? undefined : decoded.get(key);
     if (!audio) {

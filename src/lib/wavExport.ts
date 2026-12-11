@@ -121,6 +121,15 @@ export async function encodeSourceChannelsWav(channels:Float32Array[],sampleRate
  return encodeWavWorker(channels,sampleRate,32,'ieee-float',signal);
 }
 
+/** Pull one frame-aligned window. Fill every sample, including silence.
+ * The planes may share storage and are transferred after this call. */
+export interface StreamingPcm {
+  length: number;
+  sampleRate: number;
+  numberOfChannels: number;
+  fill(first: number, planes: Float32Array[], signal: AbortSignal): Promise<void>;
+}
+
 /**
  * Stream an immutable mono/stereo source through the existing float encoder.
  * Each pull transfers one frame-aligned block. Include the 56-byte RIFF/fact
@@ -128,7 +137,7 @@ export async function encodeSourceChannelsWav(channels:Float32Array[],sampleRate
  * blocks are valid only until the next pull.
  */
 export async function* sourceWavBlocks(
-  buffer: AudioBuffer, signal: AbortSignal, ownership: 'owned' | 'borrowed' = 'owned',
+  buffer: AudioBuffer | StreamingPcm, signal: AbortSignal, ownership: 'owned' | 'borrowed' = 'owned',
   container: 'riff' | 'rf64' = 'riff',
 ): AsyncGenerator<Uint8Array<ArrayBuffer>> {
   signal.throwIfAborted();
@@ -143,27 +152,34 @@ export async function* sourceWavBlocks(
       (!rf64 && dataBytes + header - 8 > 0xffffffff)) {
     throw new Error('Invalid float WAV source or RIFF size');
   }
-  const blockFrames = Math.floor((1024 * 1024 - header) / stride);
+  // Shorter pulls bound both resampling scratch and mixer latency on the UI thread.
+  const blockFrames = 'fill' in buffer ? 32768 : Math.floor((1024 * 1024 - header) / stride);
   let reusable: ArrayBuffer | undefined;
   for (let start = 0; start < length; start += blockFrames) {
     signal.throwIfAborted();
     const frames = Math.min(blockFrames, length - start);
-    const copy = (block: Float32Array<ArrayBuffer>, c: number) => {
-      if (buffer.copyFromChannel) buffer.copyFromChannel(block, c, start);
-      else {
-        const samples = buffer.getChannelData(c);
-        if (samples.length !== length) throw new Error('Truncated WAV channel');
-        block.set(samples.subarray(start, start + frames));
+    const fill = async (planes: Float32Array<ArrayBuffer>[]) => {
+      if ('fill' in buffer) {
+        await buffer.fill(start, planes, signal);
+        signal.throwIfAborted();
+        return;
       }
+      planes.forEach((block, c) => {
+        if (buffer.copyFromChannel) buffer.copyFromChannel(block, c, start);
+        else {
+          const samples = buffer.getChannelData(c);
+          if (samples.length !== length) throw new Error('Truncated WAV channel');
+          block.set(samples.subarray(start, start + frames));
+        }
+      });
     };
     if (start) {
       // No repeated RIFF header or slice. Pack both planes into a single
       // transferable and reuse the returned bytes after the sink releases them.
       const size = frames * stride;
       const pcm: ArrayBuffer = reusable?.byteLength === size ? reusable : new ArrayBuffer(size);
-      for (let c = 0; c < numberOfChannels; c++) {
-        copy(new Float32Array(pcm, c * frames * 4, frames), c);
-      }
+      await fill(Array.from({length: numberOfChannels}, (_, c) =>
+        new Float32Array(pcm, c * frames * 4, frames)));
       const result = await runCodec({type: 'float-block', pcm, channels: numberOfChannels}, [pcm], signal);
       signal.throwIfAborted();
       if (result.type !== 'encoded' || result.bytes.byteLength !== size) {
@@ -173,11 +189,9 @@ export async function* sourceWavBlocks(
       if (ownership === 'borrowed') reusable = result.bytes;
       continue;
     }
-    const channelData = Array.from({ length: numberOfChannels }, (_, c) => {
-      const channel = new Float32Array(frames);
-      copy(channel, c);
-      return channel.buffer;
-    });
+    const planes = Array.from({length: numberOfChannels}, () => new Float32Array(frames));
+    await fill(planes);
+    const channelData = planes.map(channel => channel.buffer);
     const result = await runCodec({
       type: 'wav', mode: 'ieee-float', channelData, sampleRate, bitDepth: 32,
     }, channelData, signal);

@@ -1,3 +1,4 @@
+import i18n from 'i18next';
 import {validProjectNativeEffects} from '../lib/nativeEffects';
 import {validMixVersions} from '../lib/mixVersions';
 import { cacheRecovery, loadRecovery } from '../lib/recovery';
@@ -19,6 +20,7 @@ interface AutosaveData {
   savedAt: string;
   project: ReturnType<typeof useProjectStore.getState>['project'];
   linked?: string;
+  needsRelink?: boolean;
 }
 
 export function useAutosave() {
@@ -64,9 +66,11 @@ export function useAutosave() {
         savedAt: new Date().toISOString(),
         project,
       };
-      if ('__TAURI_INTERNALS__' in window) {
-        const used = projectSourceIds(project);
-        const sources = new Map([...useProjectStore.getState().sources].filter(([id]) => used.has(id)));
+      const used = projectSourceIds(project);
+      if ([...used].some(id => state.sources.get(id)?.regions)) {
+        data.needsRelink = true;
+      } else if ('__TAURI_INTERNALS__' in window) {
+        const sources = new Map([...state.sources].filter(([id]) => used.has(id)));
         if (sources.size === used.size && [...sources.values()].every((source) => source.filePath)) {
           data.linked = serializeProject(project, sources, 'linked');
         }
@@ -116,7 +120,7 @@ export function restoreAutosave(): boolean {
     const raw = localStorage.getItem(AUTOSAVE_KEY);
     if (!raw) return false;
     const data: AutosaveData = JSON.parse(raw);
-    if(!validProjectNativeEffects(data.project)||!validMixVersions(data.project)||data.project.tracks.some(t=>t.freeze))return false;
+    if(data.needsRelink||!validProjectNativeEffects(data.project)||!validMixVersions(data.project)||data.project.tracks.some(t=>t.freeze))return false;
     useProjectStore.getState().loadProjectState(data.project, new Map());
     return true;
   } catch {
@@ -139,7 +143,14 @@ export function hasRecoverableAutosave(): boolean {
 export async function restoreAutosaveAudio(ctx: BaseAudioContext, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
   const data: AutosaveData = JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || '{}');
-  const restored = data.linked?await deserializeProject(data.linked, ctx):await loadRecovery(ctx, signal);
+  const current = useProjectStore.getState();
+  const restored = data.linked
+    ? await deserializeProject(data.linked, ctx, undefined, undefined, signal)
+    : await loadRecovery(ctx, signal);
   signal?.throwIfAborted();
-  useProjectStore.getState().loadProjectState(restored.project, new Map([...useProjectStore.getState().sources,...restored.sources]));
+  const state = useProjectStore.getState();
+  if (state.project !== current.project || state.sources !== current.sources) {
+    throw new Error(i18n.t('usability.importProjectChanged'));
+  }
+  state.loadProjectState(restored.project, new Map([...state.sources, ...restored.sources]));
 }
