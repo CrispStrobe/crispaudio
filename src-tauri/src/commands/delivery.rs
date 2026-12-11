@@ -50,12 +50,12 @@ fn rewrite(value: &mut Value, replacements: &HashMap<String, String>) {
         _ => {}
     }
 }
-fn document(json: &str) -> Result<Value, String> {
+fn document(json: &str, max_version: u64) -> Result<Value, String> {
     let doc: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     if doc["format"] != "crispaudio-project"
         || !doc["version"]
             .as_u64()
-            .is_some_and(|version| (1..=4).contains(&version))
+            .is_some_and(|version| (1..=max_version).contains(&version))
     {
         return Err("Unsupported project".into());
     }
@@ -63,7 +63,7 @@ fn document(json: &str) -> Result<Value, String> {
 }
 #[tauri::command]
 pub fn review_project_media(json: String) -> Result<Value, String> {
-    let doc = document(&json)?;
+    let doc = document(&json, 4)?;
     let mut refs = BTreeSet::new();
     paths(&doc, &mut refs);
     Ok(
@@ -72,7 +72,9 @@ pub fn review_project_media(json: String) -> Result<Value, String> {
 }
 #[tauri::command]
 pub fn resolve_project_media(json: String, project_path: String) -> Result<String, String> {
-    let mut doc = document(&json)?;
+    // Resolution preserves v5 freezes and v6 file-picker references.
+    // Native collection and review only understand ordinary path links.
+    let mut doc = document(&json, 6)?;
     let parent = Path::new(&project_path)
         .parent()
         .ok_or("No project directory")?;
@@ -92,7 +94,7 @@ pub fn resolve_project_media(json: String, project_path: String) -> Result<Strin
 }
 /// Bookmarked identities can recover moved sources after a Mac app relaunch.
 fn restore_project_media(json: String) -> Result<String, String> {
-    let doc = document(&json)?;
+    let doc = document(&json, 6)?;
     restore_document(doc, |path| {
         #[cfg(target_os = "macos")]
         {
@@ -123,7 +125,7 @@ fn restore_document(
     serde_json::to_string(&doc).map_err(|e| e.to_string())
 }
 fn collect(json: &str, directory: &Path) -> Result<String, String> {
-    let mut doc = document(json)?;
+    let mut doc = document(json, 4)?;
     let mut refs = BTreeSet::new();
     paths(&doc, &mut refs);
     // Full preflight happens before creating any destination.
@@ -489,7 +491,7 @@ mod tests {
     }
     #[test]
     fn current_and_legacy_project_paths_resolve_on_open() {
-        for version in 1..=4 {
+        for version in 1..=6 {
             let json=json!({"format":"crispaudio-project","version":version,"sources":[{"path":"media/source.wav"}]}).to_string();
             let root = root();
             let project = root.join("project.crispaudio.json");

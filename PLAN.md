@@ -26,18 +26,99 @@ Preserve frame and sample accuracy and report each unsupported mapping before Ap
 | IX-11 | Editor integration | Qualify optional official APIs, CLI and web paths, including file-based fallback. |
 | IX-12 | External acceptance | Publish a versioned reader/writer matrix with real playback and sync results. |
 
-**11 December 2026** — The [OTIO profile](docs/DELIVERY.md#otio-cut-exchange)
-and [FCP 7 XML profile](docs/DELIVERY.md#final-cut-pro-7-xml) share the same
-project mapping, media review and one-step Undo. IX-03 reads flat xmeml v4/v5
-and writes v5. XML review shows rounding, including audio offsets. OTIO keeps
-subframe audio. Source and sequence clocks are independent. See the
-[verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
-for the tested subsets and reader limitations.
+**11 December 2026** — [OTIO](docs/DELIVERY.md#otio-cut-exchange),
+[FCP 7 XML](docs/DELIVERY.md#final-cut-pro-7-xml) and
+[FCPXML](docs/DELIVERY.md#modern-final-cut-pro-xml) share media review,
+reports and one-step Undo. IX-03 now includes two-clip picture dissolves,
+linear sound crossfades and qualified Premiere source ticks. IX-04a reads
+1.9–1.11 documents and bundle manifests and writes 1.10 documents with
+connected lanes. IX-04b flattens selected containers on import.
+[IX-05a](docs/DELIVERY.md#cmx-3600-picture-edls) adds picture EDL
+review, reel and file clock correction, a lane selector and CMX export.
+[IX-05b](docs/DELIVERY.md#avid-ale-media-logs) reads and writes separate
+media logs with editable mappings. [IX-06](docs/DELIVERY.md#linked-pcm-aaf)
+reads and writes linked PCM AAF directly on desktop.
+[IX-06d](docs/DELIVERY.md#trimmed-aaf-packages) adds cancellable native
+consolidation, preview and lossless WAVs with actual head and tail counts.
+[IX-06c](docs/DELIVERY.md#embedded-pcm-and-split-mono) adds self-contained
+trimmed PCM, extraction and optional split, left-only and right-only delivery.
+[IX-06e](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions) streams
+up to 1,984 MiB of embedded PCM through the desktop writer and extractor.
+[IX-08](docs/DELIVERY.md#portable-edit-packages) collects complete originals
+once for any combination of OTIO, FCPXML and linked AAF. A moved package
+can regenerate all included edits from verified media in place.
+[IX-08e](docs/DELIVERY.md#single-file-otioz-audio) extends IX-08b with
+direct OTIOZ import. Review one copy of each recording and add the edit
+in a single operation. Choose rendered audio or verified originals with
+editable constant speed on export. Both schemas pass the stereo mix checks.
+[IX-08f.1–4](docs/TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery)
+stream ZIP and WAV data in blocks up to 1 MiB. Desktop saves use private
+staging and a no-replace rename. Imports decode into the final AudioBuffers.
+IX-08f.5 reads ZIP64 size and offset fields within the 64 MiB limit.
+IX-08f.6 measures isolated Chromium processes at
+[three archive sizes](scripts/measure-otioz-memory.py).
+[IX-08f.7–13](docs/TIMELINE_INTERCHANGE.md#ix-08f713--file-backed-recordings-and-large-output)
+adds [file-backed audition and excerpt import](docs/DELIVERY.md#use-part-of-a-long-wav-or-rf64-recording),
+incremental peaks and verified IndexedDB caching. [Recovery](scripts/verify-otioz-recovery.py)
+shares immutable media, restores Float32 samples in blocks and verifies
+a second export after reload. The ZIP64 writer and Rust index checks
+pass independent fixtures. The explicit RF64 encoder passes four hours
+of stereo PCM. The [built editor](scripts/verify-pcm-regions.py) can
+preview and insert the end of a four-hour file. Independent excerpts
+are limited to 32 MiB each. Keep ZIP32 production output and the 64 MiB
+archive cap.
 
-**Next** — Verify real Premiere and Resolve returns, including linked stereo,
-tail length, muted tracks, J/L cuts and picture order. Follow with simple
-dissolves, tick-accurate audio qualification and a separate FCPXML profile.
-Rust evaluation, AAF, native Premiere import and rendered sync checks remain open.
+[IX-08f.14–20](docs/TIMELINE_INTERCHANGE.md#ix-08f1420--linked-timeline-audio)
+adds [full recordings on the timeline](docs/DELIVERY.md#link-an-entire-recording),
+frame-based lookahead and seeks, the Web Audio mixer, direct stereo WAV
+or RF64 export for plain tracks, project v6 links and recovery v5.
+Keep native ZIP64 publication, stateful offline DSP, sustained playback
+and device-specific admission open. A simulated clock or a generated
+four-hour file alone cannot qualify a physical machine.
+
+The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
+implementations, 102 exchange cases and a deliberate one-sample mismatch.
+[IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain
+and compressed .prproj files. [IX-07b](docs/DELIVERY.md#review-premiere-cuts)
+imports selected normal-speed A/V cuts, explicit links and sequence markers.
+IX-07c optionally expands compatible child sequences, preserving parent trims
+and mute. Stills and unsupported nests need rendered replacements.
+[IX-04c](docs/DELIVERY.md#synchronized-clips-and-camera-angles) imports
+selected same-rate synchronized clips and multicam switches. Review the
+source hierarchy and selected angles before flattening them to editable cuts.
+[IX-04d](docs/DELIVERY.md#returning-the-original-final-cut-hierarchy)
+can return the original compound, synchronized and multicam structure
+after renaming or relinking an otherwise matching edit.
+[IX-09a](docs/DELIVERY.md#editable-audio-levels) adds static clip gain to
+both XML formats, independent linear edge fades to modern FCPXML and
+editable clip levels, fades, track volume and gain automation to OTIO
+through versioned CrispAudio metadata. Review imported levels and
+format-specific omissions before Apply or export. The [curve tests](scripts/verify-fade-curves.py)
+compare short, overlapping and resumed fades before and after OTIOZ
+round trips. Web Audio now initializes the first sample at the fade level.
+[IX-09b](docs/DELIVERY.md#aaf-levels-and-fades) exchanges editable AAF
+gain, mute, linear edge fades, track volume and automation. Choose separate
+faders, combined envelopes or dry cuts. Check the reader-specific losses
+in the [AAF matrix](docs/AAF_LIBRARY_EVALUATION.md#editable-gain).
+[IX-09c](docs/DELIVERY.md#constant-speed-otio-audio) supports independent
+OTIO audio at constant speed. Return rendered WAVs or verify originals
+for editable Clip.1 and Clip.2 effects. Video speed and ramps remain open.
+See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
+for exact coverage and omissions.
+
+**Next** — Run the [slate and stereo return exercise](docs/TIMELINE_INTERCHANGE.md#editor-return-exercise)
+in Premiere, Resolve and Final Cut. Check real dissolves and ticks independently.
+Open linked, consolidated and embedded AAFs in actual DAWs. Check both
+channels, split panning, one-sample slips and actual handles. Test the
+extraction picker, moved packages and long recordings on each desktop OS.
+Check Mac-to-Windows and Windows-to-Mac moves. Compare real XML gain,
+mute and fade returns with the [stereo references](docs/TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
+Verify real DAW gain and compare actual Final Cut angle switches
+against a continuous external recording. Picture packaging, larger archives
+and OMF 2 remain open. For IX-07b/c compare more native
+Premiere projects with matching editor-exported XML and OTIO files,
+especially mixed camera audio and nested timelines. Verify ALE in Media Composer. Desktop
+picker tests on each OS and full rendered sync qualification remain open.
 
 MPL-2.0 dependencies are accepted alongside MIT, BSD and Apache-2.0. Keep
 CrispAudio MIT and fulfil MPL obligations for covered files. The
@@ -336,14 +417,16 @@ and test counts do not describe the current application.
 
 The user's 16 October direction is recording, editing, restoration, mixing and
 audio/video finishing. CometBeat owns music composition/instruments/sequencing;
-CrisperWeaver owns ASR/TTS generation and model management. TTS creation is removed
-in 0.13.22; existing generated clips, transcript import/editing and captions remain.
-ASR launch/setup and its app commands are removed in 0.13.25. Transcript import,
-word editing and old aligned projects remain. CrispASR audio tasks (separation, speech
-regeneration, pause tightening, beat detection) are in scope through the in-process
-C-ABI loader in docs/CRISPASR_AUDIO.md; ASR/TTS creation is not. The independent CLI keeps its existing
-external-helper command for compatibility; do not expand it or build a second
-music composition environment.
+CrisperWeaver remains the broader ASR/TTS workbench and owns TTS creation. TTS
+creation is removed from CrispAudio in 0.13.22; existing generated clips, transcript
+import/editing and captions remain. ASR launch/setup was retired in 0.13.25 and is
+re-exposed through the external CrispASR CLI for word-timed transcription, optional
+VAD and per-recording speaker labels. The GUI streams long audio in bounded chunks,
+requires a lawful-basis/consent affirmation and uses no speaker database. Transcript
+import, word editing and old aligned projects remain. CrispASR audio tasks (separation,
+speech regeneration, pause tightening, beat detection) are in scope through the
+in-process C-ABI loader in docs/CRISPASR_AUDIO.md; TTS creation is not. Do not build
+a second music composition environment.
 
 The [current comparison and gap inventory](docs/DAW_GAP_ANALYSIS.md) covers
 ocenaudio, Ardour, LMMS, openDAW, Waveform, MusE, REAPER and Cubase. Implemented
@@ -496,7 +579,8 @@ Software PCM/synthetic capture pass; this adds no physical device qualification.
 Next: continued source audition/restoration and recording workflow work,
 with external-device/plugin acceptance when the relevant hardware is available.
 
-Local 0.13.25 removes the ASR launch/setup GUI and app bridge. Shared guarded
+Local 0.13.25 removed the ASR launch/setup GUI and app bridge (word-timed ASR is
+later re-exposed through the external CrispASR CLI). Shared guarded
 transcript import supports desktop and browser/mobile file selection, preserves
 source and project clocks and adds a layout guard for genuine word-timed mix
 imports. The current CrisperWeaver standard JSON exporter omits words: its cues
@@ -1232,6 +1316,13 @@ an opacity fade; reopen and export the same composition without moving its sound
 Completion example: deliver the interview with speaker names, opening/closing title
 and corrected German captions. Native picture export includes the selected text
 and graphics; sidecar captions remain separately available.
+
+Follow-up graphics track (see [GRAPHICS_ROADMAP.md](GRAPHICS_ROADMAP.md)):
+- project-owned artwork manifests, relinking and reproducible SVG/PPTX conversion;
+- a proper canvas editor (Konva/react-konva spike) for groups, snapping, shapes,
+  diagonal Bauchbinden, text boxes and presets, editing the same CLI JSON;
+- cross-platform MP4 graphics via pre-rendered RGBA PNG + FFmpeg overlay (or a
+  wgpu compositor), with platform encoders and explicit licensing gates.
 
 ### M5 — Record directly into the arrangement
 

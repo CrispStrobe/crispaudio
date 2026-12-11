@@ -35,6 +35,8 @@ export interface TimelineProject {
   /** Editorial clock origin for exchange. Clip positions remain sequence-relative. */
   sequenceStartSeconds?: number;
   sequenceDropFrame?: boolean;
+  /** A sanitized FCPXML template and the original source bindings for a hierarchy return. */
+  fcpxmlHierarchy?: {version: 1; template: string; sourceIds: string[]};
   snapGrid?: number; // seconds, 0 disables the time grid
   video?: {
     multicamGroups?:MulticamGroup[];
@@ -113,7 +115,11 @@ export interface SourceClock {
   height?: number;
 }
 
+/** Editorial cut within an incoming overlap. Only used for matched dissolves on export. */
+export type DissolveAlignment = 'start' | 'center' | 'end';
+
 export interface AudioSegment {
+  dissolveAlignment?: DissolveAlignment;
   sourceClock?: SourceClock;
   nativeEffects?:NativeEffect[];
   sourceEdit?:SourceEdit;
@@ -161,10 +167,9 @@ export type EffectType =
   | 'highshelf'
   | 'compressor';
 
-export interface AudioSource {
+interface AudioSourceMetadata {
   id: string;
   name: string;
-  buffer: AudioBuffer;
   peaks: { min: Float32Array; max: Float32Array };
   duration: number;
   sampleRate: number;
@@ -172,6 +177,12 @@ export interface AudioSource {
   provenance?: { path: string; offset: number; rate: number };
   filePath?: string;
 }
+
+// Each source has exactly one PCM owner. Never use a tiny placeholder
+// AudioBuffer for a long recording. Its duration would lie to every consumer.
+export type ResidentAudioSource = AudioSourceMetadata & {buffer: AudioBuffer; regions?: never};
+export type LinkedAudioSource = AudioSourceMetadata & {regions: import('../lib/pcmRegions').PcmRegions; buffer?: never};
+export type AudioSource = ResidentAudioSource | LinkedAudioSource;
 
 export interface TimelineSelection {
   /** Explicit header selection also represents empty tracks. */
@@ -195,6 +206,7 @@ export interface VideoColor { enabled: boolean; exposure: number; contrast: numb
 export interface MulticamGroup {id:string;name:string;start:number;end:number;syncHistoryIndex:number;angles:{id:string;name:string;clip:VideoClip;sourceOffset:number}[]}
 export interface SourceTranscript {id:string;sourceId:string;name:string;cues:TranscriptCue[]}
 export interface VideoClip {
+  dissolveAlignment?: DissolveAlignment;
   name?: string;
   sourceClock?: SourceClock;
   multicam?:{groupId:string;angleId:string;clockOffset:number};
@@ -219,6 +231,7 @@ export interface VideoClip {
 export interface VideoTrack { id:string; name:string; visible:boolean; locked:boolean; rippleEnabled:boolean }
 export interface PictureKeyframe {easing?:'linear'|'step'|'ease-in'|'ease-out'|'ease-in-out';time:number;x:number;y:number;scale:number;rotation:number;opacity:number}
 export interface PictureComposition {
+  fillCrop?:boolean;
   x:number;y:number;scale:number;rotation:number;opacity:number;
   crop:{left:number;top:number;right:number;bottom:number};
   keyframes?:PictureKeyframe[];
@@ -234,7 +247,7 @@ export interface SyncDecision { at: string; reference: string; tracks: { id: str
 
 export interface TitleStyle {
   font:string;size:number;align:'left'|'center'|'right';color:string;
-  background:string;backgroundOpacity:number;boxWidth:number;lineHeight:number;
+  background:string;backgroundOpacity:number;boxWidth:number;lineHeight:number;slant?:number;
 }
 export interface GraphicClip {
   id:string;type:'title'|'image';name:string;startTime:number;duration:number;

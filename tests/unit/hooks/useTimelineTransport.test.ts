@@ -132,3 +132,33 @@ it.each([false,true])('joins source cleanup before compatible arrangement, respe
  if(cancel)act(()=>useProjectStore.getState().setIsPlaying(false));
  await act(async()=>release());expect(resume).toHaveBeenCalledTimes(cancel?0:1);expect(engine.play).toHaveBeenCalledTimes(cancel?0:1);hook.unmount();
 });
+
+it('holds position during initial file reads, reschedules seeks and ignores a superseded failure', async () => {
+  const first = Promise.withResolvers<boolean>(), second = Promise.withResolvers<boolean>();
+  const playStreaming = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const streaming = {...engine, playStreaming, playbackAnchor: () => ({frame: 105 * 48000, timeline: 12})};
+  const ref = {current: streaming as unknown as TimelineEngine};
+  const state = useProjectStore.getState();
+  const clip = {id: 'c', trackId: 't', sourceId: 'a', startTime: 0, duration: 20, effects: []};
+  const track = {id: 't', segments: [clip], volume: 1, muted: false, solo: false, pan: 0};
+  useProjectStore.setState({project: {...state.project, tracks: [track]} as typeof state.project,
+    sources: new Map([['a', {regions: {}}]]) as typeof state.sources});
+  const hook = renderHook(() => useTimelineTransport(ref, audio));
+  await act(async () => { state.setIsPlaying(true); });
+  expect(playStreaming).toHaveBeenCalledWith(expect.anything(), 2, 20, expect.any(Function));
+  currentTime = 103;
+  tick();
+  expect(useProjectStore.getState().playheadPosition).toBe(2);
+  act(() => state.setPlayheadPosition(12));
+  expect(playStreaming).toHaveBeenLastCalledWith(expect.anything(), 12, 20, expect.any(Function));
+  await act(async () => { first.reject(new Error('stale')); second.resolve(true); });
+  tick();
+  expect(useProjectStore.getState().playheadPosition).toBe(12);
+  currentTime = 106;
+  tick();
+  expect(useProjectStore.getState().playheadPosition).toBe(13);
+  expect(engine.play).not.toHaveBeenCalled();
+  act(() => playStreaming.mock.calls[1][3](new Error('ejected')));
+  expect(useProjectStore.getState().isPlaying).toBe(false);
+  hook.unmount();
+});

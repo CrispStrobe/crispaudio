@@ -11,6 +11,84 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  interchange:
+    name: Editorial interchange
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python3 -m pip install opentimelineio==0.18.1 pyaaf2==1.7.1 otio-aaf-adapter==2.0.0 otio-cmx3600-adapter==1.0.0 otio-ale-adapter==1.1.0 otio-fcp-adapter==1.0.0
+      - run: python3 scripts/test-fcpxml-bundle.py
+      - run: python3 scripts/test-aaf-pcm.py
+      - run: python3 scripts/test-aaf-exchange.py
+      - run: python3 scripts/verify-edl-aaf.py
+        if: ${{ !cancelled() }}
+      - run: node scripts/verify-edl-day.mjs
+      - run: python3 scripts/verify-otio.py
+      - run: python3 scripts/test-xmeml-levels.py
+      - run: python3 scripts/test-fcpxml-levels.py
+      - run: python3 scripts/test-fcpxml-angles.py
+      - run: python3 scripts/compare-levels.py --self-test
+      - run: python3 scripts/verify-premiere-cuts.py
+      - run: python3 scripts/verify-ale.py
+      - run: python3 scripts/verify-fcpxml.py ModernXml.test_compound_trims ModernXml.test_bundle_reopen
+        if: ${{ !cancelled() }}
+      - run: npx vite build
+      - run: python3 -m pip install playwright==1.62.0
+      - run: python3 -m playwright install chromium --only-shell
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked --manifest-path aaf/Cargo.toml --example exchange --example portable --example otioz
+      - run: python3 scripts/test-portable.py aaf/target/debug/examples/portable
+      - run: python3 scripts/test-aaf-levels.py aaf/target/debug/examples/exchange --otio
+      - run: python3 scripts/verify-level-renders.py --native aaf/target/debug/examples/exchange
+      - run: python3 scripts/verify-otio-speed.py
+      - run: python3 scripts/verify-otioz.py --near-limit --native aaf/target/debug/examples/otioz
+      - run: node scripts/verify-otioz-zip64.mjs --native aaf/target/debug/examples/otioz
+      - run: python3 scripts/verify-pcm-regions.py --minutes 10
+      - run: python3 scripts/verify-pcm-peaks.py --minutes 10
+      - run: python3 scripts/verify-fade-curves.py
+      - run: node scripts/verify-linked-playback.mjs
+      - run: python3 scripts/verify-linked-timeline.py
+      - run: python3 scripts/verify-streaming-mixdown.py
+        if: ${{ !cancelled() }}
+      - run: python3 scripts/verify-exchange-browser.py
+        env:
+          AAF_EXCHANGE_NATIVE: aaf/target/debug/examples/exchange
+
+  native-aaf:
+    name: Linked PCM AAF cross-readers
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install pyaaf2==1.7.1
+      - run: python3 scripts/aaf-dictionary.py && git diff --exit-code -- aaf/dictionary.aaf
+      - run: cargo test --locked --manifest-path aaf/Cargo.toml
+      - run: cargo build --locked --manifest-path aaf/Cargo.toml --example exchange
+      - run: python3 scripts/test-native-aaf.py aaf/target/debug/examples/exchange
+      - run: python3 scripts/test-embedded-aaf.py aaf/target/debug/examples/exchange
+      - run: python3 scripts/verify-craft-aaf.py --native aaf/target/debug/examples/exchange
+
   media-cli:
     name: Media CLI integration
     runs-on: ubuntu-latest
@@ -88,6 +166,9 @@ jobs:
       - name: Mac signature regression checks
         if: runner.os == 'macOS'
         run: python3 tests/release/test_macos_signing_actual.py
+
+      - name: AAF package and filesystem tests
+        run: cargo test --manifest-path aaf/Cargo.toml --target-dir src-tauri/target --locked
 
       - name: Native helper cache regression tests
         run: cargo test --manifest-path scripts/native-helper-build/Cargo.toml --target-dir src-tauri/target --locked

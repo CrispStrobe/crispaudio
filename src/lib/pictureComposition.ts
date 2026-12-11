@@ -1,5 +1,5 @@
 import type {PictureComposition,PictureKeyframe,TimelineProject,VideoClip,VideoTrack} from '../types/audio';
-export const DEFAULT_PICTURE:PictureComposition={x:0,y:0,scale:1,rotation:0,opacity:1,crop:{left:0,top:0,right:0,bottom:0}};
+export const DEFAULT_PICTURE:PictureComposition={fillCrop:false,x:0,y:0,scale:1,rotation:0,opacity:1,crop:{left:0,top:0,right:0,bottom:0}};
 export const LEGACY_PICTURE_TRACK='picture';
 export function pictureTracks(video:TimelineProject['video']):VideoTrack[]{return video?video.tracks?[...video.tracks]:[{id:LEGACY_PICTURE_TRACK,name:'',visible:true,locked:video.locked??false,rippleEnabled:video.rippleEnabled??true}]:[];}
 export const pictureTrackId=(clip:VideoClip)=>clip.videoTrackId??LEGACY_PICTURE_TRACK;

@@ -22,7 +22,7 @@ export function SampleSessions(){
    const built=buildSampleSession(kind,new OfflineAudioContext(2,1,48000),t);
    let videoBytes:Uint8Array|undefined;if(built.project.video){const response=await fetch(sampleVideoUrl,{signal:active.signal});if(!response.ok)throw new Error('samples.failed');videoBytes=new Uint8Array(await response.arrayBuffer());if(videoBytes.byteLength<32)throw new Error('samples.failed');}
    if(isTauri()){
-    for(const source of built.sources.values()){active.signal.throwIfAborted();const wav=await encodeAudioBufferWav(source.buffer,32);source.filePath=await invoke<string>('persist_recording',new Uint8Array(await wav.arrayBuffer()));}
+    for(const source of built.sources.values()){active.signal.throwIfAborted();if(!source.buffer)throw new Error('samples.failed');const wav=await encodeAudioBufferWav(source.buffer,32);source.filePath=await invoke<string>('persist_recording',new Uint8Array(await wav.arrayBuffer()));}
     if(built.project.video){const {appDataDir,join}=await import('@tauri-apps/api/path');const {writeFile}=await import('@tauri-apps/plugin-fs');const path=await join(await appDataDir(),`sample-${crypto.randomUUID()}.mp4`);await writeFile(path,videoBytes!);built.project.video.path=path;built.project.video.session.video.path=path;}
    }
    active.signal.throwIfAborted();const state=useProjectStore.getState();if(state.project!==snapshot||useUIStore.getState().timelineRecording)throw new Error('samples.changed');

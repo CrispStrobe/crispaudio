@@ -75,7 +75,7 @@ export function VoiceEffectsModal() {
       .find((s) => s.id === segmentId);
     if (!segment) return null;
     const source = store.sources.get(segment.sourceId);
-    if (!source) return null;
+    if (!source?.buffer) return null;
 
     // Extract the segment's portion of the source buffer
     const sr = source.buffer.sampleRate;

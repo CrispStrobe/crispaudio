@@ -57,7 +57,7 @@ export const NativeRecordingRecovery={
  importTakes:importRecoveredTakes,
  insert(review:RecoveryReview,current:TimelineProject,sources:Map<string,AudioSource>,takeName:string,crossfade:number){
   const {result,snapshot,loaded}=review;
-  if([...loaded.values()].some(source=>source.buffer.sampleRate!==48000&&!source.filePath))throw new Error('recording.recoveryReview');
+  if([...loaded.values()].some(source=>!source.buffer||source.buffer.sampleRate!==48000&&!source.filePath))throw new Error('recording.recoveryReview');
   return publishNativeRecordingGroup(result.directory,result.manifest,loaded,snapshot,current,sources,takeName,crossfade,undefined,result.incomplete);
  }
 };

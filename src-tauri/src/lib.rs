@@ -103,6 +103,18 @@ pub fn run() {
         .manage(commands::recording_conversions::ConversionFiles::default())
         .manage(crispaudio_media::native_snapshot::Snapshots::default());
     #[cfg(desktop)]
+    let builder = builder
+        .manage(commands::otioz::Transfers::default())
+        .on_page_load(|webview, page| {
+            // Reloading drops the uploader and its token without destroying
+            // the window. Discard only this webview's unfinished save.
+            if matches!(page.event(), tauri::webview::PageLoadEvent::Started) {
+                webview
+                    .state::<commands::otioz::Transfers>()
+                    .close_owner(webview.label());
+            }
+        });
+    #[cfg(desktop)]
     let builder = builder.on_menu_event(|app, event| {
         use tauri::Emitter;
         if let Some(action) = event.id().as_ref().strip_prefix("ca-") {
@@ -167,6 +179,36 @@ pub fn run() {
             audio_export::export_wav_binary,
             project::save_project,
             project::persist_cached_media,
+            #[cfg(desktop)]
+            commands::aaf::import_linked_aaf,
+            #[cfg(desktop)]
+            commands::aaf::extract_aaf,
+            #[cfg(desktop)]
+            commands::aaf::cancel_aaf_extraction,
+            #[cfg(desktop)]
+            commands::aaf::export_linked_aaf,
+            #[cfg(desktop)]
+            commands::aaf::preview_aaf_package,
+            #[cfg(desktop)]
+            commands::aaf::export_aaf_package,
+            #[cfg(desktop)]
+            commands::aaf::cancel_aaf_package,
+            #[cfg(desktop)]
+            commands::portable::preview_portable,
+            #[cfg(desktop)]
+            commands::portable::preview_relink,
+            #[cfg(desktop)]
+            commands::portable::export_portable,
+            #[cfg(desktop)]
+            commands::portable::cancel_portable,
+            #[cfg(desktop)]
+            commands::otioz::otioz_begin,
+            #[cfg(desktop)]
+            commands::otioz::otioz_write,
+            #[cfg(desktop)]
+            commands::otioz::otioz_publish,
+            #[cfg(desktop)]
+            commands::otioz::otioz_cancel,
             commands::delivery::review_project_media,
             commands::delivery::resolve_project_media,
             commands::delivery::collect_project_media,
@@ -199,6 +241,13 @@ pub fn run() {
             commands::crispasr::crispasr_status,
             commands::crispasr::crispasr_process,
             commands::crispasr::crispasr_analyze,
+            commands::crispasr::crispasr_asr_chunk,
+            commands::crispasr::crispasr_asr_finish,
+            commands::crispasr::crispasr_asr_cancel,
+            commands::crispasr::crispasr_transcribe_path,
+            commands::graphics::prepare_graphic,
+            commands::titles::title_templates,
+            commands::titles::title_install,
             media::desktop_media_available,
             media::probe_media,
             media::cancel_media_job,
@@ -251,6 +300,10 @@ fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
                 .state::<commands::recording_conversions::ConversionFiles>()
                 .close_owner(window.label());
         }
+        #[cfg(desktop)]
+        if let Some(transfers) = window.try_state::<commands::otioz::Transfers>() {
+            transfers.close_owner(window.label());
+        }
         window
             .state::<commands::plugins::PluginStreams>()
             .close_owner(window.label());
@@ -268,6 +321,10 @@ fn shutdown_resources(app: &tauri::AppHandle) {
         // Audio owners close before potentially blocking file cleanup.
         app.state::<commands::recording_conversions::ConversionFiles>()
             .shutdown();
+    }
+    #[cfg(desktop)]
+    if let Some(transfers) = app.try_state::<commands::otioz::Transfers>() {
+        transfers.shutdown();
     }
     app.state::<commands::plugins::PluginStreams>().shutdown();
 }

@@ -8,6 +8,7 @@ mod compressor;
 mod distortion;
 mod ducking;
 pub mod export_staging;
+pub mod graphic_assets;
 mod graphics;
 pub mod jobs;
 mod limiter;
@@ -24,6 +25,7 @@ pub mod native_snapshot;
 pub mod plugin_stream;
 pub mod project_edit;
 pub mod retime;
+pub mod titles;
 mod reverb;
 mod routing;
 #[cfg(target_os = "macos")]

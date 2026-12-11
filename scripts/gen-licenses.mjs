@@ -100,6 +100,11 @@ entries.push({name:'hound (Rust WAV I/O)',version:'3.5.1',license:'Apache-2.0',r
 entries.push({name:'midir (native MIDI input)',version:'0.11.1',license:'MIT',repository:'https://github.com/Boddlnagg/midir'});
 entries.push({name:'coremidi (MIDI dependency)',version:'0.9.2',license:'MIT',repository:'https://github.com/chris-zen/coremidi'});
 entries.push({name:'coremidi-sys (MIDI dependency)',version:'3.2.1',license:'MIT',repository:'https://github.com/jonas-k/coremidi-sys'});
+entries.push({name:'cfb (Rust compound file storage)',version:'0.14.0',license:'MIT',repository:'https://github.com/mdsteele/rust-cfb'});
+entries.push({name:'pyaaf2 (empty AAF dictionary)',version:'1.7.1',license:'MIT',repository:'https://github.com/markreidvfx/pyaaf2'});
+entries.push({name:'time (AAF timestamps)',version:'0.3.47',license:'MIT',repository:'https://github.com/time-rs/time'});
+entries.push({name:'uuid (AAF identities)',version:'1.23.2',license:'MIT',repository:'https://github.com/uuid-rs/uuid'});
+entries.push({name:'tempfile (AAF publication)',version:'3.27.0',license:'MIT',repository:'https://github.com/Stebalien/tempfile'});
 const outDir = join(root, 'src', 'generated');
 entries.push({name:'glint (vendored codec WASM)',version:'source ce488b4c7e2e (verified WASM rebuild)',license:'MIT; extracted Opus tables: BSD-3-Clause AND BSD-2-Clause',repository:'https://github.com/CrispStrobe/glint'});
 entries.push({name:'libopus tables (via Glint)',version:'1.5.2 (upstream table attribution)',license:'BSD-3-Clause AND BSD-2-Clause',repository:'https://github.com/xiph/opus/tree/v1.5.2'});

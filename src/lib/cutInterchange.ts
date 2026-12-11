@@ -1,6 +1,9 @@
+import {maxSpeedClips, speedWindow} from './interchange/otioSpeed';
 import type { AudioSource, TimelineProject } from '../types/audio';
-import type { CutItem } from './interchange/model';
+import type { CutItem, CutMix, CutTimeline } from './interchange/model';
+import { validCutAudio, validCutMix } from './interchange/audioLevels';
 import { projectCuts } from './interchange/projectCuts';
+import { OTIO_MAX_GAIN_POINTS, otioAudioWarnings } from './interchange/readOtio';
 
 const common = () => ({ metadata: {}, effects: [], markers: [], enabled: true });
 const maxSeconds = 7 * 24 * 3600;
@@ -11,11 +14,26 @@ export function cutInterchange(
   sources: Map<string, AudioSource>,
   schema: 'Clip.1' | 'Clip.2' = 'Clip.1',
   language: 'en' | 'de' = 'en',
+  originalSpeed = false,
 ) {
+  return writeOtio(projectCuts(project, sources, language, 'flat', originalSpeed), schema, language);
+}
+
+export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', language: 'en' | 'de') {
   const message = (en: string, de: string) => language === 'de' ? de : en;
-  const cuts = projectCuts(project, sources, language);
   const fps = cuts.frameRate!, hz = cuts.sampleRate!;
   const media = new Map(cuts.media.map(m => [m.key, m]));
+  let audioClips = 0, mixTracks = 0, gainPoints = 0, speeds = 0;
+  function limit(): never {
+    throw new Error(message('This edit exceeds OTIO import limits. Count gaps as items and each offline clip as a reference.',
+      'Der Schnitt überschreitet die OTIO-Importgrenzen. Pausen zählen als Elemente und Offline-Clips jeweils als eigene Referenz.'));
+  }
+  if (cuts.tracks.length > 128 || cuts.markers.length > 2000 || cuts.media.length > 512) limit();
+  let items = 0, offline = 0;
+  const references = new Set<string>();
+  function invalidAudio(name: string): never {
+    throw new Error(name + ' · ' + message('Invalid OTIO audio settings.', 'Ungültige OTIO-Toneinstellungen.'));
+  }
   // RationalTime.value can be fractional. Preserve off-grid trims and remove
   // arithmetic noise only when the position is already on a frame or sample.
   const time = (seconds: number, rate: number) => {
@@ -44,12 +62,15 @@ export function cutInterchange(
     return marker(m.name, m.start, m.duration);
   });
 
-  const clipItem = (cut: CutItem, rate: number) => {
+  const clipItem = (cut: CutItem, rate: number, sound: boolean) => {
     const source = media.get(cut.mediaKey)!;
+    if (source.url) references.add(cut.mediaKey);
+    else offline++;
+    if (references.size + offline > 512) limit();
     const {url: target, sourceStart, sourceRate, sourceDropFrame, reel} = source;
     const clock = source.kind === 'Audio' ? source.sampleRate ?? rate : sourceRate ?? rate;
     const start = sourceStart ?? 0;
-    const available = sourceStart !== undefined && source.duration !== undefined
+    const available = (cut.speed !== undefined || sourceStart !== undefined) && source.duration !== undefined
       ? range(start, source.duration, clock) : null;
     const reference = {
       metadata: {crispaudio: {
@@ -59,47 +80,103 @@ export function cutInterchange(
       name: source.name, available_range: available,
       ...(target ? { OTIO_SCHEMA: 'ExternalReference.1', target_url: target } : { OTIO_SCHEMA: 'MissingReference.1' }),
     };
+    // Version 1 stores seconds and linear gain factors. Keep native metadata
+    // separate from OTIO effects so readers never apply a guessed effect.
+    const {audio, sourceOffset, duration, linkGroup} = cut;
+    if (audio !== undefined) {
+      if (!sound || source.kind !== 'Audio' || !validCutAudio(audio, duration)) invalidAudio(cut.name);
+      audioClips++;
+    }
+    if (cut.speed !== undefined) {
+      if (!sound || source.kind !== 'Audio' || !source.sampleRate || ++speeds > maxSpeedClips) throw new Error('otio.speedChanged');
+      speedWindow(cut, source.sampleRate);
+      if (source.duration !== undefined && cut.sourceOffset + cut.duration * cut.speed > source.duration + 1e-9) {
+        throw new Error('otio.speedMedia');
+      }
+    }
+    const sourceRange = range(cut.sourceOffset + (available ? start : 0), cut.duration, clock);
+    if (cut.speed !== undefined && available) {
+      // Preserve a fractional origin even when adding a short trim to a
+      // multi-hour clock. Add the verified trim in whole source samples.
+      sourceRange.start_time.value = available.start_time.value + Math.round(cut.sourceOffset * clock);
+    }
     return {
       ...common(), OTIO_SCHEMA: schema, name: cut.name,
-      metadata: cut.linkGroup ? { crispaudio: { link_group: cut.linkGroup } } : {},
-      source_range: range(cut.sourceOffset + (available ? start : 0), cut.duration, clock),
+      ...(cut.speed !== undefined && {effects: [{
+        OTIO_SCHEMA: 'LinearTimeWarp.1', enabled: true, name: '', effect_name: 'LinearTimeWarp', metadata: {},
+        time_scalar: cut.speed,
+      }]}),
+      metadata: audio || linkGroup ? {crispaudio: {
+        ...(linkGroup && {link_group: linkGroup}),
+        ...(audio && {audio: {
+          version: 1, sourceOffset, duration, gain: audio.gain,
+          fadeInDuration: audio.fadeInDuration, fadeOutDuration: audio.fadeOutDuration,
+          fadeInCurve: audio.fadeInCurve, fadeOutCurve: audio.fadeOutCurve,
+        }}),
+      }} : {},
+      source_range: sourceRange,
       ...(schema === 'Clip.2'
         ? { active_media_reference_key: 'DEFAULT_MEDIA', media_references: { DEFAULT_MEDIA: reference } }
         : { media_reference: reference }),
     };
   };
   type Item = ReturnType<typeof gap> | ReturnType<typeof clipItem>;
-  const tracks: { kind: 'Audio' | 'Video'; name: string; enabled: boolean; children: Item[]; OTIO_SCHEMA: string; source_range: null }[] = [];
+  const tracks: {
+    kind: 'Audio' | 'Video'; name: string; enabled: boolean; children: Item[]; OTIO_SCHEMA: string; source_range: null;
+    metadata: {crispaudio?: {mix: CutMix & {version: number; placements?: number[][]}}};
+  }[] = [];
   let longest = 0;
   let lastTrack = 0;
-  for (const {kind, enabled, name, clips} of cuts.tracks) {
+  for (const {kind, enabled, name, clips, mix} of cuts.tracks) {
     const rate = kind === 'Audio' ? hz : fps;
     let cursor = 0;
     const children: Item[] = [];
     for (const cut of clips) {
       if (cut.startTime > cursor + 1e-9) children.push(gap(cut.startTime - cursor, rate));
-      children.push(clipItem(cut, rate));
+      if (items + children.length >= 10000) limit();
+      children.push(clipItem(cut, rate, kind === 'Audio'));
       cursor = cut.startTime + cut.duration;
     }
+    items += children.length;
     if (cursor > longest) {
       longest = cursor;
       lastTrack = tracks.length;
     }
-    tracks.push({...common(), enabled, OTIO_SCHEMA: 'Track.1', kind, name, source_range: null, children});
+    if (mix !== undefined) {
+      if (kind !== 'Audio' || !validCutMix(mix)) invalidAudio(name);
+      gainPoints += mix.automation.length;
+      if (gainPoints > OTIO_MAX_GAIN_POINTS) throw new Error(message(
+        'CrispAudio exports up to 50,000 gain points per OTIO file.',
+        'CrispAudio exportiert bis zu 50.000 Pegelpunkte pro OTIO-Datei.'));
+      mixTracks++;
+    }
+    const metadata = mix ? {crispaudio: {mix: {
+      version: 1, volume: mix.volume, automation: structuredClone(mix.automation),
+      ...(mix.automation.length > 0 && {placements: clips.map(c => [c.startTime, c.sourceOffset, c.duration])}),
+    }}} : {};
+    tracks.push({...common(), metadata, enabled, OTIO_SCHEMA: 'Track.1', kind, name, source_range: null, children});
   }
 
   // One trailing gap is enough to extend the whole stack to its canvas floor.
   const floor = cuts.duration;
   if (tracks.length && floor > longest + 1e-9) {
+    if (items === 10000) limit();
     const track = tracks[lastTrack];
     track.children.push(gap(floor - longest, track.kind === 'Audio' ? hz : fps));
   }
-  const notices = cuts.warnings;
+  // An external adapter can strip item metadata and leave timeline metadata
+  // intact. Carry counts for an advisory comparison on return.
+  const hasAudioSettings = audioClips + mixTracks > 0;
+  const notices = hasAudioSettings ? otioAudioWarnings(language, cuts.warnings) : cuts.warnings;
   return {
     warnings: notices,
     document: {
       OTIO_SCHEMA: 'Timeline.1', name: cuts.name,
-      metadata: { crispaudio: { cut_only: true, warnings: notices, drop_frame: cuts.dropFrame } },
+      metadata: {crispaudio: {
+        cut_only: !hasAudioSettings && !speeds, warnings: notices, drop_frame: cuts.dropFrame,
+        ...(speeds && {audio_speed_clips: speeds}),
+        ...(hasAudioSettings && {audio_settings: {version: 1, clips: audioClips, tracks: mixTracks, points: gainPoints}}),
+      }},
       global_start_time: time(cuts.globalStart, fps),
       tracks: { ...common(), OTIO_SCHEMA: 'Stack.1', name: 'Tracks', source_range: null, markers, children: tracks },
     },

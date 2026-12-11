@@ -18,7 +18,113 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum TitlesCommand {
+    /// List built-in and installed lower-third templates.
+    List,
+    /// Install a .crispatitle folder into the user template library.
+    Install {
+        #[arg(long)]
+        input: String,
+    },
+    /// Resolve one template instance to a graphics JSON fragment.
+    Render {
+        #[arg(long)]
+        template: String,
+        #[arg(long, default_value = "")]
+        name: String,
+        #[arg(long, default_value = "")]
+        role: String,
+        #[arg(long)]
+        start: f64,
+        #[arg(long)]
+        duration: Option<f64>,
+        #[arg(long)]
+        motion: Option<String>,
+        #[arg(long)]
+        output: String,
+    },
+    /// Append a template instance to an existing edit-video JSON.
+    Apply {
+        #[arg(long)]
+        input: String,
+        #[arg(long)]
+        template: String,
+        #[arg(long, default_value = "")]
+        name: String,
+        #[arg(long, default_value = "")]
+        role: String,
+        #[arg(long)]
+        start: f64,
+        #[arg(long)]
+        duration: Option<f64>,
+        #[arg(long)]
+        motion: Option<String>,
+        #[arg(long)]
+        output: String,
+    },
+    /// Apply an array of template instances from JSON to a plan or a new graphics file.
+    Batch {
+        /// Existing edit-video JSON; omitted emits only the graphics tracks.
+        #[arg(long)]
+        input: Option<String>,
+        /// JSON array of { template, name, role, start, duration, motion }.
+        #[arg(long)]
+        data: String,
+        #[arg(long)]
+        output: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum Commands {
+    /// Transcribe a media file or project with CrispASR; word times and speakers stay.
+    Transcribe {
+        #[arg(long)]
+        input: String,
+        #[arg(long)]
+        output: String,
+        #[arg(long)]
+        executable: String,
+        /// Path, `auto`, `auto:q4_k` or a registry/hf-repo GGUF filename.
+        #[arg(long)]
+        model: String,
+        #[arg(long = "asr-backend")]
+        asr_backend: Option<String>,
+        #[arg(long, default_value = "de")]
+        language: String,
+        #[arg(long, default_value = "auto")]
+        aligner: String,
+        #[arg(long)]
+        model_quant: Option<String>,
+        #[arg(long)]
+        hf_repo: Option<String>,
+        #[arg(long)]
+        cache_dir: Option<String>,
+        #[arg(long)]
+        no_auto_download: bool,
+        #[arg(long)]
+        no_words: bool,
+        #[arg(long)]
+        vad: bool,
+        #[arg(long)]
+        diarize: bool,
+        #[arg(long)]
+        diarize_method: Option<String>,
+        #[arg(long)]
+        diarize_embedder: Option<String>,
+        #[arg(long)]
+        diarize_num_speakers: Option<u32>,
+        /// cohere_v2: `verbatim` keeps fillers, `clean` removes them.
+        #[arg(long)]
+        transcript_mode: Option<String>,
+        #[arg(long, default_value_t = 4)]
+        threads: u32,
+        /// Input range on the media/source clock (seconds).
+        #[arg(long)]
+        start: Option<f64>,
+        #[arg(long)]
+        end: Option<f64>,
+    },
     /// Transcribe linked arrangement audio with CrispASR; outputs aligned-word JSON.
     TranscribeProject {
         #[arg(long)]
@@ -33,6 +139,12 @@ enum Commands {
         aligner: String,
         #[arg(long, default_value = "de")]
         language: String,
+        #[arg(long = "asr-backend")]
+        asr_backend: Option<String>,
+        #[arg(long)]
+        vad: bool,
+        #[arg(long)]
+        diarize: bool,
     },
     /// Split audio into stems with an in-process CrispASR separation model.
     SeparateAudio {
@@ -143,12 +255,18 @@ enum Commands {
         #[arg(long)]
         end: Option<f64>,
     },
-    /// Export a picture edit JSON {path, clips}; mix uses the edited timeline clock.
+    /// List, resolve or apply built-in lower-third templates.
+    Titles {
+        #[command(subcommand)]
+        command: TitlesCommand,
+    },
+    /// Export a picture edit JSON {path, clips, graphics, audio}; --mix overrides embedded audio.
     EditVideo {
         #[arg(long)]
         edit: String,
         #[arg(long)]
         output: String,
+        /// Full-clock or trimmed mix; omitted uses the edit JSON's audio cut.
         #[arg(long)]
         mix: Option<String>,
         #[arg(long, default_value_t = 0.0)]
@@ -172,6 +290,23 @@ enum Commands {
         proxy: bool,
         #[arg(long, conflicts_with = "proxy")]
         thumbnail: bool,
+    },
+    /// Convert PNG/JPEG/TIFF/SVG/PDF/PPTX/PPT artwork to title-card PNGs.
+    PrepareGraphic {
+        #[arg(long)]
+        input: String,
+        #[arg(long)]
+        output_dir: String,
+        #[arg(long, default_value_t = 1920)]
+        width: u32,
+        #[arg(long, default_value_t = 1200)]
+        height: u32,
+        /// Export every slide/page instead of one page.
+        #[arg(long)]
+        all_pages: bool,
+        /// 1-based page when --all-pages is omitted.
+        #[arg(long, default_value_t = 1)]
+        page: u32,
     },
     /// Measure sample peak, RMS, activity proxy and a conservative gain suggestion (JSON).
     Levels { input: String },
@@ -221,6 +356,62 @@ fn execute(cli: Cli) -> media::Result<()> {
     }
 
     match cli.command {
+        Commands::Transcribe {
+            input,
+            output,
+            executable,
+            model,
+            asr_backend: backend,
+            language,
+            aligner,
+            model_quant,
+            hf_repo,
+            cache_dir,
+            no_auto_download,
+            no_words,
+            vad,
+            diarize,
+            diarize_method,
+            diarize_embedder,
+            diarize_num_speakers,
+            transcript_mode,
+            threads,
+            start,
+            end,
+        } => {
+            let result = media::asr::transcribe_file(
+                &input,
+                &output,
+                &media::asr::AsrOptions {
+                    executable,
+                    model,
+                    language,
+                    aligner,
+                    backend,
+                    model_quant,
+                    hf_repo,
+                    cache_dir,
+                    auto_download: !no_auto_download,
+                    require_words: !no_words,
+                    vad,
+                    diarize,
+                    diarize_method,
+                    diarize_embedder,
+                    diarize_num_speakers,
+                    transcript_mode,
+                    threads,
+                },
+                start,
+                end,
+            )?;
+            println!(
+                "{}",
+                serde_json::json!({
+                    "output": output,
+                    "segments": result["segments"].as_array().map_or(0, |v| v.len()),
+                })
+            );
+        }
         Commands::TranscribeProject {
             input,
             output,
@@ -228,6 +419,9 @@ fn execute(cli: Cli) -> media::Result<()> {
             model,
             aligner,
             language,
+            asr_backend: backend,
+            vad,
+            diarize,
         } => {
             let document =
                 serde_json::from_slice(&std::fs::read(input).map_err(|e| e.to_string())?)
@@ -240,8 +434,12 @@ fn execute(cli: Cli) -> media::Result<()> {
                 &media::asr::AsrOptions {
                     executable,
                     model,
-                    aligner,
                     language,
+                    aligner,
+                    backend,
+                    vad,
+                    diarize,
+                    ..Default::default()
                 },
             )?;
             use std::io::Write;
@@ -448,11 +646,142 @@ fn execute(cli: Cli) -> media::Result<()> {
                             .into(),
                     );
                 }
-                media::audio_mix::render_pcm_dithered(&doc, &output, depth.parse().unwrap(), dither)?;
+                media::audio_mix::render_pcm_dithered(
+                    &doc,
+                    &output,
+                    depth.parse().unwrap(),
+                    dither,
+                )?;
             } else {
                 media::project_edit::render_project(&doc, &output, video)?;
             }
         }
+        Commands::Titles { command } => match command {
+            TitlesCommand::List => println!(
+                "{}",
+                serde_json::to_string_pretty(&media::titles::all_templates()).unwrap()
+            ),
+            TitlesCommand::Install { input } => {
+                let path = media::titles::install(&input)?;
+                println!("{}", serde_json::json!({"installed": path}));
+            }
+            TitlesCommand::Render {
+                template,
+                name,
+                role,
+                start,
+                duration,
+                motion,
+                output,
+            } => {
+                let instance = media::titles::TitleInstance {
+                    template,
+                    name,
+                    role,
+                    start,
+                    duration: duration.unwrap_or(0.0),
+                    motion,
+                };
+                let track = media::titles::render_track(&instance)?;
+                let doc = serde_json::json!({"graphics": [track]});
+                write_new_json(&output, &doc)?;
+                println!("{}", serde_json::json!({"output": output}));
+            }
+            TitlesCommand::Apply {
+                input,
+                template,
+                name,
+                role,
+                start,
+                duration,
+                motion,
+                output,
+            } => {
+                let instance = media::titles::TitleInstance {
+                    template,
+                    name,
+                    role,
+                    start,
+                    duration: duration.unwrap_or(0.0),
+                    motion,
+                };
+                let track = media::titles::render_track(&instance)?;
+                let mut doc: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(&input).map_err(|e| e.to_string())?)
+                        .map_err(|e| e.to_string())?;
+                if !doc["graphics"].is_array() {
+                    doc["graphics"] = serde_json::json!([]);
+                }
+                let index = doc["graphics"].as_array().map_or(0, |tracks| tracks.len()) + 1;
+                let mut value = serde_json::to_value(track).map_err(|e| e.to_string())?;
+                value["id"] = serde_json::json!(format!("titles-{index}"));
+                if let Some(clips) = value["clips"].as_array_mut() {
+                    for (clip_index, clip) in clips.iter_mut().enumerate() {
+                        clip["id"] = serde_json::json!(format!("title-{index}-{}", clip_index + 1));
+                    }
+                }
+                doc["graphics"]
+                    .as_array_mut()
+                    .ok_or("Invalid graphics")?
+                    .push(value);
+                write_new_json(&output, &doc)?;
+                println!("{}", serde_json::json!({"output": output}));
+            }
+            TitlesCommand::Batch {
+                input,
+                data,
+                output,
+            } => {
+                let bytes = std::fs::read(&data).map_err(|e| e.to_string())?;
+                let instances: Vec<media::titles::TitleInstance> =
+                    if data.to_ascii_lowercase().ends_with(".csv") {
+                        media::titles::parse_csv(&String::from_utf8_lossy(&bytes))?
+                    } else {
+                        let parsed: serde_json::Value =
+                            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                        parsed
+                            .as_array()
+                            .or_else(|| parsed["titles"].as_array())
+                            .ok_or("Title data must be an array or {titles:[...]}")?
+                            .iter()
+                            .map(|item| {
+                                serde_json::from_value(item.clone()).map_err(|e| e.to_string())
+                            })
+                            .collect::<std::result::Result<Vec<_>, String>>()?
+                    };
+                if instances.is_empty() {
+                    return Err("No title instances in data".into());
+                }
+                let mut doc: serde_json::Value = match input {
+                    Some(path) => serde_json::from_slice(
+                        &std::fs::read(path).map_err(|e| e.to_string())?,
+                    )
+                    .map_err(|e| e.to_string())?,
+                    None => serde_json::json!({"graphics": []}),
+                };
+                if !doc["graphics"].is_array() {
+                    doc["graphics"] = serde_json::json!([]);
+                }
+                let count = instances.len();
+                for instance in instances {
+                    let track = media::titles::render_track(&instance)?;
+                    let index = doc["graphics"].as_array().map_or(0, |tracks| tracks.len()) + 1;
+                    let mut value = serde_json::to_value(track).map_err(|e| e.to_string())?;
+                    value["id"] = serde_json::json!(format!("titles-{index}"));
+                    if let Some(clips) = value["clips"].as_array_mut() {
+                        for (clip_index, clip) in clips.iter_mut().enumerate() {
+                            clip["id"] = serde_json::json!(format!("title-{index}-{}", clip_index + 1));
+                        }
+                    }
+                    doc["graphics"]
+                        .as_array_mut()
+                        .ok_or("Invalid graphics")?
+                        .push(value);
+                }
+                write_new_json(&output, &doc)?;
+                println!("{}", serde_json::json!({"output": output, "titles": count}));
+            }
+        },
         Commands::EditVideo {
             edit,
             output,
@@ -475,13 +804,27 @@ fn execute(cli: Cli) -> media::Result<()> {
                 .iter()
                 .map(|c| c.start_time + c.duration)
                 .fold(edit.duration.unwrap_or(0.0), f64::max);
+            // A CLI cut plan can carry its own excerpt mix, so no GUI-rendered
+            // full-clock mix is needed. The temporary WAV lives for the export.
+            let audio_temp = if let Some(audio) = edit.audio.as_ref() {
+                let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
+                let mix = folder.path().join("cut.wav");
+                media::video_edit::render_audio_cut(audio, &mix.to_string_lossy())?;
+                Some((folder, mix))
+            } else {
+                None
+            };
+            let (mix_path, trimmed) = match (&audio_temp, mix) {
+                (Some((_, path)), _) => (Some(path.to_string_lossy().into_owned()), false),
+                (None, mix) => (mix, mix_is_trimmed),
+            };
             media::video_edit::export_edit(
                 &edit,
                 &output,
-                mix.as_deref(),
+                mix_path.as_deref(),
                 start,
                 end.unwrap_or(total),
-                mix_is_trimmed,
+                trimmed,
             )?;
             println!("{}", serde_json::json!({"output":output}));
         }
@@ -497,6 +840,24 @@ fn execute(cli: Cli) -> media::Result<()> {
                 media::prepare_asset(&input, &output, proxy)?;
             }
             println!("{}", serde_json::json!({"output":output}));
+        }
+        Commands::PrepareGraphic {
+            input,
+            output_dir,
+            width,
+            height,
+            all_pages,
+            page,
+        } => {
+            let outputs = media::graphic_assets::prepare(
+                &input,
+                &output_dir,
+                width,
+                height,
+                all_pages,
+                page,
+            )?;
+            println!("{}", serde_json::json!({"outputs":outputs}));
         }
         Commands::Loudness { input } => println!(
             "{}",
@@ -583,6 +944,17 @@ fn analysis_audio(input: &str) -> media::Result<media::crispasr::Audio> {
     } else {
         media::crispasr::read_audio(input)
     }
+}
+
+fn write_new_json(output: &str, value: &serde_json::Value) -> media::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)
+        .map_err(|e| e.to_string())?;
+    file.write_all(serde_json::to_string_pretty(value).unwrap().as_bytes())
+        .map_err(|e| e.to_string())
 }
 
 fn write_json(output: &str, value: &serde_json::Value) -> media::Result<()> {

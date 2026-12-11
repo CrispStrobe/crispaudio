@@ -1,3 +1,5 @@
+import type { DissolveAlignment, FadeCurve, GainPoint } from '../../types/audio';
+
 /** All intervals are half-open in seconds, independent of the sequence timecode. */
 export type CutKind = 'Audio' | 'Video';
 export interface CutMedia {
@@ -16,21 +18,59 @@ export interface CutMedia {
   width?: number;
   height?: number;
 }
+/** Linear amplitude, independent edge durations in seconds. A dissolve owns
+ * the facing edges instead. Do not apply that gain ramp a second time. */
+export interface CutAudio {
+  gain: number;
+  fadeInDuration: number;
+  fadeOutDuration: number;
+  fadeInCurve: FadeCurve;
+  fadeOutCurve: FadeCurve;
+}
+/** Fader and pre-fader gain envelope. Times are absolute on the project timeline. */
+export interface CutMix {
+  volume: number;
+  automation: GainPoint[];
+}
+/** Source hierarchy for review and report only. Each repeated placement gets
+ * its own ID. Clocks describe the part visible through all enclosing edits. */
+export interface CutContainer {
+  id: number;
+  parent?: number;
+  kind: 'ref-clip' | 'sync-clip' | 'mc-clip';
+  name: string;
+  ref?: string;
+  startTime: number;
+  duration: number;
+  sourceStart: number;
+  videoAngle?: string;
+  audioAngle?: string;
+}
 export interface CutItem {
+  /** OTIO LinearTimeWarp. Duration is timeline time, input consumes duration × speed. */
+  speed?: number;
+  containerId?: number;
+  audio?: CutAudio;
   name: string;
   mediaKey: string;
   startTime: number;
   sourceOffset: number;
   duration: number;
   linkGroup?: string;
+  /** Incoming picture dissolve or linear audio crossfade. Both ranges include the handles. */
+  dissolve?: {duration: number; alignment: DissolveAlignment};
 }
 export interface CutTrack {
+  mix?: CutMix;
   kind: CutKind;
   name: string;
   enabled: boolean;
   clips: CutItem[];
 }
 export interface CutTimeline {
+  /** Restricted return graph. Asset IDs parallel media, including both parts of one A/V source. */
+  fcpxmlHierarchy?: {template: string; assets: string[]};
+  containers?: CutContainer[];
   name: string;
   /** Background picture track first. */
   tracks: CutTrack[];

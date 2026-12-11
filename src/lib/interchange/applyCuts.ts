@@ -3,6 +3,9 @@ import { LEGACY_PICTURE_TRACK, pictureTracks, validPictureTracks } from '../pict
 import { timelineDuration } from '../timelineView';
 import { validateVideoClips, videoClips, videoSources } from '../videoEditing';
 import type { CutItem, CutKind, CutTimeline } from './model';
+import {validCutAudio, validCutMix} from './audioLevels';
+import type {PreparedSpeed} from './otioSpeed';
+import { fitsDissolve } from './dissolves';
 
 interface Choice {
   id: string;
@@ -56,9 +59,22 @@ export function matchCutMedia(cuts: CutTimeline, project: TimelineProject, sourc
   return bindings;
 }
 
+/** Keep a graph only when it describes the complete destination edit. */
+export function canRetainFcpxHierarchy(cuts: CutTimeline, project: TimelineProject) {
+  return !!cuts.fcpxmlHierarchy && !project.tracks.some(t => t.segments.length) &&
+    !videoClips(project.video).length && !project.video?.tracks?.length &&
+    !project.markers?.length && !project.sections?.length &&
+    (project.minimumDuration ?? 0) <= cuts.duration &&
+    (project.frameRate === undefined || project.frameRate === cuts.frameRate) &&
+    (project.sequenceStartSeconds === undefined || project.sequenceStartSeconds === cuts.globalStart) &&
+    ((project.sequenceStartSeconds === undefined && project.sequenceDropFrame === undefined) ||
+      !!project.sequenceDropFrame === !!cuts.dropFrame);
+}
+
 /** Build an additive edit without touching the project, opening files or changing source ownership. */
 export function applyCuts(
   cuts: CutTimeline, project: TimelineProject, sources: Map<string, AudioSource>, bindings: Map<string, string>,
+  speeds?: ReadonlyMap<CutItem, PreparedSpeed>,
 ): TimelineProject {
   const videoTracks = cuts.tracks.filter(t => t.kind === 'Video');
   if (videoTracks.length && project.video?.locked) throw new Error('otio.locked');
@@ -82,29 +98,46 @@ export function applyCuts(
     if (kind === 'Audio' && reference.channels !== undefined && sources.get(id)?.channels !== reference.channels) {
       throw new Error('otio.channels');
     }
+    const prepared = speeds?.get(item);
+    if (item.speed !== undefined && (kind !== 'Audio' || !prepared || prepared.retime.original.sourceId !== id ||
+        !sources.has(prepared.sourceId))) throw new Error('otio.speedMedia');
     if (![startTime, sourceOffset, duration, source.duration, startTime + duration].every(Number.isFinite)
         || startTime < 0 || sourceOffset < 0 || duration <= 0
-        || sourceOffset + duration > source.duration + 1e-6) throw new Error('otio.bounds');
+        || sourceOffset + (prepared?.retime.original.duration ?? duration) > source.duration + 1e-6) throw new Error('otio.bounds');
     if (linkGroup && !groups.has(linkGroup)) groups.set(linkGroup, crypto.randomUUID());
     const {sourceRate, sourceStart, sourceDropFrame, reel, sampleRate, width, height} = reference;
     const clock = [sourceRate, sourceStart, sourceDropFrame, reel, sampleRate, width, height].some(v => v != null)
       ? {sourceId: id, sourceRate, sourceStart, sourceDropFrame, reel, sampleRate, width, height} : undefined;
     return {
       ...(clock && {sourceClock: clock}),
-      id: crypto.randomUUID(), startTime, sourceOffset, duration, sourceId: id,
+      id: crypto.randomUUID(), startTime, sourceOffset: prepared ? 0 : sourceOffset, duration,
+      sourceId: prepared?.sourceId ?? id, ...(prepared && {retime: prepared.retime}),
       ...(linkGroup && {linkGroup: groups.get(linkGroup)}),
     };
   };
 
   const tracks = [...project.tracks];
   for (const track of cuts.tracks) {
+    if (track.clips.some((clip, i) => clip.dissolve && !fitsDissolve(track.clips[i - 1], clip))) {
+      throw new Error('otio.bounds');
+    }
+    if ((track.mix !== undefined && (track.kind !== 'Audio' || !validCutMix(track.mix))) ||
+        track.clips.some((c, i) => c.audio !== undefined && (track.kind !== 'Audio' ||
+          !validCutAudio(c.audio, c.duration) || (c.dissolve && c.audio.fadeInDuration) ||
+          (track.clips[i + 1]?.dissolve && c.audio.fadeOutDuration)))) throw new Error('otio.invalidLevels');
     if (track.kind !== 'Audio') continue;
     const id = crypto.randomUUID();
     const audio: TimelineTrack = {
-      id, name: track.name, volume: 1, pan: 0, solo: false, muted: !track.enabled,
-      segments: track.clips.map(item => ({
-        ...resolve(item, 'Audio'), trackId: id, name: item.name, color: '#818cf8', effects: [], gain: 1,
-        fadeInDuration: 0, fadeOutDuration: 0, fadeInCurve: 'linear', fadeOutCurve: 'linear',
+      id, name: track.name, volume: track.mix?.volume ?? 1,
+      ...(track.mix?.automation.length && {automation: structuredClone(track.mix.automation)}),
+      pan: 0, solo: false, muted: !track.enabled,
+      segments: track.clips.map((item, i) => ({
+        ...resolve(item, 'Audio'), trackId: id, name: item.name, color: '#818cf8', effects: [], gain: item.audio?.gain ?? 1,
+        ...(item.dissolve && {dissolveAlignment: item.dissolve.alignment}),
+        fadeInDuration: item.dissolve?.duration ?? Math.min(item.duration, item.audio?.fadeInDuration ?? 0),
+        fadeOutDuration: track.clips[i + 1]?.dissolve?.duration ?? Math.min(item.duration, item.audio?.fadeOutDuration ?? 0),
+        fadeInCurve: item.dissolve ? 'linear' : item.audio?.fadeInCurve ?? 'linear',
+        fadeOutCurve: track.clips[i + 1]?.dissolve ? 'linear' : item.audio?.fadeOutCurve ?? 'linear',
       })),
     };
     tracks.push(audio);
@@ -123,7 +156,8 @@ export function applyCuts(
         const {sourceId, ...cut} = resolve(item, 'Video');
         const clip: VideoClip = {
           ...cut, name: item.name, videoTrackId: id, ...(sourceId !== 'legacy-video' && {sourceId}),
-          fadeIn: 0, fadeOut: 0, transition: 'cut', transitionDuration: 0,
+          ...(item.dissolve && {dissolveAlignment: item.dissolve.alignment}),
+          fadeIn: 0, fadeOut: 0, transition: item.dissolve ? 'fade' : 'cut', transitionDuration: item.dissolve?.duration ?? 0,
         };
         clips.push(clip);
       }
@@ -144,6 +178,15 @@ export function applyCuts(
       (project.frameRate === undefined || project.frameRate === cuts.frameRate) &&
       cuts.dropFrame !== undefined && {sequenceDropFrame: cuts.dropFrame}),
   };
+  // A hierarchy describes the whole source project. Never attach one
+  // to an additive edit or carry the preceding graph into a second import.
+  delete next.fcpxmlHierarchy;
+  if (cuts.fcpxmlHierarchy && canRetainFcpxHierarchy(cuts, project)) {
+    const sourceIds = cuts.media.map(m => bindings.get(m.key)!);
+    if (sourceIds.every(id => id && id.length <= 512)) {
+      next.fcpxmlHierarchy = {version: 1, template: cuts.fcpxmlHierarchy.template, sourceIds};
+    }
+  }
   let extent = cuts.duration;
   if (!Number.isFinite(extent) || extent < 0) throw new Error('otio.bounds');
   if (cuts.markers.length) {

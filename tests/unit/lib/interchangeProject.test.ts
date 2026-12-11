@@ -1,13 +1,17 @@
-import {expect, it} from 'vitest';
+import {expect, it, vi} from 'vitest';
 import {applyCuts, matchCutMedia} from '../../../src/lib/interchange/applyCuts';
 import {projectCuts} from '../../../src/lib/interchange/projectCuts';
 import {frameRateLabel, withFrameRate} from '../../../src/lib/interchange/projectClock';
+import {openFcpxml} from '../../../src/lib/interchange/readFcpxml';
+import {writeFcpxml} from '../../../src/lib/interchange/writeFcpxml';
 import {openXmeml} from '../../../src/lib/interchange/readXmeml';
 import {writeXmeml} from '../../../src/lib/interchange/writeXmeml';
 import {readOtio} from '../../../src/lib/interchange/readOtio';
 import {cutInterchange} from '../../../src/lib/cutInterchange';
 import {deserializeProject, serializeProject} from '../../../src/lib/projectFile';
 import type {AudioSource, TimelineProject} from '../../../src/types/audio';
+
+vi.mock('@tauri-apps/plugin-fs', () => ({readFile: async () => new Uint8Array(8)}));
 
 const fps = 30000 / 1001;
 const rate = '<rate><timebase>30</timebase><ntsc>TRUE</ntsc></rate>';
@@ -96,4 +100,44 @@ it('shows short NTSC labels without losing exact frame steps and clears DF on a 
   }
   expect(withFrameRate(p, 25).sequenceDropFrame).toBeUndefined();
   expect(withFrameRate(p, 29.97).sequenceDropFrame).toBe(true);
+});
+
+it('retains a same-camera split edit through FCPXML, Apply, project reopen and export', async () => {
+  const document = `<fcpxml version="1.10"><resources>
+    <format id="f" frameDuration="1/25s" width="1920" height="1080"/>
+    <asset id="c" name="Camera" format="f" start="7200s" duration="10s"
+      hasAudio="1" hasVideo="1" audioChannels="1" audioRate="48000">
+      <media-rep src="file:///Cam.mov"/>
+    </asset></resources><project name="Studio">
+    <sequence format="f" duration="6s" tcStart="3600s"><spine>
+      <gap offset="3600s" duration="1s"/>
+      <asset-clip ref="c" offset="3601s" start="7202s" duration="3s"
+        audioStart="345672001/48000s" audioDuration="4s" audioRole="Boom" videoRole="Base"/>
+      <gap offset="3604s" duration="2s"/>
+    </spine></sequence></project></fcpxml>`;
+  const project = empty(), sources = makeSources();
+  const cuts = openFcpxml(document).read(0);
+  const applied = applyCuts(cuts, project, sources, matchCutMedia(cuts, project, sources));
+  const ctx = {decodeAudioData: async () => buffer} as unknown as BaseAudioContext;
+  const embedded = await deserializeProject(serializeProject(applied, sources), ctx);
+  const separate = writeFcpxml(projectCuts(embedded.project, embedded.sources));
+  expect(separate.warnings.join()).toContain('link groups');
+  expect(separate.text).toContain('__CrispAudio_Offline__');
+  expect(separate.text.match(/<asset-clip /g)).toHaveLength(2);
+  // Linked desktop projects retain the evidence needed to combine both components.
+  const saved = serializeProject(applied, sources, 'linked');
+  vi.stubGlobal('__TAURI_INTERNALS__', {});
+  const restored = await deserializeProject(saved, ctx).finally(() => vi.unstubAllGlobals());
+  const exported = writeFcpxml(projectCuts(restored.project, restored.sources));
+  expect(exported.text.match(/<asset-clip /g)).toHaveLength(1);
+  const result = openFcpxml(exported.text).read(0);
+  expect(result.tracks.map(t => t.name)).toEqual(['Base', 'Boom']);
+  const [camera, audio] = result.tracks.map(t => t.clips[0]);
+  expect(camera.linkGroup).toBeTruthy();
+  expect(audio.linkGroup).toBe(camera.linkGroup);
+  expect(camera).toMatchObject({sourceOffset:2, startTime:1, duration:3});
+  expect(audio.sourceOffset).toBeCloseTo(1.5 + 1/48000, 10);
+  expect(audio.startTime).toBeCloseTo(0.5 + 1/48000, 10);
+  expect(audio.duration).toBe(4);
+  expect(result.duration).toBe(6);
 });

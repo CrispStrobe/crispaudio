@@ -14,6 +14,7 @@ export async function importRecoveredTakes(review:RecoveryReview,current:()=>Sta
  try{
   check();
   for(const [id,source] of loaded){
+   if(!source.buffer)throw new Error('recording.recoveryReview');
    if(source.buffer.sampleRate===48000||source.filePath)continue;
    check();const wav=await encodeAudioBufferWav(source.buffer,32,signal);check();
    if(!token){token=crypto.randomUUID();await invoke<void>('recording_conversion_begin',{token});check();}

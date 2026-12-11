@@ -1,5 +1,6 @@
 import type {SourceClock, TimelineProject} from '../../types/audio';
 import {supportsDropFrame} from './xmemlTime';
+import {isAlignment} from './dissolves';
 
 const ntscLabels = new Map([[23.976, 24000/1001], [29.97, 30000/1001], [59.94, 60000/1001]]);
 
@@ -30,7 +31,9 @@ function validClock(clock?: SourceClock) {
 export function validExchangeClocks(project: TimelineProject) {
   return (project.sequenceDropFrame === undefined || project.sequenceDropFrame === false ||
       (project.sequenceDropFrame === true && supportsDropFrame(project.frameRate))) &&
-    project.tracks.every(track => (track.segments ?? []).every(clip => validClock(clip.sourceClock))) &&
+    project.tracks.every(track => (track.segments ?? []).every(clip => validClock(clip.sourceClock) &&
+      (clip.dissolveAlignment === undefined || isAlignment(clip.dissolveAlignment)))) &&
     (project.video?.clips ?? []).every(clip => validClock(clip.sourceClock) &&
+      (clip.dissolveAlignment === undefined || isAlignment(clip.dissolveAlignment)) &&
       (clip.name === undefined || typeof clip.name === 'string'));
 }

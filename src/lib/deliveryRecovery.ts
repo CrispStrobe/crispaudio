@@ -19,7 +19,7 @@ function complete(tx:IDBTransaction):Promise<void>{return new Promise((resolve,r
 /** Immutable audio is written once; phase/status updates only write small job records. */
 export async function saveDeliveryJob(job:DeliveryJob){
  let snapshotId=references.get(job.plan),document:string|undefined;
- if(!snapshotId){document=documents.get(job.plan);if(!document){const used=projectSourceIds(job.plan.project),sources=new Map([...job.plan.sources].filter(([id])=>used.has(id)));for(const id of used)if(!sources.has(id))throw new Error('delivery.mediaMissing');for(const s of sources.values())if(!s.filePath&&s.buffer.length*s.channels*4>256*1024*1024)throw new Error('delivery.recoveryTooLarge');document=serializeProject(job.plan.project,sources,'linked');}snapshotId=crypto.randomUUID();}
+ if(!snapshotId){document=documents.get(job.plan);if(!document){const used=projectSourceIds(job.plan.project),sources=new Map([...job.plan.sources].filter(([id])=>used.has(id)));for(const id of used)if(!sources.has(id))throw new Error('delivery.mediaMissing');for(const s of sources.values())if(!s.regions&&!s.filePath&&s.buffer.length*s.channels*4>256*1024*1024)throw new Error('delivery.recoveryTooLarge');document=serializeProject(job.plan.project,sources,'linked');}snapshotId=crypto.randomUUID();}
  const {sources:_,...plan}=job.plan;void _;
  const db=await database();try{const tx=db.transaction(['jobs','snapshots'],'readwrite'),done=complete(tx),snapshots=tx.objectStore('snapshots');
   if(document!==undefined)snapshots.add({id:snapshotId,document} satisfies Snapshot);

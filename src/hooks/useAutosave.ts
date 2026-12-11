@@ -1,10 +1,10 @@
+import i18n from 'i18next';
 import {validProjectNativeEffects} from '../lib/nativeEffects';
 import {validMixVersions} from '../lib/mixVersions';
 import { cacheRecovery, loadRecovery } from '../lib/recovery';
 // ---------------------------------------------------------------------------
-// useAutosave — periodically saves timeline project structure to localStorage.
-// Audio buffers are NOT saved (too large); only track/segment layout is stored
-// so the user's arrangement survives accidental page reloads.
+// Keep layout in localStorage. Publish audio and its matching arrangement
+// separately in IndexedDB, retaining the previous snapshot on failure.
 // ---------------------------------------------------------------------------
 
 import { useEffect, useRef } from 'react';
@@ -20,6 +20,7 @@ interface AutosaveData {
   savedAt: string;
   project: ReturnType<typeof useProjectStore.getState>['project'];
   linked?: string;
+  needsRelink?: boolean;
 }
 
 export function useAutosave() {
@@ -30,9 +31,32 @@ export function useAutosave() {
     // Keep success tracking local so remounts always attempt their first save.
     let lastSavedProject: AutosaveData['project'] | undefined;
     let lastSavedGeneration = clearGeneration;
-    let caching=false;
+    let caching = false;
+    let queued: ReturnType<typeof useProjectStore.getState> | undefined;
+    // While one recording is encoding, retain only the latest pending tick.
+    // An edit captured during a long save must still reach IndexedDB, even
+    // if the next interval sees an unchanged layout in localStorage.
+    const publish = async () => {
+      if (caching) return;
+      caching = true;
+      try {
+        while (queued && lastSavedGeneration === clearGeneration) {
+          const {project, sources} = queued;
+          queued = undefined;
+          try {
+            await cacheRecovery(project, sources);
+          } catch (error) {
+            if (lastSavedProject === project) lastSavedProject = undefined;
+            window.dispatchEvent(new CustomEvent('crispaudio-recovery-error', {detail: String(error)}));
+          }
+        }
+      } finally {
+        caching = false;
+      }
+    };
     const save = () => {
-      const { project } = useProjectStore.getState();
+      const state = useProjectStore.getState();
+      const {project} = state;
       if (project === lastSavedProject && lastSavedGeneration === clearGeneration) return;
       // Only save if there are tracks with segments (non-empty project)
       const hasContent = project.tracks.some((t) => t.segments.length > 0)||!!project.video;
@@ -42,18 +66,23 @@ export function useAutosave() {
         savedAt: new Date().toISOString(),
         project,
       };
-      if ('__TAURI_INTERNALS__' in window) {
-        const used = projectSourceIds(project);
-        const sources = new Map([...useProjectStore.getState().sources].filter(([id]) => used.has(id)));
+      const used = projectSourceIds(project);
+      if ([...used].some(id => state.sources.get(id)?.regions)) {
+        data.needsRelink = true;
+      } else if ('__TAURI_INTERNALS__' in window) {
+        const sources = new Map([...state.sources].filter(([id]) => used.has(id)));
         if (sources.size === used.size && [...sources.values()].every((source) => source.filePath)) {
           data.linked = serializeProject(project, sources, 'linked');
         }
       }
       try {
         localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(data));
-        if(typeof indexedDB!=='undefined'&&!caching){caching=true;void cacheRecovery(project,useProjectStore.getState().sources).catch(error=>window.dispatchEvent(new CustomEvent('crispaudio-recovery-error',{detail:String(error)}))).finally(()=>{caching=false;});}
         lastSavedProject = project;
         lastSavedGeneration = clearGeneration;
+        if (typeof indexedDB !== 'undefined') {
+          queued = state;
+          void publish();
+        }
       } catch {
         // localStorage full or unavailable — silently ignore
       }
@@ -67,6 +96,7 @@ export function useAutosave() {
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
+      queued = undefined;
       window.removeEventListener('beforeunload', handleUnload);
     };
   }, []);
@@ -90,7 +120,7 @@ export function restoreAutosave(): boolean {
     const raw = localStorage.getItem(AUTOSAVE_KEY);
     if (!raw) return false;
     const data: AutosaveData = JSON.parse(raw);
-    if(!validProjectNativeEffects(data.project)||!validMixVersions(data.project)||data.project.tracks.some(t=>t.freeze))return false;
+    if(data.needsRelink||!validProjectNativeEffects(data.project)||!validMixVersions(data.project)||data.project.tracks.some(t=>t.freeze))return false;
     useProjectStore.getState().loadProjectState(data.project, new Map());
     return true;
   } catch {
@@ -110,8 +140,17 @@ export function hasRecoverableAutosave(): boolean {
   catch { return false; }
 }
 
-export async function restoreAutosaveAudio(ctx: BaseAudioContext): Promise<void> {
+export async function restoreAutosaveAudio(ctx: BaseAudioContext, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
   const data: AutosaveData = JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || '{}');
-  const restored = data.linked?await deserializeProject(data.linked, ctx):await loadRecovery(ctx);
-  useProjectStore.getState().loadProjectState(restored.project, new Map([...useProjectStore.getState().sources,...restored.sources]));
+  const current = useProjectStore.getState();
+  const restored = data.linked
+    ? await deserializeProject(data.linked, ctx, undefined, undefined, signal)
+    : await loadRecovery(ctx, signal);
+  signal?.throwIfAborted();
+  const state = useProjectStore.getState();
+  if (state.project !== current.project || state.sources !== current.sources) {
+    throw new Error(i18n.t('usability.importProjectChanged'));
+  }
+  state.loadProjectState(restored.project, new Map([...state.sources, ...restored.sources]));
 }

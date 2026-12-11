@@ -102,7 +102,7 @@ it('blocks misleading partial imports when edits change playback timing', () => 
   for (const item of [
     {OTIO_SCHEMA: 'Transition.1'}, {OTIO_SCHEMA: 'Stack.1'}, {OTIO_SCHEMA: 'Unknown.1'},
     {...clip, enabled: false}, {...clip, source_range: null},
-    {...clip, effects: [{OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: 2}]},
+    {...clip, effects: [{OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: -2}]},
     {...clip, effects: [{OTIO_SCHEMA: 'FreezeFrame.1'}]},
     {...clip, media_reference: {OTIO_SCHEMA: 'GeneratorReference.1'}},
   ]) expect(() => parseItems(clip, item, clip)).toThrow(/Track 1, item 2/);

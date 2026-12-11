@@ -129,14 +129,49 @@ Use software fixtures first; external hardware and each platform need separate c
 ## 5. Session efficiency and delivery
 
 The [timeline interchange roadmap](TIMELINE_INTERCHANGE.md) extends this phase
-with IX-00–12. [Delivery](DELIVERY.md#final-cut-pro-7-xml) now reviews OTIO and
-flat FCP 7 XML cuts, reports XML rounding, relinks selected media and adds
-tracks in one Undo step. The XML profile reads v4/v5 and writes v5. The
-[independent checks](TIMELINE_INTERCHANGE.md#verification-matrix) cover timing,
-layers and stereo pairing. Next, compare actual Premiere and Resolve round trips
-against a reference cut list and rendered picture and sound. Connected clips
-in modern FCPXML, AAF audio post and selectively rendered media remain separate
-milestones.
+with IX-00–12. [Delivery](DELIVERY.md#final-cut-pro-7-xml) reviews OTIO,
+xmeml and [modern FCPXML](DELIVERY.md#modern-final-cut-pro-xml), relinks
+selected media and adds tracks in one Undo step. The
+[independent checks](TIMELINE_INTERCHANGE.md#verification-matrix) cover
+basic xmeml dissolves, Premiere source ticks, FCPXML connected lanes and
+sample-level timing. [IX-09a](DELIVERY.md#editable-audio-levels) adds
+reviewed gains, fades and OTIO track envelopes.
+[IX-09b](DELIVERY.md#aaf-levels-and-fades) adds native AAF clip and track
+gain with independent and combined faders. Eighteen Chromium stereo
+renders cover both XML, both OTIO and both processed AAF profiles at three rates.
+Compare real editor returns against the generated
+slate and stereo reference.
+[IX-09c](DELIVERY.md#constant-speed-otio-audio) adds reversible constant
+speed for individual OTIO audio cuts. Check pitch and trim in the target
+editor. Picture retiming and ramps remain open.
+[IX-08b/e](DELIVERY.md#single-file-otioz-audio) exchanges audio-only
+OTIOZ packages up to 64 MiB. Review each complete recording before
+export and import. The default includes rendered speed changes. Verified
+originals with editable speed are optional. Packed and loose OTIO mixes
+matched sample for sample in both schemas at three sample rates.
+
+[CMX 3600](DELIVERY.md#cmx-3600-picture-edls) adds explicit EDL frame
+rates, reel mapping and a single picture lane. Selected nested FCPXML
+containers flatten to cuts. [Synchronized clips and camera switches](DELIVERY.md#synchronized-clips-and-camera-angles)
+retain the selected recordings and report the visible source hierarchy
+before Apply. A [hierarchy return](DELIVERY.md#returning-the-original-final-cut-hierarchy)
+preserves shared compounds and switchable angles for matching edits.
+Verify continuous recorder audio across switches in the
+source editor. [Linked PCM AAF](DELIVERY.md#linked-pcm-aaf)
+supports whole-file links and [native handle consolidation](DELIVERY.md#trimmed-aaf-packages)
+with preview, cancellation and verified publication. [Embedded PCM](DELIVERY.md#embedded-pcm-and-split-mono)
+adds portable AAFs, extraction to numbered WAVs, stereo selection and
+split mono. Both trimmed modes preserve sample-based file origins.
+File-backed transfer and readback support up to 1,984 MiB of embedded PCM.
+[Collect originals](DELIVERY.md#portable-edit-packages) shares complete
+media across linked AAF, OTIO and FCPXML, checks SHA-256 and recreates
+the edits after relocation without duplicating the media.
+[Independent AAF checks](AAF_LIBRARY_EVALUATION.md) cover three binary
+implementations. Delivery also includes [ALE logging](DELIVERY.md#avid-ale-media-logs)
+and [Premiere cut review](DELIVERY.md#review-premiere-cuts) with optional
+recursive expansion of eligible child timelines. Render references remain
+available for nests and stills. Keep real DAW and editor returns, desktop
+picker and relocation checks, OMF 2, pan mapping and selective rendering open.
 
 - Searchable local file/region browser with cancellable audition; portable session
   templates; project snapshots/version comparison and useful navigation.

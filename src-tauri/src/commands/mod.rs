@@ -1,7 +1,15 @@
+#[cfg(desktop)]
+pub mod aaf;
+#[cfg(desktop)]
+pub mod portable;
+#[cfg(desktop)]
+pub mod otioz;
 pub mod audio_export;
 pub mod audio_output;
 pub mod crispasr;
+pub mod graphics;
 pub mod media;
+pub mod titles;
 pub mod native_files;
 pub mod project;
 

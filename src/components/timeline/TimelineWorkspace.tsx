@@ -1,5 +1,8 @@
 import {withFrameRate, frameRateLabel} from '../../lib/interchange/projectClock';
 import {TranscriptImportButton} from './TranscriptImportButton';
+import {TranscriptionPanel} from './TranscriptionPanel';
+import {analysisPcm} from '../../lib/crispasr';
+import {TimelineEngineContext} from './timelineEngineContext';
 import {withTimelineTranscript} from '../../lib/importedTranscript';
 import {NumberField} from './NumberField';
 import {HelpDetails} from '../common/HelpDetails';
@@ -11,6 +14,7 @@ import { computeWaveformPeaks } from '../../audio/utils/audioBufferUtils';
 import { hasRecoverableAutosave, restoreAutosaveAudio } from '../../hooks/useAutosave';
 import { setPreviewProxy } from '../../lib/previewCache';
 import { useEffect, useRef, useState } from 'react';
+import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 import { open } from '../../lib/nativeDialog';
 import { Library, Settings2, Captions, SlidersHorizontal, X, Film, Link2, Unlink, BookmarkPlus, Trash2, Scissors, Download } from 'lucide-react';
@@ -27,6 +31,7 @@ import { isIOSApp } from '../../lib/native';
 export type WorkspaceTab='media'|'edit'|'mix'|'text';
 export function TimelineWorkspace({tab,onTab,onClose}:{tab:WorkspaceTab;onTab:(tab:WorkspaceTab)=>void;onClose:()=>void}){
   const {t}=useTranslation(),project=useProjectStore(s=>s.project),sources=useProjectStore(s=>s.sources),selection=useProjectStore(s=>s.selection);
+  const engine=useContext(TimelineEngineContext);
   const [width,setWidth]=useState(()=>Number(localStorage.getItem('crispaudio-inspector-width'))||300),[error,setError]=useState(''),[busy,setBusy]=useState(false),[withAudio,setWithAudio]=useState(true),[filter,setFilter]=useState(''),[offset,setOffset]=useState(0);
   const [range,setRange]=useState({start:0,end:1}),[micIds,setMicIds]=useState<string[]>([]),[sections,setSections]=useState<MicSection[]>([]),[crossfade,setCrossfade]=useState(.08);
   const [pointDb,setPointDb]=useState(0),[inspectAudio,setInspectAudio]=useState(false);
@@ -52,13 +57,13 @@ export function TimelineWorkspace({tab,onTab,onClose}:{tab:WorkspaceTab;onTab:(t
       {busy&&<div role="status">{t('workspace.working')} <button className="timeline-tool" onClick={()=>abort.current?.abort()}>{t('common.cancel')}</button></div>}
       {tab==='media'&&<>
         <p className="text-gray-400">{t('workspace.mediaHelp')}</p>
-        {hasRecoverableAutosave()&&<button className="timeline-tool" disabled={busy} onClick={()=>void perform(()=>restoreAutosaveAudio(new OfflineAudioContext(2,1,48000)))}>{t('workspace.restore')}</button>}
+        {hasRecoverableAutosave()&&<button className="timeline-tool" disabled={busy} onClick={()=>void perform(signal=>restoreAutosaveAudio(new OfflineAudioContext(2,1,48000),signal))}>{t('workspace.restore')}</button>}
         <ToolButton icon={Film} disabled={!native||busy} label={t('workspace.addVideo')} onClick={()=>void perform(async signal=>{const files=await open({multiple:true,filters:[{name:'Video',extensions:['mp4','mov','mkv','m4v','webm','avi','ogv','mpeg','mpg']}]});for(const path of (Array.isArray(files)?files:files?[files]:[])){signal.throwIfAborted();await importVideo(path,withAudio,signal);}})}/>
         {!native&&<p>{t('sync.desktop')}</p>}
         <label className="flex gap-2 items-center min-h-11"><input type="checkbox" checked={withAudio} onChange={e=>setWithAudio(e.target.checked)}/>{t('workspace.cameraAudio')}</label>
         {videoSources(project.video).map(source=><div className="rounded bg-gray-950 p-2 space-y-2" key={source.id}><p className="break-all">{source.name}</p><p className="text-xs text-gray-400">{source.duration.toFixed(2)} s</p><SourcePicturePreview source={source}/>
         <button disabled={!native||busy} className="timeline-tool" onClick={()=>void perform(async signal=>{const proxy=await mediaJob<string>('prepare_media_asset',{path:source.path,proxy:true},signal);signal.throwIfAborted();setPreviewProxy(source.path,proxy);})}>{t('workspace.proxy')}</button></div>)}
-        {[...sources.values()].map(source=><div key={source.id} className="rounded bg-gray-950 p-2 space-y-2"><p>{source.name}</p><p className="text-xs text-gray-400">{source.duration.toFixed(2)} s · {source.channels} ch · {source.sampleRate} Hz</p><button className="timeline-tool" onClick={()=>{const state=useProjectStore.getState();state.addTrack(source.name);state.importAudioSource(source,state.playheadPosition,useProjectStore.getState().project.tracks.at(-1)!.id);}}>{t('workspace.insertTrack')}</button></div>)}
+        {[...sources.values()].map(source=><div key={source.id} className="rounded bg-gray-950 p-2 space-y-2"><p>{source.name}{source.regions && ' · ' + t('pcmRegion.linked')}</p><p className="text-xs text-gray-400">{source.duration.toFixed(2)} s · {source.channels} ch · {source.sampleRate} Hz</p><button className="timeline-tool" onClick={()=>{const state=useProjectStore.getState();state.addTrack(source.name);state.importAudioSource(source,state.playheadPosition,useProjectStore.getState().project.tracks.at(-1)!.id);}}>{t('workspace.insertTrack')}</button></div>)}
       </>}
       {tab==='edit'&&<>
         <div className="flex flex-wrap gap-2"><ToolButton icon={Link2} label={t('workspace.link')} disabled={ids.length<2} onClick={()=>void run(()=>commit(linkClips(project,ids)))}/><ToolButton icon={Unlink} label={t('workspace.unlink')} disabled={!ids.length} onClick={()=>void run(()=>commit(linkClips(project,ids,true)))}/></div>
@@ -86,15 +91,15 @@ export function TimelineWorkspace({tab,onTab,onClose}:{tab:WorkspaceTab;onTab:(t
         <select className="w-full bg-gray-800 rounded p-2" value={chosenTrack?.id??''} aria-label={t('workspace.microphone')} onChange={e=>setTrackId(e.target.value)}>{project.tracks.map(track=><option key={track.id} value={track.id}>{track.name}</option>)}</select>
         {chosenTrack&&<><button className="timeline-tool" disabled={!native||busy} onClick={()=>void perform(async signal=>{
           const used=[...new Set(chosenTrack.segments.map(c=>c.sourceId))];if(used.length!==1)throw new Error(t('workspace.oneSource'));
-          const source=sources.get(used[0]);if(!source?.filePath)throw new Error(t('workspace.linkedOnly'));
+          const source=sources.get(used[0]);if(source?.regions)throw new Error(t('pcmRegion.editExcerpt'));if(!source?.filePath)throw new Error(t('workspace.linkedOnly'));
           const snapshot=project,path=await mediaJob<string>('prepare_media_asset',{path:source.filePath,proxy:false,denoise:true},signal),{readFile}=await import('@tauri-apps/plugin-fs');const bytes=await readFile(path);signal.throwIfAborted();
           const ctx=new OfflineAudioContext(2,1,48000),buffer=await ctx.decodeAudioData(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength) as ArrayBuffer);signal.throwIfAborted();if(useProjectStore.getState().project!==snapshot)throw new Error(t('sync.changed'));
           if(Math.abs(buffer.duration-source.duration)>1/100)throw new Error(t('workspace.durationChanged'));
-          const id=crypto.randomUUID(),replacement={...source,id,buffer,filePath:path,duration:buffer.duration,sampleRate:buffer.sampleRate,channels:buffer.numberOfChannels,peaks:computeWaveformPeaks(buffer.getChannelData(0),Math.min(8000,Math.ceil(buffer.duration*200)))};
+          const id=crypto.randomUUID(),replacement={...source,regions:undefined,id,buffer,filePath:path,duration:buffer.duration,sampleRate:buffer.sampleRate,channels:buffer.numberOfChannels,peaks:computeWaveformPeaks(buffer.getChannelData(0),Math.min(8000,Math.ceil(buffer.duration*200)))};
           useProjectStore.setState({sources:new Map([...useProjectStore.getState().sources,[id,replacement]]),project:{...project,tracks:project.tracks.map(track=>track.id===chosenTrack.id?{...track,segments:track.segments.map(c=>({...c,sourceId:id}))}:track)},isPlaying:false});
         })}>{t('workspace.denoise')}</button><p className="text-xs text-gray-400">{t('workspace.denoiseHelp')}</p><p className="text-xs text-gray-400">{t('workspace.loudnessHelp')}</p><button disabled={!native||busy} className="timeline-tool" onClick={()=>void perform(async signal=>{
           const used=[...new Set(chosenTrack.segments.map(c=>c.sourceId))];if(used.length!==1)throw new Error(t('workspace.oneSource'));
-          const source=sources.get(used[0]);if(!source?.filePath)throw new Error(t('workspace.linkedOnly'));
+          const source=sources.get(used[0]);if(source?.regions)throw new Error(t('pcmRegion.editExcerpt'));if(!source?.filePath)throw new Error(t('workspace.linkedOnly'));
           const snapshot=project,measurement=await mediaJob<{gain_db:number}>('measure_loudness',{path:source.filePath},signal);signal.throwIfAborted();if(useProjectStore.getState().project!==snapshot)throw new Error(t('sync.changed'));
           useProjectStore.getState().updateTrack(chosenTrack.id,{volume:10**(measurement.gain_db/20)});
         })}>{t('workspace.normalize')}</button><button className="timeline-tool" onClick={()=>useProjectStore.getState().updateTrack(chosenTrack.id,{automation:undefined})}>{t('workspace.clearAutomation')}</button>
@@ -108,6 +113,7 @@ export function TimelineWorkspace({tab,onTab,onClose}:{tab:WorkspaceTab;onTab:(t
       </>}
       {tab==='text'&&<>
         <div className="flex items-center gap-1 flex-wrap"><TranscriptImportButton label={t('workspace.importText')} help={t('spoken.importHelp')} onImport={(text,snapshot)=>commit(withTimelineTranscript(snapshot,text,offset))}/><ToolButton icon={Download} label={t('workspace.exportText')} disabled={!project.transcript?.length} onClick={()=>void run(()=>saveText(transcriptSrt(project.transcript??[]),project.name,'srt'))}/></div>
+        <TranscriptionPanel disabled={busy} getAudio={async()=>{const rate=16000,frames=Math.max(1,Math.round(project.duration*rate));return {rate,frames,read:async(a,b,s)=>{const current=engine?.current;if(!current)throw new Error('crisp.noEngine');const buffer=await current.renderMixRange(project,a/rate,b/rate,s);const mono=await analysisPcm(buffer,rate);const out=new Float32Array(b-a);out.set(mono.subarray(0,Math.min(mono.length,out.length)));return [out];}};}} onResult={result=>{const current=useProjectStore.getState().project;if(current!==project)throw new Error('crisp.changed');commit(withTimelineTranscript(current,JSON.stringify(result),0));}}/>
         <label>{t('workspace.offset')}<NumberField label={t('workspace.offset')} min={-Infinity} step={.001} width="w-24 mx-2" value={offset} onCommit={next=>{setOffset(next);return true;}}/></label>
         <SpokenEditor/>
         <input className="w-full bg-gray-800 rounded p-2" placeholder={t('workspace.search')} aria-label={t('workspace.search')} value={filter} onChange={e=>setFilter(e.target.value)}/>

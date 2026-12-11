@@ -160,3 +160,23 @@ it.each([-1, NaN, Infinity, 604801])('rejects invalid origins and tails of %s se
   expect(() => cutInterchange({...p, sequenceStartSeconds: value}, sources())).toThrow(/time/);
   expect(() => cutInterchange({...p, minimumDuration: value}, sources())).toThrow(/duration/);
 });
+
+it('counts gaps, including the canvas tail, and treats each missing reference separately', () => {
+  const full = project(Array.from({length: 5000}, (_, i) => audio(i + .5, .5)));
+  expect(cutInterchange(full, sources()).document.tracks.children[0].children).toHaveLength(10000);
+  expect(() => cutInterchange({...full, minimumDuration: 5001}, sources())).toThrow(/gaps/);
+  full.tracks[0].segments.push(audio(5000));
+  expect(() => cutInterchange(full, sources(), 'Clip.2')).toThrow(/OTIO import limits/);
+  const offline = project(Array.from({length: 513}, (_, i) => audio(i)));
+  expect(() => cutInterchange(offline, new Map())).toThrow(/offline/);
+});
+
+it('reports only the overlong fade after a split without resetting other controls', () => {
+  const shortened = {...audio(0,.5), gain:.25, fadeInDuration:1, fadeOutDuration:.1};
+  const {document, warnings} = cutInterchange(project([shortened]), sources());
+  expect(warnings.join(' ')).toMatch(/Fade-in exceeds/);
+  expect(readOtio(JSON.stringify(document)).tracks[0].clips[0].audio).toMatchObject({
+    gain:.25, fadeInDuration:0, fadeOutDuration:.1,
+  });
+  expect(shortened.fadeInDuration).toBe(1);
+});

@@ -1,9 +1,23 @@
 # Import transcripts and edit speech
 
-Create transcripts and generated speech in **CrisperWeaver**. CrispAudio imports
-the resulting audio and timed text for captions, editing and mixing. TTS creation
-was removed in 0.13.22; ASR launch/setup controls and their app commands are removed
-in 0.13.25. Existing audio and saved transcripts remain editable.
+Create transcripts with **CrispASR** in the desktop app (Workspace → Text →
+Transcribe, or Source transcript → Transcribe) and import existing timed text
+from CrisperWeaver or other tools. CrispAudio keeps word times for editing,
+captions and mixing. TTS creation was removed in 0.13.22.
+
+## Transcribe in the app
+
+Workspace → Text → **Transcribe with CrispASR** transcribes the current timeline
+mix. Source transcript → **Transcribe with CrispASR** transcribes one original
+recording on its source clock. The default preset is Cohere Transcribe 2 Nano
+Q4_K (0.45B, native 10 ms word times); models download on first use into the
+chosen cache folder. Enable **Speaker labels** for a diarization pass (`foxnose`
+plus WeSpeaker) or **VAD** to split at speech regions. The panel requires an
+explicit lawful-basis/consent affirmation before it starts. Diarization is per
+recording only: it clusters voices within that audio, does not identify people,
+stores no voiceprints and uses no speaker database. The result becomes an
+ordinary word-timed transcript, so the existing word buttons, Keep-text editor,
+Lift/Extract and `keep-words` recipe apply unchanged.
 
 ## Choose the matching clock
 
@@ -78,10 +92,19 @@ Silero voice-activity model through CrispASR's library and shortens them across
 every lane in one reviewed edit. It does not need a transcript. See
 [CrispASR audio tools](CRISPASR_AUDIO.md).
 
-## Existing CLI compatibility
+## CLI compatibility
 
-The independent media CLI retains its existing external ASR helper command for
-scripts. It is not exposed by the app and is not the recommended creation workflow:
+The media CLI exposes the same CrispASR transcription used by the desktop app:
+
+```sh
+crispaudio transcribe --input interview.mp4 --output interview.words.json \
+  --executable /path/to/crispasr \
+  --model cohere-transcribe-2-nano-q4_k.gguf --asr-backend cohere_v2 \
+  --hf-repo cstr/cohere-transcribe-2.0-nano-GGUF:cohere-transcribe-2-nano-q4_k.gguf \
+  --cache-dir /path/to/models --language de --diarize
+```
+
+The older project-only form remains available:
 
 ```sh
 crispaudio transcribe-project --input interview.crispaudio \
@@ -91,8 +114,8 @@ crispaudio transcribe-project --input interview.crispaudio \
 
 Existing word-timed projects also support `edit-project` recipes such as
 `[{"op":"delete-word","wordId":"the-persisted-word-id"}]`. These preserve the
-same all-lane, frame, lock and neighbouring-word rules. The media CLI and its
-external tools/models retain their existing platform and license requirements.
+same all-lane, frame, lock and neighbouring-word rules. The GUI's
+**Export reviewed CLI recipe** writes the resolved `keep-words` IDs.
 
 ## Validation
 

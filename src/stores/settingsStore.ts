@@ -19,9 +19,9 @@ export type SampleRate = (typeof SAMPLE_RATES)[number];
 export type BitDepth = (typeof BIT_DEPTHS)[number];
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
-/** Local file paths only; CrispAudio never downloads or bundles CrispASR models. */
-export interface CrispasrPaths {library:string;separation:string;speech:string;vad:string;beats:string}
-export const EMPTY_CRISPASR:CrispasrPaths={library:'',separation:'',speech:'',vad:'',beats:''};
+/** Local file paths only; CrispAudio never bundles CrispASR models. */
+export interface CrispasrPaths {library:string;separation:string;speech:string;vad:string;beats:string;executable:string;asr:string;asrCache:string}
+export const EMPTY_CRISPASR:CrispasrPaths={library:'',separation:'',speech:'',vad:'',beats:'',executable:'',asr:'',asrCache:''};
 interface SettingsState {
   crispasr:CrispasrPaths;
   setCrispasrPath:(key:keyof CrispasrPaths,path:string)=>void;

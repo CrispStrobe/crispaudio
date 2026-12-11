@@ -6,14 +6,20 @@ restoration scope:
 
 | Task | Typical model | Model licence | Where |
 |---|---|---|---|
+| Speech recognition + word times + speakers | `cohere-transcribe-2-nano-q4_k.gguf`, `parakeet-tdt-0.6b-v3-q4_k.gguf` | Apache-2.0 | Workspace → Text → Transcribe; Source transcript → Transcribe |
 | Stem separation (dialogue/music, 4 stems) | `mel-band-roformer-vocals`, `htdemucs` | MIT | Source editor → CrispASR audio tools |
 | Speech regeneration (generative restoration) | `sidon-v0.1`, `voxcpm2-vae` | MIT / Apache-2.0 | Source editor → CrispASR audio tools |
 | Voice activity → pause tightening | `ggml-silero-v6.2.0.bin` (Silero) | MIT | Workspace → Text → Tighten pauses |
 | Beat/downbeat tracking | `beat-this` (Beat This!) | MIT | Musical grid dialog → Detect beats |
 
-Speech recognition, TTS and translation stay in **CrisperWeaver**; nothing here
-creates transcripts or voices from text. Chord recognition (BTC, CC-BY-NC-SA) is
-deliberately not exposed.
+CrispAudio uses CrispASR both in-process (separation, regeneration, VAD, beats)
+and through its external CLI for speech recognition. The CLI path is deliberate:
+it owns model-registry resolution, `--auto-download`, quantization selection and
+Hugging Face repository overrides, and it can emit word timestamps and speaker
+labels without adding a network/download dependency to the library. Cohere
+Transcribe 2 needs a CrispASR v0.8.57-or-newer CLI; the bundled in-process
+library stays at the pinned revision used by separation/VAD/beats. CrisperWeaver
+remains the broader transcript/TTS/translation workbench.
 
 ## How it is connected
 
@@ -23,8 +29,10 @@ no subprocess, no Cargo dependency on CrispASR and no build-time CMake/ggml step
 so CI and ordinary builds are unchanged. The library is found from, in order: the
 path chosen in the tool, `CRISPASR_LIB`, or a copy beside the executable
 (`../Frameworks` in a Mac bundle); debug builds also try the checkout's
-`src-tauri/generated/crispasr`. Model files are always chosen explicitly;
-CrispAudio never downloads or bundles models. A loaded library is never unloaded:
+`src-tauri/generated/crispasr`. In-process model files are always chosen
+explicitly; the library never downloads or bundles them. The external ASR CLI
+uses its own explicit `--auto-download` and writes into the selected cache
+folder. A loaded library is never unloaded:
 choosing a different library requires a restart. One CrispASR task runs at a time.
 
 Long audio is processed in overlapping chunks (separation 30 s/2 s overlap,
@@ -67,6 +75,18 @@ third-party notices are shown in About.
 
 ## GUI behaviour
 
+- **Transcribe** runs the external CrispASR CLI on the current timeline mix or a
+  chosen source recording. The result keeps native word timestamps and optional
+  speaker labels and is imported as the normal source/timeline transcript, so the
+  existing word editor, Keep-text comparison and `keep-words` recipe work
+  unchanged. The default preset is Cohere Transcribe 2 Nano Q4_K; the CLI
+  downloads it into the chosen cache folder on first use. Diarization defaults to
+  `foxnose` with the WeSpeaker embedder; `--diarize-num-speakers` can pin the
+  count when it is known. VAD is optional. The GUI writes five-minute PCM chunks
+  to the app cache (one temporary WAV per chunk), then joins them and runs ASR,
+  so a long recording does not hit one IPC request limit. It requires an explicit
+  lawful-basis/consent affirmation before starting. Diarization is per recording
+  only: no speaker database, no 1:n identification and no stored voiceprints.
 - **Separate / Regenerate speech** produce an ordinary source-editor draft for
   the selection (processed with 2 s of surrounding context, 5 ms ramps inside each
   selected range, unselected samples and channels bit-identical). A/B audition,
@@ -99,7 +119,20 @@ third-party notices are shown in About.
 ## CLI
 
 ```sh
-export CRISPASR_LIB=/path/to/libcrispasr.dylib   # or pass --crispasr-lib
+# Cohere Transcribe 2 Nano (0.45B, Q4_K), native 10 ms word times.
+# --hf-repo lets the CLI download an unregistered GGUF into --cache-dir.
+crispaudio transcribe --input talk.mp4 --output talk.words.json \
+  --executable /path/to/crispasr \
+  --model cohere-transcribe-2-nano-q4_k.gguf \
+  --asr-backend cohere_v2 \
+  --hf-repo cstr/cohere-transcribe-2.0-nano-GGUF:cohere-transcribe-2-nano-q4_k.gguf \
+  --cache-dir /Volumes/PortableSSD/CrispAudio/models \
+  --language de --diarize --diarize-method foxnose
+
+# A project range, with word times kept on the source clock via crispaudioOffset.
+crispaudio transcribe --input interview.crispaudio --start 120 --end 240 \
+  --output excerpt.words.json --executable /path/to/crispasr \
+  --model parakeet-tdt-0.6b-v3-q4_k.gguf --asr-backend parakeet --language de --vad
 
 crispaudio separate-audio --input mix.wav --model mel-band-roformer-vocals-f16.gguf \
   --output-dir stems/          # stems/mix_vocals.wav, stems/mix_other.wav
@@ -109,6 +142,15 @@ crispaudio speech-regions --input interview.crispaudio \
   --model ggml-silero-v6.2.0.bin --min-pause 0.7 --output speech.json
 crispaudio detect-beats --input song.wav --model beat-this-f16.gguf --output beats.json
 ```
+
+`transcribe` writes a stable `crispaudio-transcript` JSON: `segments` with
+`startTime`/`endTime`, `words` with `startTime`/`endTime`, and optional `speaker`
+labels. The raw CrispASR object is retained under `crispasr`. `--auto-download`
+is on unless `--no-auto-download` is given. `--hf-repo` is the escape hatch for
+models not in CrispASR's registry. `--no-words` accepts text-only output; the
+default requires every non-empty segment to carry word times.
+
+Diarization is per recording only: it clusters voices inside the submitted audio, does not identify people, does not store voiceprints and has no speaker database.
 
 Audio inputs are WAV (any rate, mono/stereo) or other formats through the explicit
 Apple decoder. A `.crispaudio` input is analysed through its native mix. Outputs

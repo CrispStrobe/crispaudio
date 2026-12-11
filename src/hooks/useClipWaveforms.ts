@@ -1,11 +1,14 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
+import {useProjectStore} from '../stores/projectStore';
+import {useUIStore} from '../stores/uiStore';
+import {pcmDetail, type PcmDetail} from '../lib/pcmDetail';
 import type {AudioSource, TimelineTrack} from '../types/audio';
 import {cachedClipWaveform, clipWaveformState, type ClipWaveformState} from '../lib/clipWaveform';
 import {ClipWaveformScheduler, waveformRequest, type WaveformCompletion} from '../lib/clipWaveformScheduler';
 
-export interface ClipWaveformView {state: ClipWaveformState; source?: AudioSource}
+export interface ClipWaveformView {state: ClipWaveformState; source?: AudioSource; detail?: PcmDetail}
 /** Visible clips only; sample continuous edits and discard displaced/unmounted work. */
-export function useClipWaveforms(tracks: TimelineTrack[], sources: Map<string, AudioSource>, start: number, end: number) {
+export function useClipWaveforms(tracks: TimelineTrack[], sources: Map<string, AudioSource>, start: number, end: number, zoom = 0) {
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
   useEffect(() => {
     const update = () => setVisible(document.visibilityState !== 'hidden');
@@ -21,6 +24,34 @@ export function useClipWaveforms(tracks: TimelineTrack[], sources: Map<string, A
   // Equivalent viewport/selection changes must not cancel ongoing DSP.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stable = useMemo(() => requests, [signature]);
+  const [details, setDetails] = useState(new Map<string, PcmDetail>());
+  useEffect(() => {
+    if (!zoom || !stable.some(r => r.source.regions)) return;
+    // Transport transitions own the background read, not a React canvas
+    // subscription. In particular, playhead ticks must never redraw clips.
+    let work: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => { clearTimeout(timer); work?.abort(); };
+    const update = () => {
+      stop();
+      if (useProjectStore.getState().isPlaying || useUIStore.getState().timelineRecording) return;
+      const controller = new AbortController();
+      work = controller;
+      timer = setTimeout(() => {
+        void pcmDetail(stable, start, end, zoom, controller.signal).then(next => {
+          if (!controller.signal.aborted) setDetails(next);
+        }).catch(() => { /* Cancelled or unavailable. Keep the verified overview. */ });
+      }, 120);
+    };
+    const playback = useProjectStore.subscribe((next, prev) => {
+      if (next.isPlaying !== prev.isPlaying) update();
+    });
+    const capture = useUIStore.subscribe((next, prev) => {
+      if (next.timelineRecording !== prev.timelineRecording) update();
+    });
+    update();
+    return () => { playback(); capture(); stop(); };
+  }, [stable, start, end, zoom]);
   const [completed, setCompleted] = useState<Map<string, WaveformCompletion>>(new Map());
   const scheduler = useRef<ClipWaveformScheduler | null>(null);
   useEffect(() => {
@@ -39,6 +70,7 @@ export function useClipWaveforms(tracks: TimelineTrack[], sources: Map<string, A
     const view: ClipWaveformView = cached ? {state: 'ready', source: cached}
       : state !== 'pending' ? {state}
       : done?.key === r.key ? {state: 'source'} : {state: 'pending', source: previous};
+    if (r.source.regions) view.detail = details.get(r.geometry);
     return [r.clip.id, view];
   }));
 }

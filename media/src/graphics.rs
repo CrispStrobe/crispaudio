@@ -12,6 +12,9 @@ pub struct TitleStyle {
     pub background_opacity: f64,
     pub box_width: f64,
     pub line_height: f64,
+    /// Fraction of box width cut diagonally from the bottom-right edge.
+    #[serde(default)]
+    pub slant: f64,
 }
 impl TitleStyle {
     fn valid(&self) -> bool {
@@ -20,7 +23,10 @@ impl TitleStyle {
                 && s.starts_with('#')
                 && s.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
         };
-        ["Arial", "Georgia", "Courier New"].contains(&self.font.as_str())
+        let font_ok = !self.font.trim().is_empty()
+            && self.font.chars().count() <= 120
+            && !self.font.chars().any(char::is_control);
+        font_ok
             && self.size.is_finite()
             && (0.01..=0.3).contains(&self.size)
             && ["left", "center", "right"].contains(&self.align.as_str())
@@ -32,6 +38,8 @@ impl TitleStyle {
             && (0.1..=1.0).contains(&self.box_width)
             && self.line_height.is_finite()
             && (1.0..=2.0).contains(&self.line_height)
+            && self.slant.is_finite()
+            && (0.0..=0.45).contains(&self.slant)
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -148,4 +156,33 @@ pub fn json_duration(video: &serde_json::Value) -> f64 {
                 .map(|c| c["end"].as_f64().unwrap_or(0.0)),
         )
         .fold(0.0, f64::max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn style(slant: f64) -> TitleStyle {
+        TitleStyle {
+            font: "Avenir Next".into(),
+            size: 0.04,
+            align: "left".into(),
+            color: "#ffffff".into(),
+            background: "#0f6e5c".into(),
+            background_opacity: 0.9,
+            box_width: 0.6,
+            line_height: 1.3,
+            slant,
+        }
+    }
+    #[test]
+    fn diagonal_slant_is_bounded_and_optional_for_old_files() {
+        assert!(style(0.12).valid());
+        assert!(!style(0.46).valid());
+        let old: TitleStyle = serde_json::from_value(serde_json::json!({
+            "font":"Arial","size":0.04,"align":"left","color":"#ffffff",
+            "background":"#000000","backgroundOpacity":0.8,"boxWidth":0.6,"lineHeight":1.3
+        }))
+        .unwrap();
+        assert_eq!(old.slant, 0.0);
+    }
 }

@@ -1,11 +1,15 @@
 import type {GraphicClip,TimelineProject,TitleStyle,TranscriptCue,VideoClip} from '../types/audio';
 import {validPicture,DEFAULT_PICTURE} from './pictureComposition';
 import {transcriptSrt} from './transcript';
-export const TITLE_FONTS=['Arial','Georgia','Courier New'] as const;
-export const DEFAULT_TITLE:TitleStyle={font:'Arial',size:.06,align:'center',color:'#ffffff',background:'#000000',backgroundOpacity:.65,boxWidth:.8,lineHeight:1.2};
-export const TITLE_PRESETS={title:{...DEFAULT_TITLE,size:.09,backgroundOpacity:0},lowerThird:{...DEFAULT_TITLE,size:.045,align:'left' as const,boxWidth:.7},caption:{...DEFAULT_TITLE,size:.045,boxWidth:.85}};
-export function titlePose(preset:keyof typeof TITLE_PRESETS){return {...DEFAULT_PICTURE,y:preset==='title'?0:preset==='lowerThird'?.3:.38,crop:{...DEFAULT_PICTURE.crop}};}
-export function validTitle(style:TitleStyle){return !!style&&typeof style.font==='string'&&TITLE_FONTS.includes(style.font as typeof TITLE_FONTS[number])&&Number.isFinite(style.size)&&style.size>=.01&&style.size<=.3&&['left','center','right'].includes(style.align)&&/^#[0-9a-f]{6}$/i.test(style.color)&&/^#[0-9a-f]{6}$/i.test(style.background)&&Number.isFinite(style.backgroundOpacity)&&style.backgroundOpacity>=0&&style.backgroundOpacity<=1&&Number.isFinite(style.boxWidth)&&style.boxWidth>=.1&&style.boxWidth<=1&&Number.isFinite(style.lineHeight)&&style.lineHeight>=1&&style.lineHeight<=2;}
+export const TITLE_FONTS=['Arial','Helvetica','Helvetica Neue','Avenir Next','Avenir','Futura','Gill Sans','Optima','Georgia','Baskerville','Palatino','Times New Roman','Courier New','Menlo','Verdana','Trebuchet MS','Arial Narrow'] as const;
+export const DEFAULT_TITLE:TitleStyle={font:'Arial',size:.06,align:'center',color:'#ffffff',background:'#000000',backgroundOpacity:.65,boxWidth:.8,lineHeight:1.2,slant:0};
+export const TITLE_PRESETS={
+ title:{...DEFAULT_TITLE,size:.09,backgroundOpacity:0},
+ lowerThird:{...DEFAULT_TITLE,size:.045,align:'left' as const,background:'#111827',backgroundOpacity:.92,boxWidth:.7},
+ caption:{...DEFAULT_TITLE,size:.045,boxWidth:.85},
+};
+export function titlePose(preset:keyof typeof TITLE_PRESETS){return {...DEFAULT_PICTURE,y:preset==='title'?0:preset.startsWith('lowerThird')?.3:.38,crop:{...DEFAULT_PICTURE.crop}};}
+export function validTitle(style:TitleStyle){return !!style&&typeof style.font==='string'&&style.font.trim().length>0&&style.font.length<=120&&!Array.from(style.font).some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127)&&Number.isFinite(style.size)&&style.size>=.01&&style.size<=.3&&['left','center','right'].includes(style.align)&&/^#[0-9a-f]{6}$/i.test(style.color)&&/^#[0-9a-f]{6}$/i.test(style.background)&&Number.isFinite(style.backgroundOpacity)&&style.backgroundOpacity>=0&&style.backgroundOpacity<=1&&Number.isFinite(style.boxWidth)&&style.boxWidth>=.1&&style.boxWidth<=1&&Number.isFinite(style.lineHeight)&&style.lineHeight>=1&&style.lineHeight<=2&&(style.slant===undefined||(Number.isFinite(style.slant)&&style.slant>=0&&style.slant<=.45));}
 export function validGraphics(video:TimelineProject['video']):boolean{
  const ids=new Set<string>(),add=(id:string)=>typeof id==='string'&&!!id&&!ids.has(id)&&!!ids.add(id);
  const track=(t:{id:string;name:string;visible:boolean;locked:boolean;rippleEnabled:boolean})=>add(t.id)&&typeof t.name==='string'&&['visible','locked','rippleEnabled'].every(k=>typeof t[k as keyof typeof t]==='boolean');
@@ -26,8 +30,8 @@ export function wrapTitle(text:string,width:number,measure:(s:string)=>number):s
  return lines;
 }
 export function drawTitle(ctx:CanvasRenderingContext2D,text:string,style:TitleStyle,width:number,height:number){
- ctx.save();const size=style.size*height;ctx.font=`${size}px "${style.font}"`;ctx.textAlign=style.align;ctx.textBaseline='middle';const box=style.boxWidth*width,pad=size*.3,lines=wrapTitle(text,box-2*pad,s=>ctx.measureText(s).width),lineHeight=size*style.lineHeight,block=lines.length*lineHeight+2*pad;
- ctx.globalAlpha*=style.backgroundOpacity;ctx.fillStyle=style.background;ctx.fillRect((width-box)/2,(height-block)/2,box,block);ctx.globalAlpha/=style.backgroundOpacity||1;
+ ctx.save();const size=style.size*height;ctx.font=`${size}px "${style.font}"`;ctx.textAlign=style.align;ctx.textBaseline='middle';const box=style.boxWidth*width,pad=size*.3,lines=wrapTitle(text,box-2*pad,s=>ctx.measureText(s).width),lineHeight=size*style.lineHeight,block=lines.length*lineHeight+2*pad,boxX=(width-box)/2,boxY=(height-block)/2,cut=Math.min(box*.45,Math.max(0,(style.slant??0)*box));
+ ctx.globalAlpha*=style.backgroundOpacity;ctx.fillStyle=style.background;ctx.beginPath();ctx.moveTo(boxX,boxY);ctx.lineTo(boxX+box,boxY);ctx.lineTo(boxX+box-cut,boxY+block);ctx.lineTo(boxX,boxY+block);ctx.closePath();ctx.fill();ctx.globalAlpha/=style.backgroundOpacity||1;
  // Preserve clip opacity even for a fully transparent text background.
  ctx.restore();ctx.save();ctx.font=`${size}px "${style.font}"`;ctx.textAlign=style.align;ctx.textBaseline='middle';ctx.fillStyle=style.color;
  const x=style.align==='left'?(width-box)/2+pad:style.align==='right'?(width+box)/2-pad:width/2;

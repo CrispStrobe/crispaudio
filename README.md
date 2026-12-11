@@ -117,6 +117,13 @@ Select a clip and open **Source Editor** for detailed work on its source window.
 - Under **CrispASR audio tools** (desktop), separate dialogue from music or keep
   any stem of the selection, split a whole clip into stem tracks, or resynthesise
   damaged speech with a generative model. Models are local files you choose.
+- In **Workspace → Text** or a source transcript, transcribe with CrispASR using
+  native word timestamps and optional speaker labels. The default Cohere
+  Transcribe 2 Nano preset downloads on first use; Cohere, Parakeet, Whisper and
+  other backends are selectable. Long recordings are streamed in five-minute
+  disk-backed chunks, and the panel requires a lawful-basis/consent affirmation.
+  Diarization is per recording only — no 1:n identification, voiceprints or
+  speaker database.
 - Inspect peak, RMS, DC offset, clipping, loudness and true-peak readings. Open a
   spectrum or spectrogram and adjust its analysis settings.
 - Save selections as named regions for later delivery. On macOS, apply supported
@@ -265,14 +272,18 @@ when needed.
 - Trim source In/Out points and insert, overwrite or append footage. Edit
   transitions, color, orientation, position, scale, rotation, crop and opacity;
   keyframes animate supported transforms.
-- Add titles, lower thirds, still images and reusable title presets. Edit captions,
+- Add titles, lower thirds, still images and reusable title presets. Use light,
+  accent, minimal and diagonal-cut lower-third designs, any installed font,
+  editable colours, opacity and a diagonal cut, and import
+  PNG/JPEG/TIFF/SVG/PDF/PPTX/PPT artwork; presentations can fill a whole slide
+  sequence. Edit captions,
   import/export SRT or VTT, and choose caption sidecars or burned-in subtitles.
   Preview safe-area guides help place text.
 - Synchronize separate recordings and correct offset/drift. For aligned cameras,
   build a multicam scene and switch angles while the independently mixed audio
   continues.
 
-[Media workspace](docs/MEDIA_WORKSPACE.md) · [Picture layers, graphics and multicam](docs/EDITOR_CHECKPOINT.md) · [Color](docs/VIDEO_COLOR.md) · [Orientation](docs/VIDEO_ORIENTATION.md)
+[Media workspace](docs/MEDIA_WORKSPACE.md) · [Picture layers, graphics and multicam](docs/EDITOR_CHECKPOINT.md) · [Title cards and lower thirds](docs/TITLE_CARDS.md) · [Graphics and platform roadmap](docs/GRAPHICS_ROADMAP.md) · [Title templates](docs/TITLE_TEMPLATES.md) · [Video codec licensing](docs/VIDEO_LICENSING.md) · [Color](docs/VIDEO_COLOR.md) · [Orientation](docs/VIDEO_ORIENTATION.md)
 
 ## Edit speech and voiceovers
 
@@ -283,11 +294,10 @@ words and speaker labels, search occurrences and organize named sections.
 **Tighten pauses** finds silences between speech with a local voice-activity model
 and shortens them across every lane in one reviewed edit, with or without a transcript.
 
-Generate speech and transcripts in **CrisperWeaver**, then import the audio and
-timed text into CrispAudio for editing, captions and mixing. Existing voiceovers
-remain ordinary editable audio clips. CrispAudio no longer creates text-to-speech.
-CrispAudio no longer launches ASR or manages its executables/models. Import
-JSON, SRT or VTT on desktop, mobile or the web. CrisperWeaver’s current standard
+Transcribe in the app with **CrispASR** (Workspace → Text, or Source transcript),
+or import JSON, SRT or VTT from CrisperWeaver and other tools. TTS remains in
+CrisperWeaver; CrispAudio no longer creates text-to-speech.
+Import JSON, SRT or VTT on desktop, mobile or the web. CrisperWeaver’s current standard
 JSON export supplies cue times; word cuts require a genuinely word-timed JSON
 file. Imported word timing is guarded against later arrangement changes.
 
@@ -323,10 +333,12 @@ Export a whole mix, selected range or clips, named regions, or track/bus stems.
 Delivery includes presets, output naming templates, WAV metadata and a cancellable,
 restartable queue. Choose solo stems for isolated listening or pre-master summing
 stems for supported mixes. Export video with captions. In **File → Delivery**,
-import OTIO or Final Cut Pro 7 XML cuts onto new tracks, relink sources and
-review omissions before exporting OTIO Clip.1/Clip.2 or xmeml v5. Use the
-[XML profile](docs/DELIVERY.md#final-cut-pro-7-xml) for flat edits. Premiere
-and Resolve application tests are still pending. **Review Export** plays the actual saved file and
+import OTIO, [FCP 7 XML](docs/DELIVERY.md#final-cut-pro-7-xml) or
+[modern FCPXML](docs/DELIVERY.md#modern-final-cut-pro-xml) onto new tracks.
+Relink sources and review omissions before exporting OTIO Clip.1/Clip.2,
+xmeml v5 or FCPXML 1.10. The
+[verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
+distinguishes local tests from pending commercial editor checks. **Review Export** plays the actual saved file and
 shows its audio measurements and file information.
 
 [Delivery, queue, regions and interchange](docs/DELIVERY.md) · [Saved-file review](docs/MIX_REVIEW.md)
@@ -339,7 +351,7 @@ shows its audio measurements and file information.
 | Audio export | WAV, FLAC, MP3, AAC and Ogg Opus; eligible Mac timeline delivery also supports M4A |
 | Desktop video import | MP4, MOV, MKV, M4V, WebM, AVI, OGV and MPEG/MPG, depending on the backend |
 | Desktop video export | MP4/MOV with H.264/AAC; compatible Mac encoders also support ProRes/LPCM in MOV; optional FFmpeg provides WebM paths |
-| Projects and exchange | Embedded/linked projects, portable media collection, JSON presets, SRT/VTT captions, MIDI pattern export, OTIO and FCP 7 XML cut import/export |
+| Projects and exchange | Embedded/linked projects, portable media collection, JSON presets, SRT/VTT captions, MIDI pattern export, OTIO, FCP 7 XML and FCPXML cut import/export |
 
 The browser provides audio editing, transcript import, SFX and voice tools.
 Video composition and desktop delivery require the app. The native media backend

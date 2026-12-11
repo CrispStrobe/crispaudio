@@ -1,10 +1,207 @@
 # Engineering checkpoint and remaining work
 
-Timeline exchange checkpoint, 11 December 2026. See the
+### 11 December 2026 · Linked timeline audio and recovery v5
+
+- Start with the [linked playback checks](TIMELINE_INTERCHANGE.md#ix-08f1420--linked-timeline-audio).
+  Repeat the real-time comparison after changes to clip scheduling, graph
+  ownership, automation or fades. Listen for discontinuities during long
+  sessions and check hidden tabs, loops, seeks and unplugged storage.
+- Open a project with one linked recording and one independent excerpt.
+  Try a renamed copy, a changed middle block and cancellation. Restore
+  the same edit through recovery. Keep support for pre-link documents.
+- Measure four independent four-hour recordings on actual target systems.
+  Record dropouts, memory, device rate, storage type and disk pressure.
+  Check free space before real exports beyond 4 GiB. Qualify native
+  publication separately from browser writes and generated test sinks.
+- Future work includes native ZIP64 delivery, a bounded stateful render
+  for effects and routing, background playback and device admission.
+
+### 11 December 2026 · Long recordings, waveform cache and recovery v4
+
+- Start with the [duration checks](TIMELINE_INTERCHANGE.md#ix-08f713--file-backed-recordings-and-large-output).
+  The 32 MiB insert limit applies to one excerpt. A four-hour RF64 source
+  remains on disk during preview. That original profile inserts resident
+  excerpts. The linked option above keeps the whole source on disk.
+- On macOS test **Import Audio → Browse WAV or RF64**, cancel playback,
+  scan a file on a removable drive, eject it and verify failure before
+  insertion. Repeat on Linux, Windows and mobile. Measure sustained
+  playback and recovery with real recordings and multiple tracks before
+  setting device-specific limits.
+- Repeat the [autosave and reload check](../scripts/verify-otioz-recovery.py)
+  after changes to the editor or worker. Recovery v4 uses shared media
+  keys for aliases. Preserve the v1–3 migration and ensure a late error
+  keeps the previous snapshot usable.
+- Exercise large ZIP64 files with the native queue on a machine with
+  sufficient free storage before considering larger production saves.
+  Existing evidence covers the large seekable writer and a small native
+  ZIP64 replay. The editor still exports ZIP32 within 64 MiB.
+
+### 11 December 2026 · OTIOZ desktop staging and PCM blocks
+
+- Reproduce [IX-08f](TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery)
+  near the 64 MiB cap with the Rust replay and compare both outputs.
+  For live desktop acceptance check cancel during transfer, close the
+  window, retry, and create a conflicting file while the archive is being
+  written. Confirm the conflicting file survives and staging disappears.
+- On sandboxed macOS try the startup volume and a removable disk. Check
+  the folder grant and the final no-replace rename. Repeat on Linux and
+  Windows. The four small Python ZIP64 fixtures cover input compatibility.
+  Keep admission unchanged until decoded editor memory, large ZIP64 output
+  and individual WAVs beyond RIFF32 have been qualified.
+
+### 11 December 2026 · Short and overlapping fades
+
+- Run `python3 scripts/verify-fade-curves.py` before changing
+  `scheduleEnvelope`. The regression includes a 44.1 kHz placement just
+  above sample 1935. Check sample zero of the clip as well as later points.
+  A gain node can otherwise let one sample through at unity.
+- Check direct starts, adjacent curves and mixed overlaps. Keep the Web
+  Audio event intervals disjoint even after floating-point rounding.
+  The edit format has not changed. Verify real playback on each desktop.
+
+### 11 December 2026 · OTIOZ audio import and return
+
+- In [Delivery](DELIVERY.md#single-file-otioz-audio) compare ordinary OTIO,
+  original audio with speed metadata and a packed edit with rendered WAVs.
+  Keep full-source disclosure and approval specific to the current snapshot.
+  Check `scripts/verify-otioz.py` with the official reader. Preserve the
+  relative media names after moving the archive.
+- Use **Import OTIOZ audio** on a fresh destination with a different
+  sample rate. Check the edit after Apply, Undo and Redo. Keep filenames
+  literal. Different reel clocks can share one WAV. Repeat with an official
+  archive and save the destination as a linked or portable project.
+- Run `python3 scripts/verify-otioz.py` and the [level comparisons](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
+  Recheck original speed after changing trim, source or derivative. Ensure
+  switching modes clears approval. Test a damaged member before Apply.
+- Physical desktop writes, third-party editor playback, larger sessions
+  and video packaging remain open.
+
+### 11 December 2026 · OTIO constant-speed audio
+
+- Exercise [both returns](DELIVERY.md#constant-speed-otio-audio). The
+  ordinary export references each rendered WAV at normal speed. Verify
+  the editable return against the original PCM after saving and reopening.
+  Check file clocks at a different project rate. Keep the audio-only speed
+  profile separate from picture timing, linked A/V changes and ramps.
+- Run [the waveform checks](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings)
+  before changing the resampler or the sample-grid tests. Check commercial
+  interpretation of source duration and pitch. OTIOZ also supports both returns.
+  Physical file-picker acceptance remains open.
+
+### 11 December 2026 · AAF gain and automation
+
+- Start with [AAF levels](DELIVERY.md#aaf-levels-and-fades), the
+  [reader matrix](AAF_LIBRARY_EVALUATION.md#editable-gain) and the
+  [render commands](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
+  Keep the fader and envelope separately editable by default. Test combined
+  gain with split mono in readers that miss stereo or nested operations.
+- Confirm original PCM against the extracted media even on muted cuts.
+  Keep the cuts-only path and the offline Python converter covered.
+  Real DAW audition, re-export and native picker permissions remain open.
+
+### 11 December 2026 · Final Cut source selections
+
+- See [Delivery](DELIVERY.md#synchronized-clips-and-camera-angles) and
+  [the selection matrix](TIMELINE_INTERCHANGE.md#ix-04--modern-final-cut-pro).
+  Exercise the shared angle and split picture/sound choices before changing
+  traversal. Keep the combined depth and visit budgets. Verify repeated
+  use of a compound with independently trimmed sound, nested marker
+  identity, incomplete selections, audio-only Apply and Undo.
+- On full imports into an empty project, exercise the optional
+  [hierarchy return](DELIVERY.md#returning-the-original-final-cut-hierarchy)
+  after save, reopen and relink. Verify both the selected placements and
+  alternate angles. Keep flat and portable export independent. Test actual
+  Final Cut switches before expanding to role overrides, simultaneous
+  microphones, effects or propagation of changed cuts into the source graph.
+
+### 11 December 2026 · Editable audio levels
+
+- Start with [the Delivery matrix](DELIVERY.md#editable-audio-levels)
+  and the [render exercise](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
+  Check both schema variants, dry imports, mixed portable formats and Undo.
+  Do not bake gain into original PCM. A zero-gain clip can become audible
+  when a mapping is dropped.
+- Preserve the source trim guard for edge fades and placement guard for
+  absolute gain automation. Confirm unknown metadata versions and losses
+  appear in the review. Count gaps and repeated missing references on export.
+- Next compare actual FCPXML, xmeml, AAF and OTIO editor returns.
+
+### 11 December 2026 · Portable edits and streaming AAF
+
+- Start with [portable edit packages](DELIVERY.md#portable-edit-packages),
+  [streaming evidence](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
+  and the [reproduction commands](TIMELINE_INTERCHANGE.md#desktop-aaf-ale-and-premiere-inspection).
+  Build both exchange examples for the simulated desktop tests.
+- IX-08 shares complete media across linked AAF, OTIO and FCPXML.
+  Preserve the exact selection check, digest verification, review token
+  and no-replace rename. The moved root is immutable apart from a fresh
+  subdirectory of edits. Test both directions between Mac and Windows,
+  real grants, low space and a disconnected volume. Verify editor playback
+  with actual video and sound. Keep private interviews out of fixtures.
+- IX-06e streams embedded sound up to 1,984 MiB. Preserve the independent
+  limits on container size, graph and allocation tables. The regular
+  regression covers the former size boundary. Run the optional maximum
+  check for future codec changes. Test cancellation during verification,
+  split-channel placement, handles and clock labels in a physical DAW.
+- See IX-09a above for gain and fades. OMF 2 and vendor returns remain
+  open. Retain the separate Premiere expansion checks below.
+
+### 11 December 2026 · Embedded AAF and nested Premiere edits
+
+Start with [embedded PCM and split mono](DELIVERY.md#embedded-pcm-and-split-mono),
+[Premiere review](DELIVERY.md#review-premiere-cuts) and the
+[verification commands](TIMELINE_INTERCHANGE.md#desktop-aaf-ale-and-premiere-inspection).
+
+- IX-06c uses the native preview token and the same clamped copy windows
+  as IX-06d. Keep raw stream bytes separate from RIFF padding. Extraction
+  uses a fresh directory, numbered files, then explicit user selection.
+  Preserve the linked-only reader and reject mixed graphs. Check the
+  [102-case comparison](AAF_LIBRARY_EVALUATION.md) after codec changes.
+- IX-07c is opt-in. The original render path and inventory remain usable.
+  Recheck both render and expanded expectations against the pinned corpus
+  after changes to source intervals, link groups or static track mute.
+- Next, test physical desktop grants and a round trip through a DAW.
+  Check split panning, one-sample slips, handle limits, clock labels and
+  imported media after moving only the AAF. Record the application build
+  and settings. The later streaming and portable work is described above.
+
+Earlier delivery checkpoint, 11 December 2026. Start with
+[trimmed AAF packages](DELIVERY.md#trimmed-aaf-packages),
+[Premiere cut review](DELIVERY.md#review-premiere-cuts) and the
+[verification matrix](TIMELINE_INTERCHANGE.md#desktop-aaf-ale-and-premiere-inspection).
+
+- IX-06d previews header-checked WAV or AIFF selections. Only the opaque
+  review token reaches Save. The Rust queue admits one outstanding plan
+  or export. It serializes cancellation with the final no-replace rename.
+  Keep the Python converter as an independent check on sample windows and
+  file origins. No Python runs inside the app. Check real desktop file
+  grants, long recordings, interrupted writes and moved packages next.
+  Test DAW returns separately for whole links and each handle length.
+- IX-07b shares the inspector's bounded project graph. Reconstruct only
+  after sequence selection, then use the normal relink and Apply path.
+  Keep ALE and Premiere inventory reads free of timeline changes. Preserve
+  the distinction between ordinary trims and externally rendered nests
+  and stills. Keep third-party sample files outside the checkout. Check
+  current Premiere exports with linked cameras, separate microphones,
+  channel selections and nested edits against actual XML and OTIO returns.
+
+Earlier timeline exchange checkpoint, 11 December 2026. IX-05a adds
+[CMX picture EDL review](DELIVERY.md#cmx-3600-picture-edls). IX-06a is a
+[separate linked AAF tool](DELIVERY.md#linked-pcm-aaf) through OTIO.
+IX-04b flattens a bounded subset of same-rate containers. Use the
+[interchange checks](TIMELINE_INTERCHANGE.md#edl-aaf-and-container-checks)
+to reproduce the synthetic cases. The next acceptance work is a real
+Premiere or Resolve picture return and a linked AAF session in a DAW.
+Keep copies of source material private. Test full-file and trimmed
+delivery separately and measure how much unused audio is accessible.
+
+Earlier XML checkpoint, 11 December 2026. See the
 [IX verification matrix](TIMELINE_INTERCHANGE.md#verification-matrix)
-and [Delivery workflow](DELIVERY.md#final-cut-pro-7-xml). OTIO and FCP 7 XML
-share the project mapping and review. Next up for IX-03 are vendor return
-tests, dissolves and subframe qualification. Keep FCPXML separate.
+and [Delivery workflow](DELIVERY.md#modern-final-cut-pro-xml). IX-03b/c
+add selected dissolves and precise audio trims to FCP 7 XML. IX-04a
+adds modern FCPXML documents and bundle manifest selection. The new
+[editor return exercise](TIMELINE_INTERCHANGE.md#editor-return-exercise)
+is ready for vendor checks. Keep that evidence separate from local results.
 
 Audio engine checkpoint updated 2026-11-03. This is the entry point for a fresh agent.
 Current checkpoint: [CrispASR audio tools](#crispasr-audio-tools--checkpoint-after-01368)

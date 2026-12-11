@@ -138,6 +138,9 @@ Outputs must have new filenames. Commands do not modify input recordings.
 
 ```sh
 crispaudio probe camera.mp4
+crispaudio transcribe --input camera.mp4 --output camera.words.json \
+  --executable /path/to/crispasr --model auto --asr-backend parakeet --language de
+crispaudio prepare-graphic --input lower-third.svg --output-dir cards
 crispaudio analyze --video camera.mp4 --audio jacket.wav room.wav --output sync.json
 crispaudio align --session sync.json --output-dir aligned
 crispaudio loudness aligned/track-01.aligned.wav
@@ -194,6 +197,51 @@ projects must be opened/resaved with linked sources before CLI rendering.
 Sources are fitted/letterboxed to the first source dimensions. Absolute timeline
 boundaries are quantized to the output frame rate to prevent accumulated rounding
 from repeated cuts. With no supplied mix, `edit-video` produces silent picture.
+
+### Cut plans with an embedded audio mix
+
+A CLI cut plan can carry its own sound edit, so picture and audio excerpts can be
+assembled without a GUI-rendered full-clock mix. `audio.segments` are read on the
+source recording's clock, concatenated in order, and padded with silence for
+title and end cards. An optional loudness target applies EBU R128 to the whole
+assembled clip after concatenation, not per segment.
+
+```json
+{
+  "path": "/media/recording-1920x1200.mp4",
+  "frameRate": 25,
+  "duration": 247.0,
+  "clips": [
+    { "id": "c1", "startTime": 4.0, "sourceOffset": 4647.8,
+      "duration": 240.0, "transition": "cut", "transitionDuration": 0 }
+  ],
+  "graphics": [
+    { "id": "title", "name": "Title", "visible": true, "locked": false,
+      "rippleEnabled": true,
+      "clips": [
+        { "id": "card", "type": "image", "name": "Card",
+          "startTime": 0.0, "duration": 4.0, "path": "/media/intro.png",
+          "composition": { "x": 0, "y": 0, "scale": 1, "rotation": 0,
+            "opacity": 1, "crop": { "left": 0, "top": 0, "right": 0,
+            "bottom": 0 }, "keyframes": [] } }
+      ] }
+  ],
+  "audio": {
+    "path": "/media/recording.mp4",
+    "segments": [{ "sourceOffset": 4647.8, "duration": 240.0 }],
+    "leadingSilence": 4.0,
+    "trailingSilence": 3.0,
+    "loudnessTarget": -16.0,
+    "truePeakDb": -1.5
+  }
+}
+```
+
+The assembled audio duration must match the edited picture within 50 ms. The
+temporary WAV uses 48 kHz stereo PCM and is removed after export. `graphics`
+supports full-frame still cards plus title and caption tracks; imagery and title
+rendering use the Apple MP4/MOV backend.
+
 
 ## Persistence, recovery and limits
 

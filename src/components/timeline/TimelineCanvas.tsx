@@ -1,3 +1,4 @@
+import {fadeValue} from '../../lib/audioEnvelope';
 import {flushSync} from 'react-dom';
 import {timelineCommands} from '../../lib/timelineCommandCatalog';
 import {projectSelection,linkedIds} from '../../lib/projectEdits';
@@ -24,6 +25,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useUIStore } from '../../stores/uiStore';
 import { useTimeline } from '../../hooks/useTimeline';
 import { sourceDisplayGain, waveformBounds } from '../../lib/waveformView';
+import type {PcmDetail} from '../../lib/pcmDetail';
 import { useClipWaveforms } from '../../hooks/useClipWaveforms';
 import { haptic } from '../../lib/native';
 import { useTimelineCanvasInvalidation } from './useTimelineCanvasInvalidation';
@@ -113,7 +115,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     splitSegment: s.splitSegment, removeSegment: s.removeSegment,
     selectSegment: s.selectSegment, copy: s.copy, cut: s.cut, paste: s.paste,
   })));
-  const clipWaveforms = useClipWaveforms(tracks, store.sources, store.scrollOffset, store.scrollOffset + width / store.zoomLevel);
+  const clipWaveforms = useClipWaveforms(tracks, store.sources, store.scrollOffset, store.scrollOffset + width / store.zoomLevel, store.zoomLevel);
   const {
     trimFeedback,
     cancelDrag,
@@ -148,6 +150,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
       baseColor: string,
       displayGain: number,
       processed = false,
+      detail?: PcmDetail,
     ) => {
       const { peaks } = source;
       const { max: peakMax } = peaks;
@@ -162,7 +165,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
 
       const bounds = (px: number) => waveformBounds(source,
         (processed ? 0 : seg.sourceOffset) + px / segWidth * seg.duration,
-        (processed ? 0 : seg.sourceOffset) + (px + 1) / segWidth * seg.duration, processed);
+        (processed ? 0 : seg.sourceOffset) + (px + 1) / segWidth * seg.duration, processed, detail);
 
       // Keep the original segment-local sampling grids, but visit only the
       // viewport plus one neighboring point per edge for stroke/fill continuity.
@@ -269,7 +272,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
           ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.moveTo(segLeft, segBottom);
-          drawFadeCurveSegment(ctx, seg.fadeInCurve, segLeft, segTop, clampedFadeInEnd, segBottom, 'in');
+          drawFadeCurveSegment(ctx, seg.fadeInCurve, segLeft, segBottom, clampedFadeInEnd, segTop, 'in');
           ctx.stroke();
         }
       }
@@ -351,7 +354,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
         const scale = (track.waveformMode ?? waveformMode) === 'normalized'
           ? sourceDisplayGain(source) : track.volume;
         drawWaveform(ctx, processed ?? source, seg, segLeft, segRight, segTop + 6, segBottom,
-          baseColor, scale * (processed ? 1 : seg.gain), !!processed);
+          baseColor, scale * (processed ? 1 : seg.gain), !!processed, preview?.detail);
         if (preview && preview.state !== 'dry' && segRight - segLeft > 100) {
           ctx.save();
           ctx.font = '10px Inter, sans-serif';
@@ -374,7 +377,8 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
         ctx.clip();
         ctx.font = '10px Inter, sans-serif';
         ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        ctx.fillText((seg.editGroup?`${seg.editGroup.name} · `:'')+(seg.name || 'Segment'), segLeft + 6, segTop + 16);
+        const link = source?.regions ? t('pcmRegion.linked') + ' · ' : '';
+        ctx.fillText(link + (seg.editGroup?`${seg.editGroup.name} · `:'')+(seg.name || 'Segment'), Math.max(segLeft, 0) + 6, segTop + 16);
         ctx.restore();
       }
 
@@ -923,43 +927,21 @@ function drawFadeCurveSegment(
   ctx: CanvasRenderingContext2D,
   curve: 'linear' | 'exponential' | 'scurve',
   x1: number,
-  y1: number,
+  bottom: number,
   x2: number,
-  y2: number,
+  top: number,
   direction: 'in' | 'out',
 ): void {
+  // A zoomed-in, multi-hour fade can span millions of offscreen pixels.
+  // Sample the same normalized curve as the mixer with bounded path size.
   const w = x2 - x1;
-  const steps = Math.max(4, Math.round(w / 4));
-
+  const steps = Math.min(1024, Math.max(4, Math.round(w / 4)));
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    let gain: number;
-
-    switch (curve) {
-      case 'linear':
-        gain = direction === 'in' ? t : 1 - t;
-        break;
-      case 'exponential':
-        gain = direction === 'in'
-          ? Math.pow(Math.max(0, t), 2)
-          : Math.pow(Math.max(0, 1 - t), 2);
-        break;
-      case 'scurve':
-        gain = direction === 'in'
-          ? t * t * (3 - 2 * t)
-          : 1 - t * t * (3 - 2 * t);
-        break;
-    }
-
+    const gain = fadeValue(direction === 'in' ? t : 1 - t, curve);
     const x = x1 + t * w;
-    // y1 is bottom (amplitude=1 at end of fade-in, amplitude=0 at start)
-    // y2 is top
-    const y = y1 + (y2 - y1) * gain;
-
-    if (i === 0) {
-      ctx.moveTo(x, y);
-    } else {
-      ctx.lineTo(x, y);
-    }
+    const y = bottom + (top - bottom) * gain;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
   }
 }

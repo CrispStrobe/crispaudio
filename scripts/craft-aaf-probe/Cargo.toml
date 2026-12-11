@@ -1,0 +1,15 @@
+[package]
+name = "crispaudio-craft-qualification"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+publish = false
+
+[dependencies]
+craft-aaf = { git = "https://github.com/storytold/craft-libs", rev = "abe026fd33965b22c0b0a0ae1e3defbd3c3c53ce" }
+serde_json = "1"
+
+[profile.dev]
+debug = 0
+incremental = false

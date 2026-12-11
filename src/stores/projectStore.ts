@@ -113,7 +113,7 @@ interface ProjectState {
    * Register an audio source and place a segment for it on the timeline in one
    * atomic update. Creates a track if none exists / no valid target is given.
    */
-  importAudioSource: (source: AudioSource, startTime?: number, trackId?: string) => void;
+  importAudioSource: (source: AudioSource, startTime?: number, trackId?: string | {newTrack: string}) => void;
 
   /** Replace a segment's audio source with a new one (non-destructive). */
   replaceSegmentSource: (segmentId: string, newSource: AudioSource) => void;
@@ -610,16 +610,17 @@ export const useProjectStore = create<ProjectState>()(
           sources.set(source.id, source);
 
           let tracks = state.project.tracks;
-          let targetId = trackId;
+          const create = typeof trackId === 'object';
+          let targetId = create ? undefined : trackId;
 
-          // Fall back to the first track, or create one if the project is empty.
+          // An explicit new track and its clip share a single undo step.
           if (!targetId || !tracks.some((t) => t.id === targetId&&t.kind!=='bus')) {
-            if (tracks.some(t=>t.kind!=='bus')) {
+            if (!create && tracks.some(t=>t.kind!=='bus')) {
               targetId = tracks.find(t=>t.kind!=='bus')!.id;
             } else {
               const newTrack: TimelineTrack = {
                 id: uuid(),
-                name: 'Track 1',
+                name: create ? trackId.newTrack : 'Track 1',
                 segments: [],
                 muted: false,
                 solo: false,
@@ -879,7 +880,7 @@ export const useProjectStore = create<ProjectState>()(
       }),
 
       setZoomLevel: (level) =>
-        set({ zoomLevel: Math.max(0.1, Math.min(2000, level)) }),
+        set({ zoomLevel: Math.max(0.005, Math.min(2000, level)) }),
 
       setScrollOffset: (offset) =>
         set({ scrollOffset: Math.max(0, offset) }),

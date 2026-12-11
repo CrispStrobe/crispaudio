@@ -154,6 +154,7 @@ function MidiEditor({ audio, onClose }: {
         if ('__TAURI_INTERNALS__' in window) {
             const { invoke } = await import('@tauri-apps/api/core'), { encodeAudioBufferToWav } = await import('../../audio/utils/audioBufferUtils');
             const source = result.sources.get(result.clip.sourceId)!;
+            if (!source.buffer) throw new Error(t('midi.stale'));
             source.filePath = await invoke<string>('persist_recording', new Uint8Array(encodeAudioBufferToWav(source.buffer, 32)));
         }
         const current = useProjectStore.getState();
