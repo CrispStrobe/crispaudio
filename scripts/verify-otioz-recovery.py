@@ -1,4 +1,4 @@
-"""Check the built PWA's near-limit OTIOZ round trip through real autosave.
+"""Check the built PWA's near-limit OTIOZ import, autosave, reload and return.
 
 Pass Native-Near-limit.otioz from verify-otioz.py --native ... --output ...
 or its matching Near-limit.otioz. The 30-second autosave timer runs normally.
@@ -43,7 +43,7 @@ RECOVERY_HASH = """async () => {
     const get = (store, key) => wait(db.transaction(store).objectStore(store).get(key));
     const snap = await get('snapshot', 'latest');
     if (snap.sources.length !== 1) throw Error('Unexpected number of recovered sources');
-    const wav = await get('audio', snap.sources[0].id);
+    const wav = await get('audio', snap.sources[0].mediaId ?? snap.sources[0].id);
     const hash = await crypto.subtle.digest('SHA-256', await wav.arrayBuffer());
     return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   } finally {
@@ -74,27 +74,53 @@ def verify(browser, url, path):
     def button(name):
         return panel.get_by_role('button', name=name, exact=True)
 
+    def save_and_compare():
+        button('Review cut exchange').click()
+        panel.get_by_role('combobox').select_option('otioz2')
+        approve = panel.get_by_role('checkbox', name='Include the complete')
+        approve.wait_for()
+        assert not approve.is_checked() and button('Save OTIOZ archive').is_disabled()
+        approve.check()
+        with page.expect_download() as saved:
+            button('Save OTIOZ archive').click()
+        assert inspect(saved.value.path()) == expected
+
     with page.expect_file_chooser() as picker:
         button('Import OTIOZ audio').click()
     picker.value.set_files(path)
     panel.get_by_text('media/0001.wav', exact=True).wait_for()
     button('Add as new tracks').click()
     panel.get_by_text('Tracks added.').wait_for()
-    button('Review cut exchange').click()
-    panel.get_by_role('combobox').select_option('otioz2')
-    approve = panel.get_by_role('checkbox', name='Include the complete')
-    approve.wait_for()
-    assert not approve.is_checked() and button('Save OTIOZ archive').is_disabled()
-    approve.check()
-    with page.expect_download() as saved:
-        button('Save OTIOZ archive').click()
-    assert inspect(saved.value.path()) == expected
+    save_and_compare()
     page.wait_for_function("localStorage.getItem('crispaudio-recovery-ready') === '1'", timeout=70000)
     sizes = page.evaluate('window.wavTransfers')
     assert sum(sizes) == 2 * FRAMES * 8, sizes  # One download and one recovery WAV.
     assert min(sizes) > 0 and max(sizes) <= 1024 * 1024, max(sizes)
     assert page.evaluate(RECOVERY_HASH) == expected[0]
+    # Drop the original File, project state and decoded channels. Exercise
+    # actual recovery from the workspace, then verify the new export.
+    page.reload()
+    page.get_by_role('button', name='View', exact=True).first.click()
+    page.get_by_text('Show / Hide Workspace', exact=True).first.click()
+    page.evaluate("""() => {
+      window.recoveryReads = [];
+      const read = Blob.prototype.arrayBuffer;
+      Blob.prototype.arrayBuffer = function() {
+        recoveryReads.push(this.size);
+        return read.call(this);
+      };
+    }""")
+    page.get_by_role('button', name='Recover last arrangement', exact=True).click()
+    page.locator('[data-track-header][data-track-index="0"]').wait_for()
+    reads = page.evaluate('window.recoveryReads')
+    assert sum(reads) >= FRAMES * 8 and 0 < max(reads) <= 1024 * 1024, reads
+    page.get_by_role('button', name='File', exact=True).first.click()
+    page.get_by_text('Delivery…', exact=True).first.click()
+    save_and_compare()
+    second = page.evaluate('window.wavTransfers')
+    assert sum(second) == FRAMES * 8 and max(second) <= 1024 * 1024, second
     assert not errors, errors
+    print('PASS IndexedDB reload and repeat export,', len(reads), 'Blob reads, largest', max(reads), 'bytes')
     print('PASS production OTIOZ import, Apply, download and IndexedDB recovery',
           browser.version, len(sizes), 'blocks, largest', max(sizes), 'bytes, SHA-256', expected[0])
 
