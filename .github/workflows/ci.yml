@@ -11,6 +11,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  interchange:
+    name: Editorial interchange
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python3 -m pip install opentimelineio==0.18.1 pyaaf2==1.7.1 otio-aaf-adapter==2.0.0 otio-cmx3600-adapter==1.0.0
+      - run: python3 scripts/test-aaf-pcm.py
+      - run: python3 scripts/verify-otio.py
+
   media-cli:
     name: Media CLI integration
     runs-on: ubuntu-latest
