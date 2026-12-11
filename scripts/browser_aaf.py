@@ -1,0 +1,112 @@
+"""Exercise Delivery against the real Rust AAF example with simulated Tauri IPC.
+
+Only the synthetic fixture paths below are available to the browser. This does
+not exercise an OS picker, Tauri permissions or an actual desktop webview.
+"""
+from fractions import Fraction
+import json
+import subprocess
+import wave
+
+from aaf_exchange import Clock, Cut, Edit, Source, Track, read_aaf, write_aaf
+from aaf_pcm import read_pcm
+
+
+def verify_aaf(browser, url, folder, lang, native):
+    de = lang == 'de'
+    root = folder / f'aaf-{lang}'
+    (root / 'moved').mkdir(parents=True)
+    source = root / 'Tür #1.wav'
+    moved = root / 'moved' / source.name
+    original = root / 'source.aaf'
+    output = root / 'export.aaf'
+    with wave.open(str(source), 'wb') as file:
+        file.setparams((1, 2, 48000, 0, 'NONE', ''))
+        file.writeframes(bytes(range(256)) * 32)
+    samples = source.read_bytes()
+    audio = Source(source.as_uri(), source.name, 48000, 1, 16, 4096, None, 'A001')
+    cuts = [Cut('', None, 0, 13), Cut('Start', audio, 1, 2049),
+            Cut('', None, 0, 1), Cut('End', audio, 4095, 1)]
+    expected = Edit('AAF review', Clock(Fraction(3600), Fraction(25), False), [Track('Boom', 48000, cuts)])
+    write_aaf(original, expected, {audio.url: read_pcm(source).summary})
+    source.rename(moved)
+    calls = []
+    errors = []
+
+    def invoke(cmd, args):
+        calls.append(cmd)
+        if cmd == 'plugin:dialog|open':
+            options = args['options']
+            name = options['filters'][0]['name']
+            if name == 'AAF' and not options['multiple']:
+                return str(original)
+            if name == 'Audio' and not options['multiple']:
+                return str(moved)
+            if name == 'PCM' and options['multiple']:
+                return [str(moved)]
+        if cmd == 'plugin:dialog|save' and args['options']['filters'][0]['extensions'] == ['aaf']:
+            return str(output)
+        if cmd == 'plugin:fs|read_file' and args['path'] == str(moved):
+            return list(moved.read_bytes())
+        if cmd == 'import_linked_aaf' and args['path'] == str(original):
+            return json.loads(subprocess.check_output([native, 'read', original], timeout=20))
+        if cmd == 'export_linked_aaf' and args['output'] == str(output) and args['selected'] == [str(moved)]:
+            assert [s['url'] for s in args['edit']['sources']] == [moved.as_uri()]
+            subprocess.run([native, 'write', output, moved], input=json.dumps(args['edit']).encode(),
+                           check=True, timeout=20)
+            return None
+        errors.append(cmd)
+        raise ValueError(f'Unexpected simulated IPC command: {cmd}')
+
+    page = browser.new_page(viewport={'width': 1170, 'height': 790}, locale='de-DE' if de else 'en-US')
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.add_init_script(f"localStorage.setItem('i18nextLng', '{lang}')")
+    page.goto(url)
+    menu = page.get_by_role('button', name='Ablage' if de else 'File', exact=True).first
+    menu.wait_for()
+    page.expose_function('fixtureInvoke', invoke)
+    page.evaluate('() => {window.__TAURI_INTERNALS__ = {invoke: (cmd, args) => window.fixtureInvoke(cmd, args)}}')
+    menu.click()
+    page.get_by_text('Ausgabe…' if de else 'Delivery…', exact=True).first.click()
+    panel = page.get_by_role('region', name='Schnittaustausch' if de else 'Timeline exchange', exact=True)
+
+    def button(en, german):
+        return panel.get_by_role('button', name=german if de else en, exact=True)
+
+    try:
+        button('Import linked AAF', 'Verknüpftes AAF importieren').click()
+        panel.get_by_text('AAF review', exact=True).wait_for()
+        apply = button('Add as new tracks', 'Als neue Spuren hinzufügen')
+        assert apply.is_disabled() and calls == ['plugin:dialog|open', 'import_linked_aaf']
+        panel.get_by_role('button', name='Datei wählen · Audio' if de else 'Choose file · Audio').click()
+        apply.click()
+        panel.get_by_text('Spuren hinzugefügt.' if de else 'Tracks added.').wait_for()
+        button('Review cut exchange', 'Schnittaustausch prüfen').click()
+        panel.get_by_role('combobox').select_option('aaf')
+        save = button('Save linked AAF', 'Verknüpftes AAF speichern')
+        assert save.is_disabled() and not output.exists()
+        button('Select original recordings', 'Originalaufnahmen auswählen').click()
+        save.click()
+        panel.get_by_role('status').filter(has_text=str(output)).wait_for()
+        assert not errors, errors
+        assert calls.count('plugin:fs|read_file') == calls.count('export_linked_aaf') == 1
+        assert moved.read_bytes() == samples
+        # Reopen the emitted binary through pyaaf2 without the moved file present.
+        moved.unlink()
+        returned = read_aaf(output, set())
+        assert returned.clock == expected.clock
+        track, = returned.tracks
+        assert (track.name, track.rate) == ('Boom', 48000)
+        assert [item.name for item in track.items if item.source] == ['Start', 'End']
+        assert [(item.source is not None, item.offset, item.length) for item in track.items] == [
+            (False, 0, 13), (True, 1, 2049), (False, 0, 1), (True, 4095, 1)]
+        for item in track.items:
+            if item.source:
+                assert item.source.url == moved.as_uri() and item.source.reel == 'A001'
+                assert (item.source.rate, item.source.channels, item.source.frames) == (48000, 1, 4096)
+        print('PASS AAF', lang, 'simulated IPC, Rust codec and pyaaf2 readback')
+    except Exception:
+        print('AAF bridge failure', lang, calls, errors, panel.get_by_role('alert').all_text_contents())
+        raise
+    finally:
+        page.context.close()

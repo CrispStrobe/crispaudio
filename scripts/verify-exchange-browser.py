@@ -2,8 +2,10 @@
 """Exercise a built PWA via the English and German Delivery dialogs.
 
 Run npm run build first. Optional test environment: playwright==1.62.0,
-opentimelineio==0.18.1 and a Playwright Chromium installation (or set
+opentimelineio==0.18.1, otio-ale-adapter==1.1.0 and Playwright Chromium (or set
 CHROMIUM_EXECUTABLE). Uses ephemeral browser contexts and a loopback server.
+Set AAF_EXCHANGE_NATIVE to the Rust exchange example for the simulated desktop
+bridge check. That check also needs pyaaf2==1.7.1.
 """
 from fractions import Fraction
 from functools import partial
@@ -181,8 +183,13 @@ if __name__ == '__main__':
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'),
                                              args=['--disable-gpu', '--disable-dev-shm-usage'])
+                url = f'http://127.0.0.1:{server.server_port}/'
+                native = os.getenv('AAF_EXCHANGE_NATIVE')
                 for language in ('en', 'de'):
-                    run(browser, f'http://127.0.0.1:{server.server_port}/', folder, language)
+                    run(browser, url, folder, language)
+                    if native:
+                        from browser_aaf import verify_aaf
+                        verify_aaf(browser, url, folder, language, native)
                 browser.close()
         finally:
             server.shutdown()

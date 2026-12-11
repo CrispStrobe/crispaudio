@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci
-      - run: python3 -m pip install opentimelineio==0.18.1 pyaaf2==1.7.1 otio-aaf-adapter==2.0.0 otio-cmx3600-adapter==1.0.0
+      - run: python3 -m pip install opentimelineio==0.18.1 pyaaf2==1.7.1 otio-aaf-adapter==2.0.0 otio-cmx3600-adapter==1.0.0 otio-ale-adapter==1.1.0
       - run: python3 scripts/test-fcpxml-bundle.py
       - run: python3 scripts/test-aaf-pcm.py
       - run: python3 scripts/test-aaf-exchange.py
@@ -37,12 +37,38 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node scripts/verify-edl-day.mjs
       - run: python3 scripts/verify-otio.py
+      - run: python3 scripts/verify-ale.py
       - run: python3 scripts/verify-fcpxml.py ModernXml.test_compound_trims ModernXml.test_bundle_reopen
         if: ${{ !cancelled() }}
       - run: npx vite build
       - run: python3 -m pip install playwright==1.62.0
       - run: python3 -m playwright install chromium --only-shell
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked --manifest-path aaf/Cargo.toml --example exchange
       - run: python3 scripts/verify-exchange-browser.py
+        env:
+          AAF_EXCHANGE_NATIVE: aaf/target/debug/examples/exchange
+
+  native-aaf:
+    name: Linked PCM AAF cross-readers
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install pyaaf2==1.7.1
+      - run: python3 scripts/aaf-dictionary.py && git diff --exit-code -- aaf/dictionary.aaf
+      - run: cargo test --locked --manifest-path aaf/Cargo.toml
+      - run: cargo build --locked --manifest-path aaf/Cargo.toml --example exchange
+      - run: python3 scripts/test-native-aaf.py aaf/target/debug/examples/exchange
+      - run: python3 scripts/verify-craft-aaf.py --native aaf/target/debug/examples/exchange
 
   media-cli:
     name: Media CLI integration
