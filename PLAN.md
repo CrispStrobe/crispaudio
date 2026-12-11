@@ -1,6 +1,40 @@
 # CrispAudio — Active roadmap
 
-Updated 2026-10-19, for source candidate 0.13.68 (installed baseline 0.13.33). This section is the current plan.
+Updated 2026-12-11. The October audio plan remains active. The December
+interchange work extends session delivery and M8.
+
+## Video and audio timeline interchange
+
+[Interchange roadmap, evidence and acceptance criteria](docs/TIMELINE_INTERCHANGE.md)
+covers editable cuts, sound post-production and selective rendering. Start with
+the existing reviewed OTIO exporter. Keep native CrispAudio projects authoritative.
+Preserve frame and sample accuracy and report each unsupported mapping before Apply.
+
+| Task | Deliverable | Acceptance |
+| --- | --- | --- |
+| IX-00 | Qualify libraries and original fixtures | Pin versions, inspect enabled dependencies, notices and source obligations. |
+| IX-01 | Shared timing and mapping | Test ordered layers, subframe audio, offsets, timecodes, links and two-hour drift. |
+| IX-02 | OTIO import and export | Review, relink, apply, undo, reopen and validate externally. |
+| IX-03 | Premiere and Resolve XML | Read and write xmeml v4/v5 with verified A/V links. |
+| IX-04 | Final Cut Pro | Read and write FCPXML documents and bundles with connected clips. |
+| IX-05 | EDL and ALE | Verify reels, rate, drop-frame and media metadata. |
+| IX-06 | AAF and OMF | Transfer editable audio with handles, channel maps and gain. |
+| IX-07 | Native Premiere import | Select a sequence, remap bins and validate cuts against reference exports. |
+| IX-08 | Media packaging | Collect, consolidate, relink and verify privacy in OTIOZ and portable projects. |
+| IX-09 | Advanced mappings | Check retiming, automation, captions, multicam and transitions at picture and audio level. |
+| IX-10 | Resolve and native format research | Inspect DRT/DRP and Fairlight in isolation. Evaluate native writing separately. |
+| IX-11 | Editor integration | Qualify optional official APIs, CLI and web paths, including file-based fallback. |
+| IX-12 | External acceptance | Publish a versioned reader/writer matrix with real playback and sync results. |
+
+First priorities are IX-00–02, both XML dialects, AAF and Premiere import.
+MPL-2.0 dependencies are accepted alongside MIT, BSD and Apache-2.0. Keep
+CrispAudio MIT and fulfil MPL obligations for covered files. The
+[licensing checklist](docs/TIMELINE_INTERCHANGE.md#licensing-and-provenance)
+also covers native formats, fixtures and excluded dependencies.
+
+## Audio workstation checkpoints
+
+October source candidate 0.13.68 (installed baseline 0.13.33).
 
 The user reaffirmed the full ordered [audio workstation roadmap](docs/AUDIO_WORKSTATION_ROADMAP.md)
 on 19 October: native acceptance → source FX → long sessions → monitoring/plug-ins
@@ -1242,9 +1276,9 @@ choose shots while preserving the reviewed Tr1/LR microphone mix.
    clear progress, output paths and retry. Reuse current job ownership/publication.
 3. Add collect/copy project media and portable project packaging with missing-media
    review. Extend current relinking/recovery rather than replacing it.
-4. Add interchange incrementally: first an honest cut-only EDL/OTIO-style subset,
-   then broader exchange if licenses and mappings allow. Report omitted FX/routing/
-   titles; never present a lossy interchange as a complete project round trip.
+4. Follow [IX-00 through IX-12](docs/TIMELINE_INTERCHANGE.md) for editable
+   timeline interchange. Report losses in FX, routing and titles. Keep the
+   original session available throughout exchange.
 
 Completion example: deliver a landscape/portrait version, caption sidecar and
 separate dialogue/music stems from one saved project, with reproducible settings.
@@ -1286,7 +1320,8 @@ consume the interview/video editor's near-term milestones.
 ## Delivery rules and milestone acceptance
 
 - Prefer built-in MIT/BSD/Apache-compatible implementations and existing system
-  APIs; review each new dependency's actual license/notices before adding it.
+  APIs. MPL-2.0 is also accepted. Check the selected dependency graph and provide
+  required notices, covered source and access instructions for distributed builds.
   Optional installed FFmpeg remains explicit; do not silently bundle GPL tools.
 - Implement project state, migration, undo/redo and saved representation with the
   feature. CLI edit/render behaviour should match GUI semantics where meaningful;
