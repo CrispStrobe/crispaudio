@@ -12,6 +12,7 @@ import {invoke} from '@tauri-apps/api/core';
 import {open} from '../../lib/nativeDialog';
 import {aafFolderPath, fromAaf, toAaf, validAafFolder, type AafEdit} from '../../lib/interchange/aaf';
 import {AafExportControls, type AafDelivery} from './AafExportControls';
+import {PortableControls, type PortableSession} from './PortableControls';
 import {PremiereInspector} from './PremiereInspector';
 import type {PremiereSequence} from '../../lib/interchange/inspectPremiere';
 import {readPremiere, type PremiereNests} from '../../lib/interchange/readPremiere';
@@ -158,7 +159,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [done, setDone] = useState(false);
   const [premiere, setPremiere] = useState<PremiereSequence & {nests: PremiereNests}>();
   const [importedAaf, setImportedAaf] = useState<{edit: AafEdit; folder?: string}>();
+  const [extracting, setExtracting] = useState<{requestId: string; stopping: boolean}>();
   const [extraction, setExtraction] = useState<{path: string; folder: string}>();
+  const [portable, setPortable] = useState<PortableSession>();
   const [delivery, setDelivery] = useState<AafDelivery>();
   const [publishing, setPublishing] = useState(false);
   const [edl, setEdl] = useState<EdlReview>();
@@ -183,8 +186,10 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       setReview(undefined);
       setPremiere(undefined);
       setDelivery(undefined);
+      setPortable(undefined);
       setImportedAaf(undefined);
       setExtraction(undefined);
+      setExtracting(undefined);
       setPublishing(false);
       setEdl(undefined);
       setLanes([]);
@@ -218,9 +223,11 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setLanes([]);
     setImportedAaf(undefined);
     setExtraction(undefined);
+    setExtracting(undefined);
     setPublishing(false);
     setPremiere(undefined);
     setDelivery(undefined);
+    setPortable(undefined);
     setSelectedLane(undefined);
     setSequences(undefined);
     setExporting(false);
@@ -228,6 +235,17 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setDone(false);
     setPage(0);
     setAudioOnly(false);
+  }
+
+  function startPortable(relink: boolean) {
+    reset();
+    const {project, sources} = useProjectStore.getState();
+    pending.current = new AbortController();
+    setPortable({
+      id: crypto.randomUUID(), signal: pending.current.signal, language,
+      folder: relink ? 'Relinked' : filename(project.name) + '-Media',
+      snapshot: relink ? undefined : {project, sources},
+    });
   }
 
   function inspect(cuts: CutTimeline) {
@@ -345,17 +363,33 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     }
   }
 
+  async function stopExtraction() {
+    if (!extracting || extracting.stopping) return;
+    const {requestId} = extracting;
+    setExtracting({requestId, stopping: true});
+    try {
+      await invoke('cancel_aaf_extraction', {requestId});
+    } catch {
+      setExtracting(active => active?.requestId === requestId ? {requestId, stopping: false} : active);
+    }
+    // The extraction result determines whether publication won the race.
+  }
+
   async function extractAaf() {
     const token = pending.current;
     if (!token || !extraction || busy || blocked || !validAafFolder(extraction.folder)) return;
     setError('');
     setBusy(true);
+    const requestId = crypto.randomUUID();
+    const release = () => { void invoke('cancel_aaf_extraction', {requestId}).catch(() => {}); };
     try {
       const parent = await open({directory: true, multiple: false, title: t('otio.aafExtractParent')});
       if (typeof parent !== 'string' || token.signal.aborted) return;
       const folder = aafFolderPath(parent, extraction.folder);
       setPublishing(true);
-      const edit = await invoke<AafEdit>('extract_aaf', {path: extraction.path, output: folder});
+      setExtracting({requestId, stopping: false});
+      token.signal.addEventListener('abort', release, {once: true});
+      const edit = await invoke<AafEdit>('extract_aaf', {requestId, path: extraction.path, output: folder});
       if (token.signal.aborted) return;
       // A previously loaded asset can still point at a deleted file with the
       // same path. Require an explicit choice for each newly created WAV.
@@ -366,10 +400,13 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       setExtraction(undefined);
     } catch (e) {
       if (!token.signal.aborted) {
-        setError(t(e === 'otio.aafExists' || e === 'otio.aafSpace' ? e : 'otio.aafExtractError'));
+        setError(t(e === 'otio.aafCancelled' ? 'otio.aafExtractCancelled'
+          : e === 'otio.aafExists' || e === 'otio.aafSpace' ? e : 'otio.aafExtractError'));
       }
     } finally {
+      token.signal.removeEventListener('abort', release);
       if (!token.signal.aborted) {
+        setExtracting(undefined);
         setPublishing(false);
         setBusy(false);
       }
@@ -602,7 +639,15 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       {desktop && <button className="timeline-tool" disabled={busy || blocked}
         onClick={() => void importAaf(true)}>{t('otio.importEmbeddedAaf')}</button>}
       <button className="timeline-tool" disabled={busy} onClick={() => preview(schema)}>{t('delivery.reviewCuts')}</button>
+      {desktop && <>
+        <button className="timeline-tool" disabled={busy || blocked}
+          onClick={() => startPortable(false)}>{t('otio.portable')}</button>
+        <button className="timeline-tool" disabled={busy || blocked}
+          onClick={() => startPortable(true)}>{t('otio.relink')}</button>
+      </>}
     </div>
+    {portable && <PortableControls key={portable.id} session={portable} busy={busy} setBusy={setBusy}
+      publishing={publishing} setPublishing={setPublishing}/>}
     {extraction && <div className="space-y-2 rounded border border-gray-700 p-2">
       <p className="break-all">{extraction.path}</p>
       <p className="text-amber-200">{t('otio.aafExtractNotice')}</p>
@@ -614,7 +659,12 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       {!validAafFolder(extraction.folder) && <p role="alert">{t('otio.aafFolderError')}</p>}
       <button className="timeline-tool" disabled={busy || blocked || !validAafFolder(extraction.folder)}
         onClick={() => void extractAaf()}>{t('otio.aafExtract')}</button>
-      {publishing && <p role="status">{t('otio.aafExtracting')}</p>}
+      {extracting && <>
+        <p role="status">{t('otio.aafExtracting')}</p>
+        <button className="timeline-tool" disabled={extracting.stopping} onClick={() => void stopExtraction()}>
+          {t(extracting.stopping ? 'otio.aafStopping' : 'otio.aafExtractStop')}
+        </button>
+      </>}
     </div>}
     <details>
       <summary className="min-h-11 cursor-pointer content-center">{t('otio.aafHelp')}</summary>
@@ -687,7 +737,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         <button className="timeline-tool" disabled={(page + 1) * pageSize >= media.length || busy || invalidClock} onClick={() => setPage(page + 1)}>{t('otio.next')}</button>
       </div>}
     </>}
-    {busy && !publishing && <p role="status">{t('otio.reading')}</p>}
+    {busy && !portable && !publishing && <p role="status">{t('otio.reading')}</p>}
     {exporting && <>
       <label className="flex flex-wrap items-center gap-2">{t('otio.schema')}
         <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" disabled={busy} value={schema}
@@ -728,7 +778,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       publishing={publishing} setPublishing={setPublishing} onDelivery={setDelivery}/>}
     {error && <p role="alert" className="break-words text-amber-200">{error === 'otio.stale' ? t(error) : error}</p>}
     {done && <p role="status" className="text-emerald-300">{t('otio.done')}</p>}
-    {(busy || review || extraction || edl || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">
+    {(busy || portable || review || extraction || edl || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">
       <button className="timeline-tool" disabled={publishing} onClick={reset}>{t('common.cancel')}</button>
       {(output || review) && <button className="timeline-tool" disabled={busy || invalidClock} onClick={report}>{t('otio.report')}</button>}
       {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || missing > 0} onClick={apply}>{t('otio.apply')}</button>}

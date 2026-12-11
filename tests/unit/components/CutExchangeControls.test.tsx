@@ -492,7 +492,7 @@ it('requires an explicit WAV destination and manual binding after extraction, ev
   invoke.mockResolvedValueOnce(edit);
   fireEvent.click(button('otio.aafExtract'));
   await screen.findByText('otio.aafExtracted');
-  expect(invoke).toHaveBeenCalledExactlyOnceWith('extract_aaf', {path: '/incoming/News.aaf', output: '/tmp/Review'});
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('extract_aaf', {requestId: expect.any(String), path: '/incoming/News.aaf', output: '/tmp/Review'});
   expect(button('otio.apply')).toBeDisabled();
   expect(useProjectStore.getState()).toBe(before);
   fireEvent.click(button('otio.report'));
@@ -519,18 +519,50 @@ it('allows a fresh extraction folder on name collision and ignores late extracti
   invoke.mockRejectedValueOnce('otio.aafExists');
   fireEvent.click(button('otio.aafExtract'));
   await screen.findByText('otio.aafExists');
-  expect(invoke).toHaveBeenCalledExactlyOnceWith('extract_aaf', {path: 'C:\\edit.aaf', output: 'D:\\edit-PCM'});
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('extract_aaf', {requestId: expect.any(String), path: 'C:\\edit.aaf', output: 'D:\\edit-PCM'});
   fireEvent.change(folder, {target: {value: 'New'}});
   let finish!: (result: object) => void;
   invoke.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
   fireEvent.click(button('otio.aafExtract'));
   await screen.findByText('otio.aafExtracting');
   expect(button('common.cancel')).toBeDisabled();
+  invoke.mockResolvedValueOnce(true);
   act(() => useProjectStore.setState({isPlaying: true}));
+  expect(invoke).toHaveBeenLastCalledWith('cancel_aaf_extraction', {requestId: invoke.mock.calls[1][1].requestId});
   await act(async () => finish(aaf));
   expect(screen.getByText('otio.stale')).toBeVisible();
   expect(screen.queryByText('otio.apply')).toBeNull();
   act(() => useProjectStore.setState({isPlaying: false}));
+});
+
+it('requests cancellation of extraction by request id, waits for confirmation and permits a retry', async () => {
+  const before = useProjectStore.getState();
+  render(<CutExchangeControls desktop/>);
+  open.mockResolvedValueOnce('/incoming/edit.aaf').mockResolvedValueOnce('/tmp').mockResolvedValueOnce('/tmp');
+  fireEvent.click(button('otio.importEmbeddedAaf'));
+  await screen.findByText('otio.aafExtract');
+  let stop!: (reason: string) => void;
+  invoke.mockImplementationOnce(() => new Promise((_, reject) => {stop = reject;}));
+  fireEvent.click(button('otio.aafExtract'));
+  await screen.findByText('otio.aafExtracting');
+  const {requestId} = invoke.mock.calls[0][1];
+  expect(requestId).toEqual(expect.any(String));
+  invoke.mockResolvedValueOnce(true);
+  fireEvent.click(button('otio.aafExtractStop'));
+  expect(invoke).toHaveBeenLastCalledWith('cancel_aaf_extraction', {requestId});
+  expect(button('otio.aafStopping')).toBeDisabled();
+  expect(button('common.cancel')).toBeDisabled();
+  expect(screen.queryByText('otio.aafExtractCancelled')).toBeNull();
+  await act(async () => stop('otio.aafCancelled'));
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.aafExtractCancelled');
+  expect(button('otio.aafExtract')).toBeEnabled();
+  expect(screen.queryByText('otio.apply')).toBeNull();
+  expect(useProjectStore.getState()).toBe(before);
+  invoke.mockResolvedValueOnce(aaf);
+  fireEvent.click(button('otio.aafExtract'));
+  await screen.findByText('otio.aafExtracted');
+  expect(invoke.mock.calls[2][1].requestId).not.toBe(requestId);
+  expect(screen.queryByText('otio.aafExtractCancelled')).toBeNull();
 });
 
 const plan = {
@@ -726,4 +758,214 @@ it('reviews one native Premiere sequence by identity, clears stale choices and a
   expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
   act(() => useProjectStore.temporal.getState().undo());
   expect(useProjectStore.getState().project).toBe(initial.project);
+});
+
+const portablePlan = {
+  token: 'review-only-token', output: '/deliver/Studio', bytes: 960044,
+  documents: ['edit.otio', 'edit.fcpxml', 'edit.aaf'],
+  media: [{path: 'media/0001.wav', bytes: 960044, sha256: '1'.repeat(64)}],
+};
+
+async function startCollection() {
+  render(<CutExchangeControls desktop/>);
+  await review(dialogue, dialogue);
+  fireEvent.click(button('otio.apply'));
+  fireEvent.click(button('otio.portable'));
+  fireEvent.change(screen.getByLabelText('otio.aafFolder'), {target: {value: 'Studio'}});
+  expect(screen.getByText('otio.portableNotice')).toBeVisible();
+  expect(screen.getByText('○ file:///Mic.wav')).toBeVisible();
+  expect(button('otio.portablePreview')).toBeDisabled();
+  open.mockResolvedValueOnce(['/Mic.wav']);
+  fireEvent.click(button('otio.portablePick'));
+  await waitFor(() => expect(button('otio.portablePreview')).toBeEnabled());
+}
+
+it('collects three formats from the same edit, selects repeated files once and saves only the approved token', async () => {
+  await startCollection();
+  const before = useProjectStore.getState();
+  expect(screen.getByLabelText('otio.portableSchema')).toHaveValue('Clip.2');
+  fireEvent.click(screen.getByLabelText('FCPXML 1.10'));
+  fireEvent.click(screen.getByLabelText('AAF · PCM'));
+  expect(screen.getByText('otio.portableAaf')).toBeVisible();
+  open.mockResolvedValueOnce(['/other/Mic.wav']);
+  fireEvent.click(button('otio.portablePick'));
+  await screen.findByText('otio.aafSelection');
+  open.mockResolvedValueOnce('/deliver');
+  invoke.mockResolvedValueOnce(portablePlan);
+  fireEvent.click(button('otio.portablePreview'));
+  await screen.findByText('media/0001.wav');
+  expect(screen.getByText('SHA-256 ' + '1'.repeat(64))).toBeVisible();
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('preview_portable', {
+    requestId: expect.any(String), output: '/deliver/Studio', selected: ['/Mic.wav'],
+    documents: {otio: expect.any(String), fcpxml: expect.any(String), aaf: expect.any(Object)},
+  });
+  const {documents} = invoke.mock.calls[0][1];
+  expect(JSON.parse(documents.otio).tracks.children[0].children[0]).toMatchObject({
+    OTIO_SCHEMA: 'Clip.2', media_references: {DEFAULT_MEDIA: {target_url:'file:///Mic.wav'}},
+  });
+  expect(documents.fcpxml).toContain('src="file:///Mic.wav"');
+  expect(documents.aaf.tracks).toHaveLength(2);
+  expect(documents.aaf.sources[0].url).toBe('file:///Mic.wav');
+  invoke.mockResolvedValueOnce(undefined);
+  fireEvent.click(button('otio.portableSave'));
+  await screen.findByText('otio.aafSaved');
+  expect(invoke).toHaveBeenLastCalledWith('export_portable', {token: portablePlan.token});
+  expect(screen.queryByText('otio.portableSave')).toBeNull();
+  fireEvent.click(button('otio.report'));
+  const report = saveText.mock.calls[0][0];
+  expect(report).not.toContain(portablePlan.token);
+  expect(report).not.toContain('/Mic.wav');
+  expect(JSON.parse(report)).toMatchObject({action:'collect', saved:true, media:portablePlan.media,
+    warnings: expect.arrayContaining(['otio.portableNotice','otio.portableAaf'])});
+  expect(useProjectStore.getState()).toBe(before);
+});
+
+it('invalidates the portable token on schema and destination changes and blocks empty choices', async () => {
+  await startCollection();
+  open.mockResolvedValueOnce('/deliver');
+  invoke.mockResolvedValueOnce(portablePlan);
+  fireEvent.click(button('otio.portablePreview'));
+  await screen.findByText(portablePlan.output);
+  invoke.mockResolvedValueOnce(true);
+  fireEvent.change(screen.getByLabelText('otio.portableSchema'), {target:{value:'Clip.1'}});
+  expect(invoke).toHaveBeenLastCalledWith('cancel_portable', {token:portablePlan.token});
+  expect(screen.queryByText('otio.portableSave')).toBeNull();
+  open.mockResolvedValueOnce('/deliver');
+  invoke.mockResolvedValueOnce({...portablePlan,token:'another-token'});
+  fireEvent.click(button('otio.portablePreview'));
+  await screen.findByText(portablePlan.output);
+  const {documents} = invoke.mock.calls[2][1];
+  expect(Object.keys(documents)).toEqual(['otio']);
+  expect(JSON.parse(documents.otio).tracks.children[0].children[0].OTIO_SCHEMA).toBe('Clip.1');
+  invoke.mockResolvedValueOnce(true);
+  fireEvent.change(screen.getByLabelText('otio.aafFolder'), {target:{value:'../x'}});
+  expect(invoke).toHaveBeenLastCalledWith('cancel_portable', {token:'another-token'});
+  expect(button('otio.portablePreview')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('otio.aafFolder'), {target:{value:'Studio'}});
+  fireEvent.click(screen.getByLabelText('OTIO'));
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.portableChoose');
+  expect(button('otio.portablePreview')).toBeDisabled();
+});
+
+it('rejects offline media and lets the user drop a format that cannot represent the edit', async () => {
+  render(<CutExchangeControls desktop/>);
+  await review(dialogue);
+  fireEvent.click(button('otio.apply'));
+  const source = useProjectStore.getState().sources.get('s')!;
+  for (const filePath of [undefined, 'relative.wav', '//server/share/Mic.wav']) {
+    act(() => useProjectStore.setState({sources:new Map([['s',{...source,filePath}]])}));
+    fireEvent.click(button('otio.portable'));
+    expect(screen.getByRole('alert')).toHaveTextContent('absolute local path');
+    expect(button('otio.portablePreview')).toBeDisabled();
+  }
+  act(() => useProjectStore.setState({sources:new Map([['s',{...source,channels:6}]])}));
+  fireEvent.click(button('otio.portable'));
+  fireEvent.click(screen.getByLabelText('AAF · PCM'));
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.aafLinks');
+  fireEvent.click(screen.getByLabelText('AAF · PCM'));
+  expect(button('otio.portablePick')).toBeEnabled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('verifies and relinks a moved Windows package independently of the project and protects preview paths', async () => {
+  const before = useProjectStore.getState();
+  const {rerender} = render(<CutExchangeControls desktop={false}/>);
+  expect(screen.queryByText('otio.portable')).toBeNull();
+  expect(screen.queryByText('otio.relink')).toBeNull();
+  rerender(<CutExchangeControls desktop/>);
+  fireEvent.click(button('otio.relink'));
+  const name = screen.getByLabelText('otio.aafFolder');
+  expect(name).toHaveValue('Relinked');
+  expect(screen.queryByText('otio.portablePick')).toBeNull();
+  const root = 'D:\\März #1\\Studio';
+  open.mockResolvedValueOnce(root).mockResolvedValueOnce(root);
+  invoke.mockRejectedValueOnce('otio.relinkError');
+  fireEvent.click(button('otio.relinkPreview'));
+  await screen.findByText('otio.relinkError');
+  expect(screen.queryByText('otio.relinkSave')).toBeNull();
+  fireEvent.change(name, {target:{value:'New edits'}});
+  const output = root + '\\New edits';
+  invoke.mockResolvedValueOnce({...portablePlan,output});
+  fireEvent.click(button('otio.relinkPreview'));
+  await screen.findByText(output);
+  expect(invoke).toHaveBeenLastCalledWith('preview_relink', {requestId: expect.any(String), root, output});
+  invoke.mockResolvedValueOnce(undefined);
+  fireEvent.click(button('otio.relinkSave'));
+  await screen.findByText('otio.aafSaved');
+  expect(invoke).toHaveBeenLastCalledWith('export_portable', {token:portablePlan.token});
+  expect(useProjectStore.getState()).toBe(before);
+});
+
+it('cancels in-progress hashing and releases late approvals after project invalidation', async () => {
+  await startCollection();
+  open.mockResolvedValueOnce('/deliver');
+  let finish!: (plan: object) => void;
+  invoke.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+  fireEvent.click(button('otio.portablePreview'));
+  await screen.findByText('otio.portableChecking');
+  const {requestId} = invoke.mock.calls[0][1];
+  invoke.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+  act(() => useProjectStore.setState({sources:new Map()}));
+  expect(invoke).toHaveBeenLastCalledWith('cancel_portable', {token:requestId});
+  await act(async () => finish(portablePlan));
+  expect(invoke).toHaveBeenLastCalledWith('cancel_portable', {token:portablePlan.token});
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.stale');
+  expect(screen.queryByText('otio.portableSave')).toBeNull();
+});
+
+it.each(['hash','publish'])('stops portable work during %s and waits for the native result before reporting', async phase => {
+  await startCollection();
+  open.mockResolvedValueOnce('/deliver');
+  let stop!: (why: string) => void;
+  if (phase === 'publish') invoke.mockResolvedValueOnce(portablePlan);
+  invoke.mockImplementationOnce(() => new Promise((_, reject) => {stop = reject;}));
+  fireEvent.click(button('otio.portablePreview'));
+  if (phase === 'publish') {
+    await screen.findByText('otio.portableSave');
+    fireEvent.click(button('otio.portableSave'));
+    expect(button('common.cancel')).toBeDisabled();
+  }
+  await screen.findByText('otio.portableStop');
+  invoke.mockResolvedValueOnce(true);
+  fireEvent.click(button('otio.portableStop'));
+  const token = phase === 'hash' ? invoke.mock.calls[0][1].requestId : portablePlan.token;
+  expect(invoke).toHaveBeenLastCalledWith('cancel_portable', {token});
+  expect(screen.queryByText('otio.portableCancelled')).toBeNull();
+  await act(async () => stop('otio.aafCancelled'));
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.portableCancelled');
+  expect(screen.queryByText('otio.portableSave')).toBeNull();
+  expect(button('otio.portablePreview')).toBeEnabled();
+});
+
+it('selects only the active audio for AAF alone, even after previously selecting a picture file', async () => {
+  render(<CutExchangeControls desktop/>);
+  await review(dialogue);
+  fireEvent.click(button('otio.apply'));
+  const {project} = useProjectStore.getState();
+  act(() => useProjectStore.setState({project: {...project, video: {
+    path: '/Cam #1.mov', duration: 2, session: {format: 'test', version: 1, tracks: []},
+  }}}));
+  fireEvent.click(button('otio.portable'));
+  expect(screen.getByText('○ file:///Cam%20%231.mov')).toBeVisible();
+  open.mockResolvedValueOnce(['/Cam #1.mov']);
+  fireEvent.click(button('otio.portablePick'));
+  await screen.findByText('✓ file:///Cam%20%231.mov');
+  expect(button('otio.portablePreview')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('AAF · PCM'));
+  fireEvent.click(screen.getByLabelText('OTIO'));
+  expect(screen.queryByText('✓ file:///Cam%20%231.mov')).toBeNull();
+  open.mockResolvedValueOnce(['/Mic.wav']).mockResolvedValueOnce('/deliver');
+  fireEvent.click(button('otio.portablePick'));
+  await waitFor(() => expect(button('otio.portablePreview')).toBeEnabled());
+  invoke.mockResolvedValueOnce({...portablePlan, documents:['edit.aaf']});
+  fireEvent.click(button('otio.portablePreview'));
+  await screen.findByText(portablePlan.output);
+  expect(invoke.mock.calls[0][1].selected).toEqual(['/Mic.wav']);
+  expect(Object.keys(invoke.mock.calls[0][1].documents)).toEqual(['aaf']);
+  invoke.mockRejectedValueOnce('otio.aafChanged');
+  fireEvent.click(button('otio.portableSave'));
+  await screen.findByText('otio.portableChanged');
+  expect(screen.queryByText('otio.aafSaved')).toBeNull();
+  expect(screen.queryByText('otio.portableSave')).toBeNull();
+  expect(button('otio.portablePreview')).toBeEnabled();
 });

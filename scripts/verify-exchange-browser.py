@@ -5,7 +5,7 @@ Run npm run build first. Optional test environment: playwright==1.62.0,
 opentimelineio==0.18.1, otio-ale-adapter==1.1.0 and Playwright Chromium (or set
 CHROMIUM_EXECUTABLE). Uses ephemeral browser contexts and a loopback server.
 Set AAF_EXCHANGE_NATIVE to the Rust exchange example for the simulated desktop
-bridge check. That check also needs pyaaf2==1.7.1.
+bridge check. Build the portable example alongside it and install pyaaf2==1.7.1.
 """
 from fractions import Fraction
 from functools import partial

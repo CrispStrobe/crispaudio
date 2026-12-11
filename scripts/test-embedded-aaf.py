@@ -2,10 +2,12 @@
 """Cross-read the Rust exchange driver and pyaaf2 1.7.1 using synthetic PCM only."""
 import argparse
 from fractions import Fraction
+import hashlib
 import json
 from pathlib import Path
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 import wave
@@ -32,6 +34,8 @@ def write_wave(path, channels, width, samples):
 
 
 class EmbeddedAaf(unittest.TestCase):
+    max_stream = False
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -56,9 +60,18 @@ class EmbeddedAaf(unittest.TestCase):
             dict(name='End', source=1, start=17, offset=1, length=1),
         ])])
 
-    def invoke(self, *args, edit=None, reject=False):
+    def invoke(self, *args, edit=None, reject=False, bounded=False):
+        options = {}
+        if bounded and sys.platform == 'linux':
+            # The address-space limit applies only to the native child process.
+            import resource
+
+            def cap_memory():
+                resource.setrlimit(resource.RLIMIT_AS, (64 << 20, 64 << 20))
+
+            options['preexec_fn'] = cap_memory
         run = subprocess.run([self.binary, *args], input=json.dumps(edit).encode() if edit else None,
-                             capture_output=True, timeout=30)
+                             capture_output=True, timeout=600 if bounded else 30, **options)
         self.assertEqual(run.returncode, 1 if reject else 0, run.stderr)
         if not reject:
             return json.loads(run.stdout)
@@ -239,10 +252,52 @@ class EmbeddedAaf(unittest.TestCase):
                 self.invoke('extract', path, self.wavs, reject=True)
                 self.assertEqual(set(self.folder.iterdir()), before)
 
+    def test_large_streams_round_trip_under_smaller_memory_limit(self):
+        # One non-periodic stream beyond both former limits. Exercise the
+        # exact maximum on demand. In CI cross a buffer boundary by one sample.
+        mib = 1984 if self.max_stream else 72
+        expected = hashlib.sha256()
+        with wave.open(str(self.mono), 'wb') as wav:
+            wav.setparams((1, 4, RATE, 0, 'NONE', ''))
+            for i in range(mib):
+                block = hashlib.shake_128(struct.pack('<I', i)).digest(1 << 20)
+                wav.writeframesraw(block)
+                expected.update(block)
+            if not self.max_stream:
+                wav.writeframesraw(self.mono_pcm[:4])
+                expected.update(self.mono_pcm[:4])
+        frames = (mib << 20) // 4 + int(not self.max_stream)
+        self.edit['sources'] = self.edit['sources'][1:]
+        self.edit['sources'][0]['frames'] = frames
+        self.edit['tracks'][0].update(length=frames, clips=[
+            dict(name='Long', source=0, start=0, offset=0, length=frames)])
+        report = self.invoke('embed', self.output, '0', 'keep', self.mono,
+                             edit=self.edit, bounded=True)
+        self.assertEqual(report['pcmBytes'], frames * 4)
+        self.mono.unlink()
+        moved = self.aaf.rename(self.folder / 'Relocated.aaf')
+        self.assertGreater(moved.stat().st_size, 64 << 20)
+        self.assertLessEqual(moved.stat().st_size, (2 << 30) - 4096)
+        with aaf2.open(str(moved)) as f:
+            item, = f.content.essencedata
+            stream = item.open('r')
+            actual = hashlib.sha256()
+            while block := stream.read(256 << 10):
+                actual.update(block)
+            self.assertEqual(actual.digest(), expected.digest())
+        edit = self.invoke('extract', moved, self.wavs, bounded=True)
+        self.assertEqual(edit['tracks'], self.edit['tracks'])
+        with wave.open(str(self.wavs / '0001.wav')) as wav:
+            self.assertEqual(wav.getparams()[:4], (1, 4, RATE, frames))
+            actual = hashlib.sha256()
+            while block := wav.readframes(65536):
+                actual.update(block)
+            self.assertEqual(actual.digest(), expected.digest())
+
     def test_embedded_limit_applies_to_aggregate(self):
-        # Two windows of one sparse WAV. The sum lands exactly at 48 MiB,
-        # then exceeds the cap by one 32-bit sample.
-        frames = (24 << 20) // 4 + 1
+        # Repeated windows of one sparse WAV. The sum lands exactly at 1984 MiB,
+        # then exceeds the cap by one 32-bit sample. Preview reads headers only.
+        frames = (8 << 20) // 4 + 1
         with self.mono.open('r+b') as f:
             f.seek(4)
             f.write(struct.pack('<I', 36 + frames * 4))
@@ -251,10 +306,10 @@ class EmbeddedAaf(unittest.TestCase):
             f.truncate(44 + frames * 4)
         self.edit['sources'] = self.edit['sources'][1:]
         self.edit['sources'][0]['frames'] = frames
-        self.edit['tracks'][0].update(length=2 * frames, clips=[
-            dict(name='Long', source=0, start=i * frames, offset=0, length=frames - 1) for i in range(2)])
+        self.edit['tracks'][0].update(length=248 * frames, clips=[
+            dict(name='Long', source=0, start=i * frames, offset=0, length=frames - 1) for i in range(248)])
         args = ('preview-embed', self.output, '0', 'keep', self.mono)
-        self.assertEqual(self.invoke(*args, edit=self.edit)['pcmBytes'], 48 << 20)
+        self.assertEqual(self.invoke(*args, edit=self.edit)['pcmBytes'], 1984 << 20)
         self.edit['tracks'][0]['clips'][1]['length'] += 1
         self.invoke(*args, edit=self.edit, reject=True)
         self.assertFalse(self.output.exists())
@@ -263,5 +318,9 @@ class EmbeddedAaf(unittest.TestCase):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
-    EmbeddedAaf.binary = parser.parse_args().binary.absolute()
+    parser.add_argument('--max-stream', action='store_true',
+                        help='Exercise the full 1984 MiB payload (allow 4 GiB temporary space).')
+    args = parser.parse_args()
+    EmbeddedAaf.binary = args.binary.absolute()
+    EmbeddedAaf.max_stream = args.max_stream
     unittest.main(argv=['test-embedded-aaf'], verbosity=2)

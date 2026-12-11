@@ -1,12 +1,17 @@
-"""Exercise Delivery against the real Rust AAF example with simulated Tauri IPC.
+"""Exercise Delivery against the real Rust AAF and portable examples with simulated Tauri IPC.
 
 Only the synthetic fixture paths below are available to the browser. This does
 not exercise an OS picker, Tauri permissions or an actual desktop webview.
 """
 from fractions import Fraction
+from hashlib import sha256
 import json
+from pathlib import Path
 import subprocess
 import wave
+from xml.etree import ElementTree as ET
+
+import opentimelineio as otio
 
 from aaf_exchange import Clock, Cut, Edit, Source, Track, read_aaf, write_aaf
 from aaf_pcm import read_pcm
@@ -20,6 +25,10 @@ def verify_aaf(browser, url, folder, lang, native):
     moved = root / 'moved' / source.name
     original = root / 'source.aaf'
     output = root / 'export.aaf'
+    portable = Path(native).with_name('portable' + Path(native).suffix)
+    collected = root / 'Übergabe #3'
+    relocated = root / 'Moved %2F'
+    relinked = relocated / 'Relinked'
     package = root / 'Native #1'
     embedded = root / 'Embedded #2'
     returned_aaf = embedded / 'edit.aaf'
@@ -44,7 +53,9 @@ def verify_aaf(browser, url, folder, lang, native):
         if cmd == 'plugin:dialog|open':
             options = args['options']
             if options.get('directory') and not options['multiple']:
-                return str(root)
+                return str(relocated if relocated.exists() and not relinked.exists() else root)
+            if options['multiple'] and not options.get('filters'):
+                return [str(moved)]
             name = options['filters'][0]['name']
             if name == 'AAF' and not options['multiple']:
                 return str(returned_aaf if returned_aaf.exists() else original)
@@ -61,6 +72,23 @@ def verify_aaf(browser, url, folder, lang, native):
             for path in [moved, *extracted_files]:
                 if args['path'] == str(path):
                     return list(path.read_bytes())
+        if cmd in ('preview_portable', 'preview_relink'):
+            token = args.pop('requestId')
+            if cmd == 'preview_portable':
+                assert args['output'] == str(collected) and args['selected'] == [str(moved)]
+                assert set(args['documents']) == {'otio', 'fcpxml', 'aaf'}
+            else:
+                assert args == {'output': str(relinked), 'root': str(relocated)}
+            # Simulate token handoff between short-lived test drivers. Rust
+            # queue tests exercise the actual in-process review reservation.
+            assert token and not pending
+            request = json.dumps(args).encode()
+            preview = json.loads(subprocess.check_output([portable, '--preview'], input=request, timeout=20))
+            pending[preview['token']] = request
+            return preview
+        if cmd == 'export_portable':
+            subprocess.check_output([portable], input=pending.pop(args['token']), timeout=20)
+            return None
         if cmd == 'import_linked_aaf' and args['path'] == str(original):
             return json.loads(subprocess.check_output([native, 'read', original], timeout=20))
         if cmd == 'export_linked_aaf' and args['output'] == str(output) and args['selected'] == [str(moved)]:
@@ -90,7 +118,8 @@ def verify_aaf(browser, url, folder, lang, native):
             subprocess.check_output([native, 'embed', embedded, '1', 'split', moved],
                                     input=pending.pop('split'), timeout=20)
             return None
-        if cmd == 'extract_aaf' and args == {'path': str(returned_aaf), 'output': str(extracted)}:
+        if cmd == 'extract_aaf':
+            assert args.pop('requestId') and args == {'path': str(returned_aaf), 'output': str(extracted)}
             edit = json.loads(subprocess.check_output([native, 'extract', returned_aaf, extracted], timeout=20))
             assert len(edit['tracks']) == 2
             assert [s['url'] for s in edit['sources']] == [p.as_uri() for p in extracted_files]
@@ -163,8 +192,42 @@ def verify_aaf(browser, url, folder, lang, native):
         panel.get_by_role('status').filter(has_text=str(returned_aaf)).wait_for()
         assert list(embedded.iterdir()) == [returned_aaf]
         assert moved.read_bytes() == samples
-        # Reopen the emitted binary through pyaaf2 without the moved file present.
+        # Collect the same two edits and one complete source in all formats.
+        button('Collect originals', 'Originaldateien sammeln').click()
+        panel.get_by_role('checkbox', name='FCPXML 1.10').check()
+        panel.get_by_role('checkbox', name='AAF · PCM').check()
+        panel.get_by_role('textbox', name='Neuer Ordnername' if de else 'New folder name').fill(collected.name)
+        check = button('Choose destination and check files', 'Ziel wählen und Dateien prüfen')
+        assert check.is_disabled()
+        button('Select media files', 'Mediendateien auswählen').click()
+        check.click()
+        digest = panel.get_by_text('SHA-256 ' + sha256(samples).hexdigest(), exact=True)
+        digest.wait_for()
+        assert not collected.exists() and panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+        button('Save portable package', 'Medienpaket speichern').click()
+        panel.get_by_role('status').filter(has_text=str(collected)).wait_for()
+        assert moved.read_bytes() == samples
         moved.unlink()
+        collected.rename(relocated)
+        button('Relink moved package', 'Verschobenes Paket neu verknüpfen').click()
+        button('Choose package and verify', 'Paket wählen und prüfen').click()
+        digest.wait_for()
+        assert not relinked.exists()
+        button('Save relinked edits', 'Neu verknüpfte Schnittlisten speichern').click()
+        panel.get_by_role('status').filter(has_text=str(relinked)).wait_for()
+        assert calls.count('preview_portable') == calls.count('preview_relink') == 1
+        assert calls.count('export_portable') == 2 and not pending and not errors
+        copy, = (relocated / 'media').iterdir()
+        assert copy.read_bytes() == samples
+        timeline = otio.adapters.read_from_file(str(relinked / 'edit.otio'))
+        assert [c.media_reference.target_url for c in timeline.find_clips()] == [copy.as_uri()] * 2
+        xml = ET.parse(relinked / 'edit.fcpxml')
+        assert [r.get('src') for r in xml.iter('media-rep')] == [copy.as_uri()]
+        sound, = read_aaf(relinked / 'edit.aaf', set()).tracks
+        assert [(c.source.url, c.offset) for c in sound.items if c.source] == [
+            (copy.as_uri(), 1), (copy.as_uri(), 4095)]
+        print('PASS portable', lang, 'simulated IPC, whole WAV, moved OTIO, FCPXML and linked AAF')
+        # Reopen the emitted binary through pyaaf2 without the moved file present.
         returned = read_aaf(output, set())
         assert returned.clock == expected.clock
         track, = returned.tracks

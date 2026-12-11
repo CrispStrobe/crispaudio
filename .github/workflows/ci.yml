@@ -45,7 +45,8 @@ jobs:
       - run: python3 -m pip install playwright==1.62.0
       - run: python3 -m playwright install chromium --only-shell
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --locked --manifest-path aaf/Cargo.toml --example exchange
+      - run: cargo build --locked --manifest-path aaf/Cargo.toml --example exchange --example portable
+      - run: python3 scripts/test-portable.py aaf/target/debug/examples/portable
       - run: python3 scripts/verify-exchange-browser.py
         env:
           AAF_EXCHANGE_NATIVE: aaf/target/debug/examples/exchange

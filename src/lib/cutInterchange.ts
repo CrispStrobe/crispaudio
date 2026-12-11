@@ -1,5 +1,5 @@
 import type { AudioSource, TimelineProject } from '../types/audio';
-import type { CutItem } from './interchange/model';
+import type { CutItem, CutTimeline } from './interchange/model';
 import { projectCuts } from './interchange/projectCuts';
 
 const common = () => ({ metadata: {}, effects: [], markers: [], enabled: true });
@@ -12,8 +12,11 @@ export function cutInterchange(
   schema: 'Clip.1' | 'Clip.2' = 'Clip.1',
   language: 'en' | 'de' = 'en',
 ) {
+  return writeOtio(projectCuts(project, sources, language), schema, language);
+}
+
+export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', language: 'en' | 'de') {
   const message = (en: string, de: string) => language === 'de' ? de : en;
-  const cuts = projectCuts(project, sources, language);
   const fps = cuts.frameRate!, hz = cuts.sampleRate!;
   const media = new Map(cuts.media.map(m => [m.key, m]));
   // RationalTime.value can be fractional. Preserve off-grid trims and remove
