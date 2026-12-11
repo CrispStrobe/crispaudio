@@ -1,5 +1,15 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · Short and overlapping fades
+
+- Run `python3 scripts/verify-fade-curves.py` before changing
+  `scheduleEnvelope`. The regression includes a 44.1 kHz placement just
+  above sample 1935. Check sample zero of the clip as well as later points.
+  A gain node can otherwise let one sample through at unity.
+- Check direct starts, adjacent curves and mixed overlaps. Keep the Web
+  Audio event intervals disjoint even after floating-point rounding.
+  The edit format has not changed. Verify real playback on each desktop.
+
 ### 11 December 2026 · OTIOZ audio import and return
 
 - In [Delivery](DELIVERY.md#single-file-otioz-audio) compare ordinary OTIO,

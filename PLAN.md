@@ -68,7 +68,9 @@ after renaming or relinking an otherwise matching edit.
 both XML formats, independent linear edge fades to modern FCPXML and
 editable clip levels, fades, track volume and gain automation to OTIO
 through versioned CrispAudio metadata. Review imported levels and
-format-specific omissions before Apply or export.
+format-specific omissions before Apply or export. The [curve tests](scripts/verify-fade-curves.py)
+compare short, overlapping and resumed fades before and after OTIOZ
+round trips. Web Audio now initializes the first sample at the fade level.
 [IX-09b](docs/DELIVERY.md#aaf-levels-and-fades) exchanges editable AAF
 gain, mute, linear edge fades, track volume and automation. Choose separate
 faders, combined envelopes or dry cuts. Check the reader-specific losses

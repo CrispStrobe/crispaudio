@@ -117,6 +117,7 @@ Local Linux checks on 11 December 2026. Each row covers only the stated path.
 | Path | Evidence | Remaining limits |
 | --- | --- | --- |
 | IX-09a audio render | [Chromium offline mixes](../scripts/verify-level-renders.py) cover 12 returns at 44.1, 48 and 96 kHz across both OTIO schemas and both XML formats. Compared 1,504,800 stereo frames with independent equations. Largest error below 1.6 × 10⁻⁷ of full scale locally. | Each reference contains only its format’s supported settings. Commercial playback and renders are open. |
+| IX-09a fade curves | [Independent sample comparison](../scripts/verify-fade-curves.py) of 45 Web Audio renders over 453,948 stereo frames. Worst absolute error below 2.3 × 10⁻⁶ after correcting a first-sample error of 0.5 in a 44.1 kHz return. | Chromium, full edits and direct starts. Native and commercial audio engines remain separate tests. |
 | IX-08e OTIOZ | [12 direct imports](../scripts/verify-otioz.py), 24 app archives checked by OpenTimelineIO 0.18.1 and Python. Both schemas, three rates, fractional source origins and rendered and editable speed. Six packed mixes over 752,400 stereo frames matched loose OTIO exactly. Peak absolute error below 1.4 × 10⁻⁷ against independent equations. | Audio-only ZIP32 profile. Actual editor playback and physical transfers remain open. |
 | OTIO levels | [OpenTimelineIO 0.18.1](../scripts/verify-otio.py) retained versioned metadata on four returns. Four one-sample source slips and four timeline moves triggered the expected omissions. | The OTIO library does not render these private settings. |
 | xmeml levels | [Adapter 1.0.0](../scripts/test-xmeml-levels.py) read 24 exported placements across 36 channel records. Six independent v4 imports and 12 mono rewrites passed. | Stereo rewrite loses reciprocal links. Independent fades are not transferred. |
@@ -574,6 +575,7 @@ With the test dependencies above and Playwright Chromium installed, run
 python3 scripts/test-xmeml-levels.py
 python3 scripts/test-fcpxml-levels.py
 python3 scripts/compare-levels.py --self-test
+python3 scripts/verify-fade-curves.py
 python3 scripts/verify-level-renders.py --output Levels
 python3 scripts/compare-levels.py Levels/fcpxml-48000-reference.wav returned.wav
 ```
@@ -587,6 +589,15 @@ rate. Both OTIO schemas share the OTIO reference. Then move an edge by
 one sample and check that the comparator detects a difference in audible
 content. Record the editor, platform, relink steps and actual results.
 Keep unsupported real-editor mappings open until a return is measured.
+
+The [fade curve check](../scripts/verify-fade-curves.py) uses a constant
+stereo signal to isolate the envelope. For each sample it computes the
+exponential or smoothstep value and multiplies the two edges where they
+overlap. Exercise 1–120 ms fades at all three rates. Compare the original
+and both packed schemas, with four direct starts per edit. The schedule
+initializes a fresh gain node before playback, uses a single ramp for
+each straight interval and samples curves by progress. Retain the first
+sample, the silent gaps and the fractional event boundary checks.
 
 **IX-09b · [Native AAF levels](DELIVERY.md#aaf-levels-and-fades)** extends
 the same review to linked, trimmed, embedded, split and portable PCM.

@@ -75,10 +75,15 @@ mute remain in place. **Add as new tracks** still creates one undoable edit.
 
 | Format | Editable settings | What to check |
 | --- | --- | --- |
-| OTIO Clip.1 and Clip.2 | Clip gain, independent linear, exponential and S-curve fades, track volume and gain automation | These values are CrispAudio metadata. Other editors may ignore or discard them. |
+| OTIO and OTIOZ, Clip.1 and Clip.2 | Clip gain, independent linear, exponential and S-curve fades, track volume and gain automation | These values are CrispAudio metadata. Other editors may ignore or discard them. |
 | FCPXML 1.9–1.11 input, 1.10 output | Static clip gain, whole-clip mono/stereo mute, independent linear fades that do not overlap | Confirm fade shape and silence after relinking. Volume keyframes, container fades and partial ramps are omitted with warnings. |
 | FCP 7 XML v4/v5 input, v5 output | Static Audio Levels and matched linear crossfades | Stereo channel levels must agree. Independent fade edges and animated gain are omitted. |
 | Desktop linked, consolidated or embedded AAF | Clip gain, zero gain, non-overlapping linear fades, track volume and linear gain points | [Check mute and automation in the receiving editor](#aaf-levels-and-fades). The PCM still contains muted sound. |
+
+When the fade-in and fade-out overlap, CrispAudio multiplies their
+gain values. Starting playback inside a fade resumes at that level.
+Listen to both ends of short clips and check the first sample after a
+gap. For XML or AAF, review the unsupported edges before delivery.
 
 **Review cut exchange** reports losses for each selected format, including
 portable combinations. The original recordings are unchanged. Pan, track
