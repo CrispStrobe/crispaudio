@@ -5,6 +5,7 @@ Run npm run build first. Optional test environment: playwright==1.62.0,
 opentimelineio==0.18.1 and a Playwright Chromium installation (or set
 CHROMIUM_EXECUTABLE). Uses ephemeral browser contexts and a loopback server.
 """
+from fractions import Fraction
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -102,6 +103,39 @@ def run(browser, url, folder, lang):
     assert clip.media_reference.available_range.start_time.to_seconds() == 7200
     assert clip.range_in_parent().start_time.to_seconds() == 3
     assert len(timeline.tracks.markers) == 1 and timeline.global_start_time.to_seconds() == 3600
+    select.select_option('fcpxml')
+    modern = download('FCPXML speichern' if de else 'Save FCPXML', 'fcpxml')
+    doc = ET.parse(modern).getroot()
+    assert doc.attrib == {'version': '1.10'}
+    assert doc.find('project/sequence').get('tcStart') == '3600s'
+    anchor = doc.find('project/sequence/spine/gap')
+    boom = anchor.find('asset-clip')
+    assert boom.get('lane') == '-1' and boom.get('offset') == '3s' and boom.get('start') == '7202s'
+    assert anchor.find('marker').get('start') == '76/25s'
+    original = doc.find('resources/asset')
+    assert original.get('audioChannels') == '2' and original.get('start') == '7200s'
+    assert original.find('media-rep').get('src').startswith('file:///__CrispAudio_Offline__/')
+    assert original.find('metadata/md').get('value') == 'U1'
+    # Reopen the actual download, then check the bundle picker with
+    # deliberately invalid nested content and a one-sample source slip.
+    pick('FCPXML importieren' if de else 'Import FCPXML', modern.name)
+    panel.get_by_role('button', name='Als neue Spuren hinzufügen' if de else 'Add as new tracks').wait_for()
+    panel.get_by_role('button', name='Abbrechen' if de else 'Cancel', exact=True).click()
+    bundle = folder / f'{lang}.fcpxmld'
+    (bundle / 'ignore').mkdir(parents=True)
+    (bundle / 'ignore' / 'Info.fcpxml').write_text('invalid', encoding='utf-8')
+    doc.find('project').set('name', 'Bundle ' + lang)
+    boom.set('start', '345696001/48000s')
+    ET.ElementTree(doc).write(bundle / 'Info.fcpxml', encoding='utf-8', xml_declaration=True)
+    pick('.fcpxmld-Ordner öffnen' if de else 'Open .fcpxmld folder', bundle.name)
+    panel.locator('strong').filter(has_text='Bundle ' + lang).wait_for()
+    panel.get_by_role('combobox').select_option(index=1)
+    panel.get_by_role('button', name='Als neue Spuren hinzufügen' if de else 'Add as new tracks').click()
+    panel.get_by_text('Spuren hinzugefügt.' if de else 'Tracks added.').wait_for()
+    panel.get_by_role('button', name='Schnittaustausch prüfen' if de else 'Review cut exchange').click()
+    returned = download('FCPXML speichern' if de else 'Save FCPXML', 'returned.fcpxml')
+    trims = sorted(Fraction(c.get('start')[:-1]) for c in ET.parse(returned).iter('asset-clip'))
+    assert trims == [7202, 7202 + Fraction(1, 48000)], trims
     assert not errors, errors
     print('PASS', lang, browser.version, clip.name, clip.range_in_parent(), clip.source_range)
     page.context.close()

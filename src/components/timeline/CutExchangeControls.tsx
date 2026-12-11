@@ -12,9 +12,12 @@ import { projectCuts } from '../../lib/interchange/projectCuts';
 import { frameRateLabel } from '../../lib/interchange/projectClock';
 import { openXmeml } from '../../lib/interchange/readXmeml';
 import { writeXmeml } from '../../lib/interchange/writeXmeml';
+import { openFcpxml } from '../../lib/interchange/readFcpxml';
+import { writeFcpxml } from '../../lib/interchange/writeFcpxml';
 
-type ExportFormat = 'Clip.1' | 'Clip.2' | 'xmeml';
-type Sequences = ReturnType<typeof openXmeml>;
+type XmlFormat = 'xmeml' | 'fcpxml';
+type ExportFormat = 'Clip.1' | 'Clip.2' | XmlFormat;
+type Sequences = {format: XmlFormat; names: string[]; read: (index: number) => CutTimeline};
 interface ExportReview {
   text: string;
   warnings: string[];
@@ -89,6 +92,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const fcpxInput = useRef<HTMLInputElement>(null);
+  const bundleInput = useRef<HTMLInputElement>(null);
   const xmlInput = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const pending = useRef<AbortController | undefined>(undefined);
@@ -152,7 +157,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     catch (e) { setError(e instanceof Error ? e.message : t('otio.failed')); }
   }
 
-  async function read(file: File, xml = false) {
+  async function read(file: File, xml?: XmlFormat) {
     reset();
     const {isPlaying} = useProjectStore.getState();
     if (isPlaying || useUIStore.getState().timelineRecording) return setError(t('otio.stop'));
@@ -163,7 +168,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       const text = await file.text();
       if (token.signal.aborted) return;
       if (xml) {
-        const doc = openXmeml(text, language);
+        const open = xml === 'fcpxml' ? openFcpxml : openXmeml;
+        const doc = {format: xml, ...open(text, language)};
         setSequences(doc);
         if (doc.names.length === 1) pickSequence(doc, 0);
       } else inspect(readOtio(text, language));
@@ -228,9 +234,10 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       start: project.sequenceStartSeconds ?? 0,
     };
     try {
-      if (format === 'xmeml') {
-        const cuts = projectCuts(project, sources, language);
-        setOutput({...summary, ...writeXmeml(cuts, language), tracks: cuts.tracks.length,
+      if (format === 'xmeml' || format === 'fcpxml') {
+        const cuts = projectCuts(project, sources, language, format === 'xmeml' ? 'xmeml' : 'flat');
+        const write = format === 'xmeml' ? writeXmeml : writeFcpxml;
+        setOutput({...summary, ...write(cuts, language), tracks: cuts.tracks.length,
           clips: cuts.tracks.reduce((n, track) => n + track.clips.length, 0), markers: cuts.markers.length});
       } else {
         const {document, warnings} = cutInterchange(project, sources, format, language);
@@ -278,11 +285,11 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   function report() {
     if (!output && !cuts) return;
     const details = output ? {
-      direction: 'export', format: schema === 'xmeml' ? 'xmeml v5' : 'OTIO ' + schema, sequence: output.name,
+      direction: 'export', format: schema === 'xmeml' ? 'xmeml v5' : schema === 'fcpxml' ? 'FCPXML 1.10' : 'OTIO ' + schema, sequence: output.name,
       fps: output.fps, dropFrame: output.dropFrame, startSeconds: output.start, warnings: output.warnings,
       tracks: output.tracks, clips: output.clips, markers: output.markers,
     } : {
-      direction: 'import', format: sequences ? 'xmeml' : 'OTIO', sequence: cuts!.name, fps: cuts!.frameRate,
+      direction: 'import', format: sequences?.format ?? 'OTIO', sequence: cuts!.name, fps: cuts!.frameRate,
       dropFrame: cuts!.dropFrame, startSeconds: cuts!.globalStart, warnings: importWarnings, tracks: tracks.length,
       clips, audioOnly, missing, durationSeconds: cuts!.duration, markers: cuts!.markers.length,
     };
@@ -301,9 +308,37 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       <input hidden type="file" accept=".xml,.xmeml" ref={xmlInput} onChange={e => {
         const file = e.target.files?.[0];
         e.target.value = '';
-        if (file) void read(file, true);
+        if (file) void read(file, 'xmeml');
       }}/>
       <button className="timeline-tool" disabled={busy || blocked} onClick={() => xmlInput.current?.click()}>{t('otio.importXml')}</button>
+      <input hidden type="file" accept=".fcpxml" ref={fcpxInput} onChange={e => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) void read(file, 'fcpxml');
+      }}/>
+      <button className="timeline-tool" disabled={busy || blocked} onClick={() => fcpxInput.current?.click()}>{t('otio.importFcpx')}</button>
+      <input hidden type="file" ref={bundleInput} onChange={e => {
+        const files = e.target.files;
+        if (!files?.length) return;
+        // The directory picker gives relative names. Only read the single
+        // root Info.fcpxml. Media and nested files remain unselected.
+        let info: File | undefined;
+        if (files.length <= 10000) for (const file of Array.from(files)) {
+          if (!/^[^/]+[.]fcpxmld\/Info[.]fcpxml$/i.test(file.webkitRelativePath)) continue;
+          if (info) { info = undefined; break; }
+          info = file;
+        }
+        e.target.value = '';
+        if (info) void read(info, 'fcpxml');
+        else { reset(); setError(t('otio.bundleError')); }
+      }}/>
+      <button className="timeline-tool" disabled={busy || blocked} onClick={() => {
+        const picker = bundleInput.current;
+        if (picker && 'webkitdirectory' in picker) {
+          picker.webkitdirectory = true;
+          picker.click();
+        } else { reset(); setError(t('otio.bundleError')); }
+      }}>{t('otio.importBundle')}</button>
       <button className="timeline-tool" disabled={busy} onClick={() => preview(schema)}>{t('delivery.reviewCuts')}</button>
     </div>
     {blocked && <p>{t('otio.stop')}</p>}
@@ -349,9 +384,10 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           onChange={e => preview(e.target.value as ExportFormat)}>
           <option value="Clip.1">OTIO · Clip.1</option><option value="Clip.2">OTIO · Clip.2</option>
           <option value="xmeml">Final Cut Pro 7 XML · xmeml v5</option>
+          <option value="fcpxml">Final Cut Pro · FCPXML 1.10</option>
         </select>
       </label>
-      <p>{t(schema === 'xmeml' ? 'otio.xmlNote' : 'delivery.cutNote')}</p>
+      <p>{t(schema === 'xmeml' ? 'otio.xmlNote' : schema === 'fcpxml' ? 'otio.fcpxNote' : 'delivery.cutNote')}</p>
     </>}
     {output && <>
       <p>{t('otio.exportClock', {fps: frameRateLabel(output.fps), mode: output.dropFrame ? 'DF' : 'NDF',
@@ -367,8 +403,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       {(output || review) && <button className="timeline-tool" disabled={busy} onClick={report}>{t('otio.report')}</button>}
       {review && <button className="timeline-tool" disabled={busy || blocked || missing > 0} onClick={apply}>{t('otio.apply')}</button>}
       {output && <button className="timeline-tool"
-        onClick={() => save(output.text, output.name, schema === 'xmeml' ? 'xml' : 'otio')}>
-        {t(schema === 'xmeml' ? 'otio.saveXml' : 'delivery.saveCuts')}
+        onClick={() => save(output.text, output.name, schema === 'xmeml' ? 'xml' : schema === 'fcpxml' ? 'fcpxml' : 'otio')}>
+        {t(schema === 'xmeml' ? 'otio.saveXml' : schema === 'fcpxml' ? 'otio.saveFcpx' : 'delivery.saveCuts')}
       </button>}
     </div>}
   </section>;

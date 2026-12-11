@@ -266,3 +266,42 @@ it('records destination clock differences and omitted picture on the import repo
   fireEvent.click(button('otio.apply'));
   expect(useProjectStore.getState().project).toMatchObject({frameRate:24, sequenceStartSeconds:0});
 });
+
+it('reads only a bundle root, applies a sample-accurate cut and exports a distinct FCPXML report', async () => {
+  render(<CutExchangeControls desktop={false}/>);
+  const folder = document.querySelector('input[type=file]:not([accept])')!;
+  const nested = {webkitRelativePath:'Edit.fcpxmld/nested/Info.fcpxml', text:vi.fn()};
+  const media = {webkitRelativePath:'Edit.fcpxmld/Media/Mic.wav', text:vi.fn()};
+  const info = {webkitRelativePath:'Edit.fcpxmld/Info.fcpxml', size:1024, text:vi.fn(async () =>
+    `<fcpxml version="1.11"><resources><format id="f" frameDuration="1/25s"/>
+    <asset id="m" name="Mic" hasAudio="1" audioRate="48000" duration="10s">
+    <media-rep src="file:///Mic.wav"/></asset></resources>
+    <project name="Return"><sequence format="f" duration="5s" tcStart="3600s">
+    <spine><gap offset="3600s" duration="5s" start="20s">
+      <asset-clip ref="m" lane="-1" offset="23s" start="1/48000s" duration="1s"/>
+    </gap></spine></sequence></project></fcpxml>`)};
+  fireEvent.change(folder, {target:{files:[nested, media]}});
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.bundleError');
+  fireEvent.change(folder, {target:{files:[info, info]}});
+  expect(info.text).not.toHaveBeenCalled();
+  fireEvent.change(folder, {target:{files:[nested, info, media]}});
+  await screen.findByText('Return');
+  expect(nested.text).not.toHaveBeenCalled();
+  expect(media.text).not.toHaveBeenCalled();
+  expect(info.text).toHaveBeenCalledOnce();
+  saveText.mockResolvedValue(undefined);
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[0][0])).toMatchObject({format:'fcpxml', missing:0, startSeconds:3600});
+  fireEvent.click(button('otio.apply'));
+  expect(useProjectStore.getState().project.tracks[0].segments[0]).toMatchObject({startTime:3,sourceOffset:1/48000});
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.change(screen.getByRole('combobox'), {target:{value:'fcpxml'}});
+  fireEvent.click(button('otio.saveFcpx'));
+  expect(saveText.mock.calls[1][2]).toBe('fcpxml');
+  expect(saveText.mock.calls[1][0]).toContain('start="1/48000s"');
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[2][0])).toMatchObject({format:'FCPXML 1.10', clips:1});
+  act(() => useProjectStore.temporal.getState().undo());
+  expect(useProjectStore.getState().project.tracks).toHaveLength(0);
+  expect(screen.queryByText('otio.saveFcpx')).toBeNull();
+});
