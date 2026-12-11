@@ -75,14 +75,22 @@ export function applyCuts(
   const resolve = (item: CutItem, kind: CutKind) => {
     const {mediaKey, startTime, sourceOffset, duration, linkGroup} = item;
     const id = bindings.get(mediaKey);
-    if (!id || media.get(mediaKey)?.kind !== kind) throw new Error('otio.unresolved');
+    const reference = media.get(mediaKey);
+    if (!id || reference?.kind !== kind) throw new Error('otio.unresolved');
     const source = kind === 'Video' ? videoById.get(id) : sources.get(id);
     if (!source) throw new Error('otio.unresolved');
+    if (kind === 'Audio' && reference.channels !== undefined && sources.get(id)?.channels !== reference.channels) {
+      throw new Error('otio.channels');
+    }
     if (![startTime, sourceOffset, duration, source.duration, startTime + duration].every(Number.isFinite)
         || startTime < 0 || sourceOffset < 0 || duration <= 0
         || sourceOffset + duration > source.duration + 1e-6) throw new Error('otio.bounds');
     if (linkGroup && !groups.has(linkGroup)) groups.set(linkGroup, crypto.randomUUID());
+    const {sourceRate, sourceStart, sourceDropFrame, reel} = reference;
+    const clock = sourceRate != null || sourceStart != null || sourceDropFrame != null || reel != null
+      ? {sourceId: id, sourceRate, sourceStart, sourceDropFrame, reel} : undefined;
     return {
+      ...(clock && {sourceClock: clock}),
       id: crypto.randomUUID(), startTime, sourceOffset, duration, sourceId: id,
       ...(linkGroup && {linkGroup: groups.get(linkGroup)}),
     };
@@ -106,7 +114,7 @@ export function applyCuts(
   if (video && videoTracks.length) {
     const clips = [...videoClips(video)];
     const layers: VideoTrack[] = [];
-    // OTIO stacks are bottom first. CrispAudio displays the topmost layer first.
+    // Exchange stacks are bottom first. CrispAudio displays the topmost layer first.
     for (const track of videoTracks.reverse()) {
       const id = !existingLayers.length && layers.length === videoTracks.length - 1
         ? LEGACY_PICTURE_TRACK : crypto.randomUUID();
@@ -114,13 +122,16 @@ export function applyCuts(
       for (const item of track.clips) {
         const {sourceId, ...cut} = resolve(item, 'Video');
         const clip: VideoClip = {
-          ...cut, videoTrackId: id, ...(sourceId !== 'legacy-video' && {sourceId}),
+          ...cut, name: item.name, videoTrackId: id, ...(sourceId !== 'legacy-video' && {sourceId}),
           fadeIn: 0, fadeOut: 0, transition: 'cut', transitionDuration: 0,
         };
         clips.push(clip);
       }
     }
     video = {...video, clips, tracks: [...layers, ...existingLayers]};
+    if (!existingLayers.length && cuts.width && cuts.height) {
+      video = {...video, width: cuts.width, height: cuts.height};
+    }
     if (!validPictureTracks(video) || validateVideoClips(clips, video.duration, video.sources)) {
       throw new Error('otio.invalidVideo');
     }
@@ -129,6 +140,9 @@ export function applyCuts(
   const next: TimelineProject = {
     ...project, tracks, video, sequenceStartSeconds: project.sequenceStartSeconds ?? cuts.globalStart,
     frameRate: project.frameRate ?? cuts.frameRate,
+    ...(project.sequenceDropFrame === undefined && project.sequenceStartSeconds === undefined &&
+      (project.frameRate === undefined || project.frameRate === cuts.frameRate) &&
+      cuts.dropFrame !== undefined && {sequenceDropFrame: cuts.dropFrame}),
   };
   let extent = cuts.duration;
   if (!Number.isFinite(extent) || extent < 0) throw new Error('otio.bounds');

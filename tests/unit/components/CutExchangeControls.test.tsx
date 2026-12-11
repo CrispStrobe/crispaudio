@@ -163,3 +163,90 @@ it('bounds file reads before allocation and isolates cancelled reads', async () 
   choose({size: 4, text: async () => 'xxxx'});
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/JSON/));
 });
+
+const xmlProject = `<xmeml version="4"><project><children>
+  <sequence><name>Nested</name><rate><timebase>25</timebase></rate>
+    <media><audio><track><transitionitem/></track></audio></media></sequence>
+  <sequence><name>Interview</name><rate><timebase>25</timebase></rate>
+    <timecode><string>01:00:00:00</string></timecode>
+    <media><audio><track><clipitem id="a"><name>Intro</name><start>75</start><end>100</end><in>50</in><out>75</out>
+      <file id="f"><name>Mic</name><pathurl>file://localhost/Mic.wav</pathurl><duration>250</duration>
+        <timecode><string>02:00:00:00</string><reel><name>AB</name></reel></timecode></file>
+    </clipitem></track></audio></media></sequence>
+  </children></project></xmeml>`;
+
+async function chooseXml() {
+  fireEvent.change(document.querySelector('input[accept*=".xml"]')!,
+    {target: {files: [{size: xmlProject.length, text: async () => xmlProject}]}});
+  return await screen.findByRole('combobox', {name:'otio.sequence'});
+}
+
+it('selects one XML sequence, recovers from an unsupported choice and saves the reviewed XML and report', async () => {
+  const before = useProjectStore.getState();
+  render(<CutExchangeControls desktop={false}/>);
+  const select = await chooseXml();
+  expect(screen.queryByText('otio.apply')).toBeNull();
+  fireEvent.change(select, {target: {value:'0'}});
+  expect(screen.getByRole('alert')).toHaveTextContent(/Nested/);
+  fireEvent.change(select, {target: {value:'1'}});
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(useProjectStore.getState()).toBe(before);
+  expect(button('otio.apply')).toBeEnabled();
+  saveText.mockResolvedValue(undefined);
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[0][0])).toMatchObject({direction:'import', sequence:'Interview', missing:0, clips:1});
+  fireEvent.click(button('otio.apply'));
+  expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
+  const after = useProjectStore.getState().project;
+  expect(after.tracks[0].segments[0]).toMatchObject({
+    sourceOffset:2, duration:1, startTime:3, sourceClock:{sourceStart:7200, reel:'AB'},
+  });
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.change(screen.getByRole('combobox'), {target:{value:'xmeml'}});
+  fireEvent.click(button('otio.saveXml'));
+  const [text, , ext] = saveText.mock.calls[1];
+  expect(ext).toBe('xml');
+  expect(text).toContain('<xmeml version="5">');
+  expect(text).toContain('<string>02:00:00:00</string>');
+  expect(text).toContain('<string>01:00:00:00</string>');
+  expect(text).toContain('<in>50</in><out>75</out>');
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[2][0])).toMatchObject({
+    format:'xmeml v5', direction:'export', fps:25, startSeconds:3600, warnings:expect.any(Array),
+  });
+  act(() => useProjectStore.temporal.getState().undo());
+  expect(screen.queryByText('otio.saveXml')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.stale');
+  expect(useProjectStore.getState().project).toBe(before.project);
+  act(() => useProjectStore.temporal.getState().redo());
+  expect(useProjectStore.getState().project).toBe(after);
+});
+
+it('clears previous bindings and pending selection on XML sequence change or cancellation', async () => {
+  const before = useProjectStore.getState();
+  render(<CutExchangeControls desktop={false}/>);
+  const select = await chooseXml();
+  fireEvent.change(select, {target:{value:'1'}});
+  fireEvent.change(screen.getAllByRole('combobox')[1], {target:{value:''}});
+  expect(button('otio.apply')).toBeDisabled();
+  fireEvent.change(select, {target:{value:'0'}});
+  expect(screen.queryByText('otio.apply')).toBeNull();
+  fireEvent.change(select, {target:{value:'1'}});
+  expect(button('otio.apply')).toBeEnabled();
+  fireEvent.click(button('common.cancel'));
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(useProjectStore.getState()).toBe(before);
+});
+
+it('keeps format selection available when a cut cannot fit the XML grid', async () => {
+  render(<CutExchangeControls desktop={false}/>);
+  await review({...dialogue, children:[{...dialogue.children[0],
+    source_range:{...dialogue.children[0].source_range, duration:rt(1)}}]});
+  fireEvent.click(button('otio.apply'));
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.change(screen.getByRole('combobox'), {target:{value:'xmeml'}});
+  expect(screen.getByRole('alert')).toHaveTextContent('OTIO');
+  expect(screen.queryByText('otio.saveXml')).toBeNull();
+  fireEvent.change(screen.getByRole('combobox'), {target:{value:'Clip.2'}});
+  expect(button('delivery.saveCuts')).toBeEnabled();
+});

@@ -1,0 +1,35 @@
+import type {SourceClock, TimelineProject} from '../../types/audio';
+import {supportsDropFrame} from './xmemlTime';
+
+const ntscLabels = new Map([[23.976, 24000/1001], [29.97, 30000/1001], [59.94, 60000/1001]]);
+
+export function frameRateLabel(fps: number) {
+  for (const [label, exact] of ntscLabels) if (Math.abs(fps - exact) < 1e-9) return label;
+  return fps;
+}
+
+/** A rounded menu label must not become the timeline's frame step. */
+export function withFrameRate(project: TimelineProject, value: number): TimelineProject {
+  const frameRate = ntscLabels.get(value) ?? value;
+  const next = {...project, frameRate};
+  if (!supportsDropFrame(frameRate)) delete next.sequenceDropFrame;
+  return next;
+}
+
+function validClock(clock?: SourceClock) {
+  if (clock === undefined) return true;
+  return !!clock && typeof clock.sourceId === 'string' && clock.sourceId.length > 0 &&
+    (clock.sourceRate === undefined || (Number.isFinite(clock.sourceRate) && clock.sourceRate >= 1 && clock.sourceRate <= 120)) &&
+    (clock.sourceStart === undefined || (Number.isFinite(clock.sourceStart) && Math.abs(clock.sourceStart) <= 7 * 86400)) &&
+    (clock.sourceDropFrame === undefined || clock.sourceDropFrame === false ||
+      (clock.sourceDropFrame === true && supportsDropFrame(clock.sourceRate))) &&
+    (clock.reel === undefined || (typeof clock.reel === 'string' && clock.reel.length <= 512 && !clock.reel.includes('\0')));
+}
+
+export function validExchangeClocks(project: TimelineProject) {
+  return (project.sequenceDropFrame === undefined || project.sequenceDropFrame === false ||
+      (project.sequenceDropFrame === true && supportsDropFrame(project.frameRate))) &&
+    project.tracks.every(track => track.segments.every(clip => validClock(clip.sourceClock))) &&
+    (project.video?.clips ?? []).every(clip => validClock(clip.sourceClock) &&
+      (clip.name === undefined || typeof clip.name === 'string'));
+}

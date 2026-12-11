@@ -1,3 +1,4 @@
+import {validExchangeClocks} from './interchange/projectClock';
 import {validProjectSourceJournals,validateSourceJournalAudio} from './sourceEditJournal';
 import {validProjectSourceChains} from './sourceChainRecipe';
 import {validTrackFreezes,retainedFreezeProject} from './trackFreeze';
@@ -128,6 +129,7 @@ function validateProjectMetadata(project:TimelineProject,serializedSources:Seria
   if (start !== undefined && (!Number.isFinite(start) || start < 0 || start > 7 * 86400)) {
     throw new Error('Invalid sequence start time');
   }
+  if (!validExchangeClocks(project)) throw new Error('Invalid interchange clock');
   if(!validProjectSourceJournals(project))throw new Error('Invalid source edit journal');
   if(!validProjectSourceChains(project))throw new Error('Invalid source effect chain');
   if(!validNativeRecordingImports(project))throw new Error('Invalid native recording import receipts');

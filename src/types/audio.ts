@@ -34,6 +34,7 @@ export interface TimelineProject {
   frameRate?: number;
   /** Editorial clock origin for exchange. Clip positions remain sequence-relative. */
   sequenceStartSeconds?: number;
+  sequenceDropFrame?: boolean;
   snapGrid?: number; // seconds, 0 disables the time grid
   video?: {
     multicamGroups?:MulticamGroup[];
@@ -99,7 +100,17 @@ export interface SourceEditWindow {start:number;frames:number}
 export interface SourceEditOperation {type:string;channel:number;ranges:{start:number;end:number}[];targetDb:number;parameters?:Record<string,number>;chain?:import('../lib/sourceChainRecipe').SourceChainRecipe;plugin?:PluginRecipe;window?:SourceEditWindow}
 export interface SourceEdit {sourceId:string;offset:number;retime?:Retime;journal?:SourceEditJournal;operations:SourceEditOperation[]}
 
+/** Imported source clock. A replacement file must not inherit a different camera's timecode. */
+export interface SourceClock {
+  sourceId: string;
+  sourceRate?: number;
+  sourceStart?: number;
+  sourceDropFrame?: boolean;
+  reel?: string;
+}
+
 export interface AudioSegment {
+  sourceClock?: SourceClock;
   nativeEffects?:NativeEffect[];
   sourceEdit?:SourceEdit;
   midi?:import('../lib/midiPattern').MidiPattern;
@@ -180,6 +191,8 @@ export interface VideoColor { enabled: boolean; exposure: number; contrast: numb
 export interface MulticamGroup {id:string;name:string;start:number;end:number;syncHistoryIndex:number;angles:{id:string;name:string;clip:VideoClip;sourceOffset:number}[]}
 export interface SourceTranscript {id:string;sourceId:string;name:string;cues:TranscriptCue[]}
 export interface VideoClip {
+  name?: string;
+  sourceClock?: SourceClock;
   multicam?:{groupId:string;angleId:string;clockOffset:number};
   retime?:Retime;
   videoTrackId?: string;

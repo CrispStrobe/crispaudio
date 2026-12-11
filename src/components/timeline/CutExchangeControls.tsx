@@ -7,7 +7,26 @@ import { saveText } from '../../lib/transcript';
 import { readOtio, OTIO_MAX_BYTES } from '../../lib/interchange/readOtio';
 import { matchCutMedia, mediaChoices } from '../../lib/interchange/applyCuts';
 import { assembleCutImport, chooseCutMedia, type CutReview, type StagedMedia } from '../../lib/interchange/stageMedia';
-import type { CutMedia } from '../../lib/interchange/model';
+import type { CutMedia, CutTimeline } from '../../lib/interchange/model';
+import { projectCuts } from '../../lib/interchange/projectCuts';
+import { frameRateLabel } from '../../lib/interchange/projectClock';
+import { openXmeml } from '../../lib/interchange/readXmeml';
+import { writeXmeml } from '../../lib/interchange/writeXmeml';
+
+type ExportFormat = 'Clip.1' | 'Clip.2' | 'xmeml';
+type Sequences = ReturnType<typeof openXmeml>;
+interface ExportReview {
+  text: string;
+  warnings: string[];
+  name: string;
+  fps: number;
+  dropFrame: boolean;
+  start: number;
+}
+
+function filename(name: string) {
+  return name.replace(/[\\/<>:"|?*]/g, '_').replace(/^[. ]+|[. ]+$/g, '').slice(0, 120) || 'cuts';
+}
 
 const pageSize = 6;
 
@@ -26,6 +45,10 @@ function MediaRow({media, review, desktop, disabled, onChoose, onBind}: {
   const label = [t('otio.' + media.kind), media.name || media.url || t('delivery.missing')].join(' · ');
   return <div className="space-y-1 border-t border-gray-700 py-2">
     <div className="break-words text-sm">{label}</div>
+    {(media.channels || media.reel) && <p className="break-words text-xs text-gray-300">
+      {[media.channels && t('otio.sourceChannels', {count: media.channels}), media.reel && t('otio.reel', {reel: media.reel})]
+        .filter(Boolean).join(' · ')}
+    </p>}
     {media.url && <p className="break-all text-xs text-gray-400">{media.url}</p>}
     {staged ? <div className="flex items-center gap-2">
       <p className="flex-1 break-all text-emerald-300">{staged.kind === 'Video' ? staged.info.path : staged.source.filePath || staged.source.name}</p>
@@ -54,13 +77,16 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const {t, i18n} = useTranslation();
   const language = i18n?.language?.startsWith('de') ? 'de' : 'en';
   const [review, setReview] = useState<CutReview>();
-  const [output, setOutput] = useState<ReturnType<typeof cutInterchange>>();
-  const [schema, setSchema] = useState<'Clip.1' | 'Clip.2'>('Clip.1');
+  const [sequences, setSequences] = useState<Sequences>();
+  const [output, setOutput] = useState<ExportReview>();
+  const [exporting, setExporting] = useState(false);
+  const [schema, setSchema] = useState<ExportFormat>('Clip.1');
   const [audioOnly, setAudioOnly] = useState(false);
   const [page, setPage] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const xmlInput = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const pending = useRef<AbortController | undefined>(undefined);
   const playing = useProjectStore(s => s.isPlaying);
@@ -74,6 +100,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       pending.current.abort();
       pending.current = undefined;
       setReview(undefined);
+      setSequences(undefined);
+      setOutput(undefined);
+      setExporting(false);
       setBusy(false);
       setError('otio.stale');
     };
@@ -97,15 +126,32 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setBusy(false);
     setError('');
     setReview(undefined);
+    setSequences(undefined);
+    setExporting(false);
     setOutput(undefined);
     setDone(false);
     setPage(0);
     setAudioOnly(false);
   }
 
-  async function read(file: File) {
+  function inspect(cuts: CutTimeline) {
+    const {project, sources} = useProjectStore.getState();
+    setReview({cuts, project, sources, bindings: matchCutMedia(cuts, project, sources), staged: new Map()});
+  }
+
+  function pickSequence(doc: Sequences, index: number) {
+    if (!pending.current || pending.current.signal.aborted) return;
+    setReview(undefined);
+    setPage(0);
+    setAudioOnly(false);
+    setError('');
+    try { inspect(doc.read(index)); }
+    catch (e) { setError(e instanceof Error ? e.message : t('otio.failed')); }
+  }
+
+  async function read(file: File, xml = false) {
     reset();
-    const {project, sources, isPlaying} = useProjectStore.getState();
+    const {isPlaying} = useProjectStore.getState();
     if (isPlaying || useUIStore.getState().timelineRecording) return setError(t('otio.stop'));
     if (file.size > OTIO_MAX_BYTES) return setError(t('otio.large'));
     const token = pending.current = new AbortController();
@@ -113,8 +159,11 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     try {
       const text = await file.text();
       if (token.signal.aborted) return;
-      const cuts = readOtio(text, language);
-      setReview({cuts, project, sources, bindings: matchCutMedia(cuts, project, sources), staged: new Map()});
+      if (xml) {
+        const doc = openXmeml(text, language);
+        setSequences(doc);
+        if (doc.names.length === 1) pickSequence(doc, 0);
+      } else inspect(readOtio(text, language));
     } catch (e) {
       if (token.signal.aborted) return;
       pending.current = undefined;
@@ -165,12 +214,33 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     }
   }
 
-  function preview(schema: 'Clip.1' | 'Clip.2') {
+  function preview(format: ExportFormat) {
     reset();
-    setSchema(schema);
+    setSchema(format);
+    setExporting(true);
+    pending.current = new AbortController();
     const {project, sources} = useProjectStore.getState();
-    try { setOutput(cutInterchange(project, sources, schema, language)); }
-    catch (e) { setError(e instanceof Error ? e.message : t('otio.failed')); }
+    const summary = {
+      name: project.name, fps: project.frameRate ?? 25, dropFrame: !!project.sequenceDropFrame,
+      start: project.sequenceStartSeconds ?? 0,
+    };
+    try {
+      if (format === 'xmeml') {
+        setOutput({...summary, ...writeXmeml(projectCuts(project, sources, language), language)});
+      } else {
+        const {document, warnings} = cutInterchange(project, sources, format, language);
+        setOutput({...summary, text: JSON.stringify(document, null, 2), warnings});
+      }
+    } catch (e) { setError(e instanceof Error ? e.message : t('otio.failed')); }
+  }
+
+  function save(text: string, name: string, extension: string) {
+    const token = pending.current;
+    if (!token) return;
+    setError('');
+    void saveText(text, filename(name), extension).catch(() => {
+      if (!token.signal.aborted) setError(t('otio.saveError'));
+    });
   }
 
   const cuts = review?.cuts;
@@ -181,6 +251,19 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const tracks = cuts?.tracks.filter(track => !audioOnly || track.kind === 'Audio') ?? [];
   const clips = tracks.reduce((total, track) => total + track.clips.length, 0);
 
+  function report() {
+    if (!output && !cuts) return;
+    const details = output ? {
+      direction: 'export', format: schema === 'xmeml' ? 'xmeml v5' : 'OTIO ' + schema, sequence: output.name,
+      fps: output.fps, dropFrame: output.dropFrame, startSeconds: output.start, warnings: output.warnings,
+    } : {
+      direction: 'import', format: sequences ? 'xmeml' : 'OTIO', sequence: cuts!.name, fps: cuts!.frameRate,
+      dropFrame: cuts!.dropFrame, startSeconds: cuts!.globalStart, warnings: cuts!.warnings, tracks: tracks.length,
+      clips, audioOnly, missing, durationSeconds: cuts!.duration, markers: cuts!.markers.length,
+    };
+    save(JSON.stringify({profile: 'crispaudio-cuts-1', ...details}, null, 2), filename(details.sequence) + '.report', 'json');
+  }
+
   return <section aria-label={t('otio.title')} className="space-y-3 rounded-lg border border-gray-700 p-3">
     <h3 className="font-medium">{t('otio.title')}</h3>
     <div className="flex flex-wrap gap-2">
@@ -190,14 +273,28 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         if (file) void read(file);
       }}/>
       <button className="timeline-tool" disabled={busy || blocked} onClick={() => input.current?.click()}>{t('otio.import')}</button>
+      <input hidden type="file" accept=".xml,.xmeml" ref={xmlInput} onChange={e => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) void read(file, true);
+      }}/>
+      <button className="timeline-tool" disabled={busy || blocked} onClick={() => xmlInput.current?.click()}>{t('otio.importXml')}</button>
       <button className="timeline-tool" disabled={busy} onClick={() => preview(schema)}>{t('delivery.reviewCuts')}</button>
     </div>
     {blocked && <p>{t('otio.stop')}</p>}
+    {sequences && sequences.names.length > 1 && <label className="flex flex-wrap items-center gap-2">
+      {t('otio.sequence')}
+      <select className="min-h-11 min-w-0 max-w-full rounded bg-gray-800 px-2" disabled={busy} defaultValue=""
+        onChange={e => pickSequence(sequences, Number(e.target.value))}>
+        <option value="" disabled>{t('otio.chooseSequence')}</option>
+        {sequences.names.map((name, i) => <option key={i} value={i}>{i + 1}. {name}</option>)}
+      </select>
+    </label>}
     {review && cuts && <>
       <div className="space-y-1">
         <strong className="break-all">{cuts.name || t('otio.title')}</strong>
         <p>{t('otio.summary', {tracks: tracks.length, clips, markers: cuts.markers.length, seconds: cuts.duration.toFixed(3)})}</p>
-        <p className="text-gray-300">{t('otio.clock', {start: cuts.globalStart.toFixed(3), fps: cuts.frameRate ?? '–'})}</p>
+        <p className="text-gray-300">{t('otio.clock', {start: cuts.globalStart.toFixed(3), fps: cuts.frameRate ? frameRateLabel(cuts.frameRate) : '–', mode: cuts.dropFrame ? 'DF' : 'NDF'})}</p>
         <p>{t('otio.append')}</p>
         {hasPicture && hasAudio && <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" disabled={busy} checked={audioOnly} onChange={e => {
@@ -221,25 +318,31 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       </div>}
     </>}
     {busy && <p role="status">{t('otio.reading')}</p>}
-    {output && <>
+    {exporting && <>
       <label className="flex flex-wrap items-center gap-2">{t('otio.schema')}
-        <select className="min-h-11 rounded bg-gray-800 px-2" value={schema}
-          onChange={e => preview(e.target.value === 'Clip.2' ? 'Clip.2' : 'Clip.1')}>
-          <option value="Clip.1">Clip.1</option><option value="Clip.2">Clip.2</option>
+        <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" value={schema}
+          onChange={e => preview(e.target.value as ExportFormat)}>
+          <option value="Clip.1">OTIO · Clip.1</option><option value="Clip.2">OTIO · Clip.2</option>
+          <option value="xmeml">Final Cut Pro 7 XML · xmeml v5</option>
         </select>
       </label>
-      <p>{t('delivery.cutNote')}</p>
+      <p>{t(schema === 'xmeml' ? 'otio.xmlNote' : 'delivery.cutNote')}</p>
+    </>}
+    {output && <>
+      <p>{t('otio.exportClock', {fps: frameRateLabel(output.fps), mode: output.dropFrame ? 'DF' : 'NDF',
+        start: output.start.toFixed(3)})}</p>
       {output.warnings.map(w => <p className="break-words text-xs text-amber-200" key={w}>{w}</p>)}
     </>}
     {error && <p role="alert" className="break-words text-amber-200">{error === 'otio.stale' ? t(error) : error}</p>}
     {done && <p role="status" className="text-emerald-300">{t('otio.done')}</p>}
-    {(busy || review || output) && <div className="flex flex-wrap justify-end gap-2">
+    {(busy || review || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">
       <button className="timeline-tool" onClick={reset}>{t('common.cancel')}</button>
+      {(output || review) && <button className="timeline-tool" disabled={busy} onClick={report}>{t('otio.report')}</button>}
       {review && <button className="timeline-tool" disabled={busy || blocked || missing > 0} onClick={apply}>{t('otio.apply')}</button>}
-      {output && <button className="timeline-tool" onClick={() => {
-        void saveText(JSON.stringify(output.document, null, 2), output.document.name || 'cuts', 'otio')
-          .catch(() => setError(t('otio.saveError')));
-      }}>{t('delivery.saveCuts')}</button>}
+      {output && <button className="timeline-tool"
+        onClick={() => save(output.text, output.name, schema === 'xmeml' ? 'xml' : 'otio')}>
+        {t(schema === 'xmeml' ? 'otio.saveXml' : 'delivery.saveCuts')}
+      </button>}
     </div>}
   </section>;
 }
