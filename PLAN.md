@@ -65,16 +65,29 @@ a second export after reload. The ZIP64 writer and Rust index checks
 pass independent fixtures. The explicit RF64 encoder passes four hours
 of stereo PCM. The [built editor](scripts/verify-pcm-regions.py) can
 preview and insert the end of a four-hour file. Independent excerpts
-are limited to 32 MiB each. Keep ZIP32 production output and the 64 MiB
-archive cap.
+are limited to 32 MiB each. Browser OTIOZ downloads and all imports
+retain the 64 MiB cap.
 
 [IX-08f.14–20](docs/TIMELINE_INTERCHANGE.md#ix-08f1420--linked-timeline-audio)
 adds [full recordings on the timeline](docs/DELIVERY.md#link-an-entire-recording),
-frame-based lookahead and seeks, the Web Audio mixer, direct stereo WAV
-or RF64 export for plain tracks, project v6 links and recovery v5.
-Keep native ZIP64 publication, stateful offline DSP, sustained playback
-and device-specific admission open. A simulated clock or a generated
-four-hour file alone cannot qualify a physical machine.
+frame-based lookahead and seeks, the Web Audio mixer, project v6 links
+and recovery v5.
+
+- **IX-08f.17a/b** · [Bounded mixdown](docs/DELIVERY.md#export-a-linked-mix)
+  now covers all twelve built-in effects, automation, buses, pre/post
+  sends, ducking, limiting, range history and optional extra tail time.
+  Native plug-ins remain outside the linked processing profile.
+- **IX-08f.19a–c** · Desktop WAV/RF64 and [linked OTIOZ](docs/DELIVERY.md#single-file-otioz-audio)
+  use transactional publication up to 64 GiB with automatic ZIP64 and
+  RF64. Verify large writes and independent readback in Linux CI.
+- **IX-08f.20a–c** · Four-hour signal checks cover generated inputs.
+  Record and play four independent microphones on physical hardware.
+  Repeat under storage pressure, background playback, seeks, loops
+  and drive removal before setting device-specific limits. Test the
+  real native picker and large-file support on each destination volume.
+- **IX-08f.21** · Compare a band-limited converter against the continuous
+  linear reader with off-grid trims, spectral tests and long clocks.
+  Follow with IX-09d selective interchange renders and IX-06f large AAF.
 
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.
@@ -114,7 +127,7 @@ extraction picker, moved packages and long recordings on each desktop OS.
 Check Mac-to-Windows and Windows-to-Mac moves. Compare real XML gain,
 mute and fade returns with the [stereo references](docs/TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
 Verify real DAW gain and compare actual Final Cut angle switches
-against a continuous external recording. Picture packaging, larger archives
+against a continuous external recording. Picture packaging, larger archive imports
 and OMF 2 remain open. For IX-07b/c compare more native
 Premiere projects with matching editor-exported XML and OTIO files,
 especially mixed camera audio and nested timelines. Verify ALE in Media Composer. Desktop

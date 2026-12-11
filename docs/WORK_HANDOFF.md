@@ -1,5 +1,23 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · Effects and large desktop delivery
+
+- Repeat the [linked mix and publication checks](TIMELINE_INTERCHANGE.md#ix-08f1420--linked-timeline-audio)
+  after edits to processing or storage. The large Linux job writes more
+  than 4 GiB twice, sequentially. Leave room for staging and readback.
+- On desktop, link four actual microphone files, edit across a refill,
+  route the microphones into buses and try a ducked send. Compare a late
+  export range with the corresponding samples of a full mix. Check the
+  optional end tail and the original project length separately.
+- Try a disk filling during the final sync, a destination created by
+  another app, window closure and drive removal. Verify the old file,
+  cleanup, retry and platform folder grants. Repeat on a second volume.
+- Confirm the packed archive lists the full recordings, including muted
+  material. A small archive can return to CrispAudio. Above 64 MiB,
+  validate it with the intended receiving editor. Real editor returns,
+  hardware limits, band-limited conversion and selective processing
+  renders remain open.
+
 ### 11 December 2026 · Linked timeline audio and recovery v5
 
 - Start with the [linked playback checks](TIMELINE_INTERCHANGE.md#ix-08f1420--linked-timeline-audio).
@@ -13,8 +31,8 @@
   Record dropouts, memory, device rate, storage type and disk pressure.
   Check free space before real exports beyond 4 GiB. Qualify native
   publication separately from browser writes and generated test sinks.
-- Future work includes native ZIP64 delivery, a bounded stateful render
-  for effects and routing, background playback and device admission.
+- The checkpoint above extends effects, routing and native publication.
+  Continue background playback and device admission tests.
 
 ### 11 December 2026 · Long recordings, waveform cache and recovery v4
 

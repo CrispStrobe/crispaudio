@@ -1,0 +1,19 @@
+{
+  "generated": true,
+  "sampleRate": 48000,
+  "duration": 14400,
+  "frames": 691200000,
+  "monoInputs": 4,
+  "block": 32768,
+  "inputFrames": 2764800000,
+  "splitReplayFrames": 262144,
+  "steadyBlocksChecked": 21050,
+  "peak": 0.3309100568294525,
+  "rms": 0.09571272478444803,
+  "sha256PlanarBlocks": "ba9f2a3f965cff725693aa586d44ad2cc2270c6c02e9d9f7dce3bc8e03704532",
+  "stateBytes": 129048,
+  "sampledProcessArrayBufferPeak": 2600499,
+  "processPeakRSSBytes": 163971072,
+  "elapsedSeconds": 240.284911639,
+  "speed": 59.9288565469076
+}
