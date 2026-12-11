@@ -104,6 +104,18 @@ export function projectCuts(
         gain: s.gain ?? 1, fadeInDuration: s.fadeInDuration ?? 0, fadeOutDuration: s.fadeOutDuration ?? 0,
         fadeInCurve: s.fadeInCurve ?? 'linear', fadeOutCurve: s.fadeOutCurve ?? 'linear',
       };
+      // A native split can leave a fade longer than the visible window.
+      // Shortening the ramp would change its slope. Keep the other edge.
+      for (const side of ['fadeInDuration', 'fadeOutDuration'] as const) {
+        if (Number.isFinite(level[side]) && level[side] > cut.duration + 1e-9) {
+          warn(name + (side === 'fadeInDuration'
+            ? message(' · Fade-in exceeds the trimmed clip and is omitted.',
+              ' · Die Einblendung ist länger als der gekürzte Clip und entfällt.')
+            : message(' · Fade-out exceeds the trimmed clip and is omitted.',
+              ' · Die Ausblendung ist länger als der gekürzte Clip und entfällt.')));
+          level[side] = 0;
+        }
+      }
       if (!validCutAudio(level, cut.duration)) {
         throw new Error(name + message(' · Invalid clip gain or fade.', ' · Ungültiger Clip-Pegel oder ungültige Blende.'));
       }

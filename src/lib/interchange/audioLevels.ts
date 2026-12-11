@@ -57,5 +57,10 @@ export function mixLossWarnings(cuts: CutTimeline, format: 'FCPXML' | 'xmeml' | 
   }
   if (faders) losses.push((de ? 'Spurpegel' : 'track faders') + ' × ' + faders);
   if (points) losses.push((de ? 'Punkte der Pegelautomation' : 'gain automation points') + ' × ' + points);
-  return losses.length ? [format + (de ? ' lässt folgende Einstellungen aus · ' : ' omits ') + losses.join(', ') + '.'] : [];
+  if (!losses.length) return [];
+  const silent = cuts.tracks.some(t => t.kind === 'Audio' && (format !== 'AAF' || t.enabled) &&
+    (t.mix?.volume === 0 || t.mix?.automation.some(p => p.value === 0) ||
+     (format === 'AAF' && t.clips.some(c => c.audio?.gain === 0))));
+  const notice = silent ? (de ? ' Stumme Abschnitte können hörbar werden.' : ' Silent passages may become audible.') : '';
+  return [format + (de ? ' lässt folgende Einstellungen aus · ' : ' omits ') + losses.join(', ') + '.' + notice];
 }

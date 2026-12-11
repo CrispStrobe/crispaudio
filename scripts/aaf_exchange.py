@@ -203,6 +203,8 @@ def read_otio(path, approved, warnings):
         require(track['OTIO_SCHEMA'] == 'Track.1' and kind in ('Audio', 'Video') and
                 type(enabled) is bool and track.get('source_range') is None and not track.get('effects'),
                 'Expected flat audio or picture track')
+        if enabled and kind == 'Audio' and 'mix' in metadata(track):
+            warnings.add('OTIO track levels and gain automation omitted. Silent passages may become audible.')
         if not enabled or kind == 'Video':
             warnings.add('Picture omitted.' if kind == 'Video' else 'Muted audio tracks omitted.')
         if track.get('markers'):
@@ -218,6 +220,8 @@ def read_otio(path, approved, warnings):
                     child.get('enabled', True) is True, 'Unsupported item, transition, effect or disabled clip')
             _, duration = interval(child['source_range'])
             if enabled and kind == 'Audio' and schema != 'Gap.1':
+                if 'audio' in metadata(child):
+                    warnings.add('OTIO clip gain and fades omitted. Zero-gain clips will be audible.')
                 clip = selected_source(child, approved, clock, warnings)
                 if child.get('markers'):
                     warnings.add('Clip markers omitted.')

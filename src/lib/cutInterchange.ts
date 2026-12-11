@@ -22,6 +22,13 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
   const fps = cuts.frameRate!, hz = cuts.sampleRate!;
   const media = new Map(cuts.media.map(m => [m.key, m]));
   let audioClips = 0, mixTracks = 0, gainPoints = 0;
+  function limit(): never {
+    throw new Error(message('This edit exceeds OTIO import limits. Count gaps as items and each offline clip as a reference.',
+      'Der Schnitt überschreitet die OTIO-Importgrenzen. Pausen zählen als Elemente und Offline-Clips jeweils als eigene Referenz.'));
+  }
+  if (cuts.tracks.length > 128 || cuts.markers.length > 2000 || cuts.media.length > 512) limit();
+  let items = 0, offline = 0;
+  const references = new Set<string>();
   function invalidAudio(name: string): never {
     throw new Error(name + ' · ' + message('Invalid OTIO audio settings.', 'Ungültige OTIO-Toneinstellungen.'));
   }
@@ -55,6 +62,9 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
 
   const clipItem = (cut: CutItem, rate: number, sound: boolean) => {
     const source = media.get(cut.mediaKey)!;
+    if (source.url) references.add(cut.mediaKey);
+    else offline++;
+    if (references.size + offline > 512) limit();
     const {url: target, sourceStart, sourceRate, sourceDropFrame, reel} = source;
     const clock = source.kind === 'Audio' ? source.sampleRate ?? rate : sourceRate ?? rate;
     const start = sourceStart ?? 0;
@@ -104,9 +114,11 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
     const children: Item[] = [];
     for (const cut of clips) {
       if (cut.startTime > cursor + 1e-9) children.push(gap(cut.startTime - cursor, rate));
+      if (items + children.length >= 10000) limit();
       children.push(clipItem(cut, rate, kind === 'Audio'));
       cursor = cut.startTime + cut.duration;
     }
+    items += children.length;
     if (cursor > longest) {
       longest = cursor;
       lastTrack = tracks.length;
@@ -129,6 +141,7 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
   // One trailing gap is enough to extend the whole stack to its canvas floor.
   const floor = cuts.duration;
   if (tracks.length && floor > longest + 1e-9) {
+    if (items === 10000) limit();
     const track = tracks[lastTrack];
     track.children.push(gap(floor - longest, track.kind === 'Audio' ? hz : fps));
   }

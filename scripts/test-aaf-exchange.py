@@ -72,6 +72,14 @@ class AafExchange(unittest.TestCase):
         convert(argparse.Namespace(action='import', input=self.aaf, output=self.back, handles=None))
         return json.loads(self.back.read_text(encoding='utf-8'))
 
+    def test_explicit_dry_mix_losses(self):
+        lane = self.doc['tracks']['children'][0]
+        lane['metadata'] = dict(crispaudio=dict(mix=dict(volume=.5)))
+        lane['children'][1]['metadata'] = dict(crispaudio=dict(audio=dict(gain=0)))
+        warnings = self.export()['warnings']
+        self.assertTrue(any('Zero-gain' in w for w in warnings))
+        self.assertTrue(any('gain automation' in w for w in warnings))
+
     def test_round_trip_preserves_timecodes_trims_and_references(self):
         result = self.export()
         self.assertEqual((result['tracks'], result['clips']), (2, 3))
