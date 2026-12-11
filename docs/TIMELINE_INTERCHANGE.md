@@ -208,7 +208,8 @@ Premiere timing comparisons to the interchange job.
 | --- | --- | --- |
 | Desktop AAF | [Rust](../aaf/src/lib.rs) and the [Python tests](../scripts/test-native-aaf.py) read each other's mono WAV and stereo AIFF, including mixed track rates, file clocks, reels and one-sample gaps. Missing media, mismatched lengths, broken chains, fades and overwrites fail. [Independent evidence](AAF_LIBRARY_EVALUATION.md) covers 12 Python exports, 12 Rust relinks, 20 Rust packages, four Craft-authored AAFs and one deliberately shifted edit. | Open linked AAFs on each desktop OS, test real picker permissions, then check audible output, channel order and slip limits in a DAW. |
 | Native AAF handles | [Rust package](../aaf/src/package.rs), [filesystem tests](../aaf/src/package/tests.rs) and [job tests](../aaf/src/package/queue.rs) cover all five handle lengths, byte counts, odd padding, fractional clocks, changed sources, cancellation during copying and after readback, space and destination collisions. 16 crate tests passed on Linux. Standalone cross-checks compiled for Windows x64 and Apple silicon. [Python comparisons](../scripts/test-native-aaf.py) matched complete WAV bytes, AIFF channel order, mixed rates and rebased offsets. | Run real desktop dialogs on each OS, stress large media, disconnects and low space. Absolute links require relinking after relocation. No automatic path remapping. |
-| Embedded AAF and split mono | [Native extractor](../aaf/src/package/extract.rs), [pyaaf2 cases](../scripts/test-embedded-aaf.py) and [Craft](AAF_LIBRARY_EVALUATION.md) verify both directions. The 54 embedded Craft cases add all five handle choices, split and single-channel selection, 24-bit signed ramps, raw windows and exact cut ranges. The independent Python suite detects a changed right-channel sample. | 48 MiB of raw PCM, 64 MiB total AAF. Verify real DAW acceptance, panning, large sessions and file grants. |
+| Embedded AAF and split mono | [Native extractor](../aaf/src/package/extract.rs), [pyaaf2 cases](../scripts/test-embedded-aaf.py) and [Craft](AAF_LIBRARY_EVALUATION.md) verify both directions. The 54 embedded Craft cases add all five handle choices, split and single-channel selection, 24-bit signed ramps, raw windows and exact cut ranges. The independent Python suite detects a changed right-channel sample. | [Streaming profile](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions) supports 1,984 MiB of PCM in less than 2 GiB. Verify real DAW acceptance, panning and file grants. |
+| Portable edits | [Independent checks](../scripts/test-portable.py) cover seven format selections and both OTIO schemas. Across 11 packages, readers checked 20 documents before and 20 after moving without originals. One-sample edits, fractional source clocks, same-name collisions, duplicate bytes, Unicode and literal percent signs are included. EN and DE browser tests use the Rust examples. | The synthetic MOV tests transport only. Validate decoding and editor behavior on actual Mac and Windows handoffs. |
 | Delivery interaction | [Chromium 141](../scripts/browser_aaf.py) drove the built English and German UI with simulated Tauri dialogs and IPC. It relinked a moved 48 kHz recording, applied cuts, selected the original and wrote via the real Rust example. pyaaf2 reopened the linked result after removal of the WAV. At 375 px it checked both trimmed WAVs, exported split embedded audio, deleted the source, extracted four WAVs, compared every sample, selected the WAVs in reverse order and applied the edit. [Component tests](../tests/unit/components/CutExchangeControls.test.tsx) also exercise Undo and stale reads. | Webview, Tauri command dispatch and physical file grants need separate checks. |
 | ALE | [OTIO ALE 1.1.0](../scripts/verify-ale.py) read Delivery output and supplied the reverse case. [Browser tests](../scripts/browser_ale.py) at 375 px remapped three columns, changed a take and verified Unicode, duplicate reel labels and 29.97 DF intervals in both languages. | Actual bin import and export in Media Composer. |
 | Premiere | [Inspector](../src/lib/interchange/inspectPremiere.ts) read 80 public projects with 201 media records. For 66 paired ExtendScript dumps, [external comparisons](../scripts/verify-premiere.mjs) matched 117 sequences and 143 path labels. [Browser checks](../scripts/browser_premiere.py) exercised direct-media filtering, malformed replacement and complete JSON reports in both languages at 375 px. | Stored paths do not establish file availability. |
@@ -224,7 +225,8 @@ python3 -m pip install otio-ale-adapter==1.1.0 playwright==1.62.0
 python3 scripts/verify-ale.py
 python3 scripts/verify-premiere-cuts.py
 cargo test --locked --manifest-path aaf/Cargo.toml
-cargo build --locked --manifest-path aaf/Cargo.toml --example exchange
+cargo build --locked --manifest-path aaf/Cargo.toml --example exchange --example portable
+python3 scripts/test-portable.py aaf/target/debug/examples/portable
 python3 scripts/test-native-aaf.py aaf/target/debug/examples/exchange
 python3 scripts/test-embedded-aaf.py aaf/target/debug/examples/exchange
 python3 scripts/verify-craft-aaf.py --native aaf/target/debug/examples/exchange
@@ -441,6 +443,11 @@ stable. Run IX-12 for each format as it becomes available.
   publication. The final rename refuses replacement. Test disk-full
   failures and long copies on physical filesystems before wider qualification.
 
+- **IX-06e · Large embedded sessions** — [Streaming results](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
+  cover file-backed export, verification and extraction with per-block
+  cancellation. The aggregate counts all handles, repeated cuts and output
+  channels. Keep the independent 64 MiB cap on linked containers.
+
 ### IX-07 — Premiere project import
 
 - **IX-07a · Inspection** — [Read-only inspection](DELIVERY.md#inspect-a-premiere-project)
@@ -465,11 +472,21 @@ stable. Run IX-12 for each format as it becomes available.
 The native AAF package implements the trimmed WAV path. It duplicates
 repeated uses intentionally so each delivered file exposes only its own
 window. Embedded PCM is independently movable within its size limit.
-Shared collection across formats and automatic relocation remain open.
+[Collect originals and relink](DELIVERY.md#portable-edit-packages) support
+any subset of OTIO, FCPXML and linked AAF in desktop Delivery. A single
+snapshot supplies the writers. [Native collection](../aaf/src/package/portable.rs)
+uses SHA-256 and byte length for deduplication and readback. The manifest
+lists only generated relative names. Relinking verifies the root files
+and reissues the documents with local absolute URLs in a new subdirectory.
+It never opens an incoming URL. The original documents stay intact.
+[Native tests](../aaf/src/package/portable/tests.rs) exercise invalid names,
+symlinks, changed inputs, token reuse, cancellation and destination races.
+The existing desktop lockfile already includes quick-xml 0.39.4 for XML
+handling and sha2 0.10.9 for hashing.
 
-- Offer reference-only, collected originals, trimmed handles, selected processed
-  derivatives and full OTIOZ bundles. Reuse current collection, file ownership,
-  deduplication, space checks and cancellable publication.
+- Extend collection to selected processed derivatives and OTIOZ bundles.
+  Keep reference-only delivery and trimmed handles available separately.
+  Exercise actual cross-platform filesystem moves and interrupted copies.
 - **Done when** moving the package to a new root relinks correctly on Mac and
   Windows. Show full-source inclusion, paths and size before packaging. An OTIOZ
   with complete interview recordings can expose discarded passages. Check actual

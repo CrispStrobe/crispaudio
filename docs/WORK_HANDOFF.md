@@ -1,5 +1,26 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · Portable edits and streaming AAF
+
+- Start with [portable edit packages](DELIVERY.md#portable-edit-packages),
+  [streaming evidence](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
+  and the [reproduction commands](TIMELINE_INTERCHANGE.md#desktop-aaf-ale-and-premiere-inspection).
+  Build both exchange examples for the simulated desktop tests.
+- IX-08 shares complete media across linked AAF, OTIO and FCPXML.
+  Preserve the exact selection check, digest verification, review token
+  and no-replace rename. The moved root is immutable apart from a fresh
+  subdirectory of edits. Test both directions between Mac and Windows,
+  real grants, low space and a disconnected volume. Verify editor playback
+  with actual video and sound. Keep private interviews out of fixtures.
+- IX-06e streams embedded sound up to 1,984 MiB. Preserve the independent
+  limits on container size, graph and allocation tables. The regular
+  regression covers the former size boundary. Run the optional maximum
+  check for future codec changes. Test cancellation during verification,
+  split-channel placement, handles and clock labels in a physical DAW.
+- Next implement static clip gain and fades with explicit loss reporting
+  and sample comparisons for IX-09. OTIOZ, OMF 2 and vendor returns remain
+  open. Retain the separate Premiere expansion checks below.
+
 ### 11 December 2026 · Embedded AAF and nested Premiere edits
 
 Start with [embedded PCM and split mono](DELIVERY.md#embedded-pcm-and-split-mono),
@@ -17,8 +38,7 @@ Start with [embedded PCM and split mono](DELIVERY.md#embedded-pcm-and-split-mono
 - Next, test physical desktop grants and a round trip through a DAW.
   Check split panning, one-sample slips, handle limits, clock labels and
   imported media after moving only the AAF. Record the application build
-  and settings. For longer material, plan a file-backed codec and a shared
-  relocation workflow for linked AAF, OTIO and FCPXML. OMF 2 remains open.
+  and settings. The later streaming and portable work is described above.
 
 Earlier delivery checkpoint, 11 December 2026. Start with
 [trimmed AAF packages](DELIVERY.md#trimmed-aaf-packages),

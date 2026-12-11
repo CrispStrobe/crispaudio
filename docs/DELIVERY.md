@@ -433,6 +433,53 @@ linked sources, 10,000 clips and gaps, and seven days. Subframe source
 timecode uses a whole frame plus a CrispAudio tag. Other editors may
 discard the remainder. See [independent checks](AAF_LIBRARY_EVALUATION.md).
 
+### Portable edit packages
+
+Use desktop **Delivery → Collect originals** to send editable cuts and one
+shared set of whole source files. **This includes discarded passages and
+the original file metadata.** For confidential material use a trimmed
+AAF with zero handles and check what is audible before sharing. Check
+labels, reel tags and markers for identifying details in either workflow.
+
+1. Choose any combination of OTIO (Clip.1 or Clip.2), FCPXML 1.10 and
+   linked PCM AAF. Review the warnings for the selected formats. AAF uses
+   only enabled sound tracks and needs matching PCM WAV or AIFF files.
+   OTIO and FCPXML can also reference video and muted tracks.
+2. Choose **Select media files** and confirm the exact local paths shown.
+   Add files from several folders if needed. Unlinked recordings need
+   local files first. The limit is 512 selected files and 8 MiB per text
+   edit. The [list of media extensions](../aaf/src/package/portable.rs)
+   controls which files can be collected. Copying preserves the bytes.
+   Playback support depends on the receiving application.
+3. Enter a fresh folder name. Choose **Choose destination and check files**.
+   Check the paths, file count, SHA-256 digests and size. Files with identical
+   bytes share a numbered copy, even if they have different names or file
+   clocks. Two different files with the same name remain separate. Allow
+   extra space for the edits, manifest and filesystem overhead.
+4. **Save portable package** copies and checks the media, then publishes the
+   new folder in one operation. **Cancel operation** is available during
+   verification and copying. A changed input requires a fresh preview.
+   **Save review report** records the options, warnings and media checksums.
+5. Send the entire folder. It contains the selected `edit.otio`,
+   `edit.fcpxml` and/or `edit.aaf`, a `media` folder and `manifest.json`.
+   The manifest uses relative paths. Editor locators contain absolute
+   paths to the copies and can reveal the destination folder name.
+
+After moving or copying the folder, use **Relink moved package**. Enter
+a new subfolder name (default `Relinked`), choose **Choose package and
+verify**, then select the directory containing `manifest.json`. After the
+checks pass choose **Save relinked edits**. Open the fresh documents in
+that subfolder. They reference the moved media directly. Keep the root
+edits and manifest intact for later moves. Save subsequent edits elsewhere.
+
+Verification checks the listed members against their recorded lengths and
+SHA-256 hashes. A changed edit or recording stops relinking. Recover a
+clean copy or collect again from the source project. Use packages from
+trusted senders. A checksum cannot establish who made a package. Other
+files added to the folder are outside the manifest. Only packages created
+by **Collect originals** support this workflow. Trimmed AAF folders and
+OTIOZ archives have different layouts.
+
 ### Trimmed AAF packages
 
 After selecting the original recordings in the desktop export review,
@@ -483,7 +530,9 @@ Both trimmed modes offer the following choices under **Stereo recordings**.
 
 The limit is 128 tracks and 512 cuts **after** splitting. All five handle
 settings use the same clamped integer sample windows. Embedded export
-and extraction allow 48 MiB of raw PCM in a 64 MiB AAF. A minute of
+and extraction stream up to 1,984 MiB of raw PCM in an AAF smaller
+than 2 GiB. The reader reserves the final 4 KiB below that boundary.
+Allow extra space for the AAF structure or WAV headers. A minute of
 48 kHz, 24-bit stereo takes 17,280,000 bytes before handles. Count every
 use of repeated media. Use trimmed WAVs for larger deliveries.
 
@@ -491,7 +540,8 @@ use of repeated media. Use trimmed WAVs for larger deliveries.
    folder name and choose **Choose destination and extract WAVs**.
    The reader checks the composition, descriptor and stream lengths.
    It publishes numbered WAVs in a new folder without overwriting files.
-   An existing destination stops extraction.
+   An existing destination stops extraction. You can cancel during copying
+   or readback. Wait for the final status before disconnecting the drive.
 2. Choose **Select all extracted WAVs** and select the entire set in the
    new folder. The app matches the exact paths regardless of picker order.
    A failed batch leaves current assignments intact. Individual selection

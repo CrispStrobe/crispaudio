@@ -57,7 +57,38 @@ on the right fails the independent byte comparison. A pyaaf2-authored
 16-bit AAF reorders two identically named sources and repeats a cut source.
 The native reader matches file IDs and generates numbered filenames.
 Seven malformed cases fail before publication. Preview accepts exactly
-48 MiB of audio and rejects one extra 32-bit sample.
+1,984 MiB of audio and rejects one extra 32-bit sample.
+
+### Streaming large sessions
+
+The [writer](../aaf/src/write.rs) builds the bounded AAF graph in memory
+and writes PCM directly into the staged compound file. It reopens the
+composition, resolves the file source IDs and compares every byte against
+a fresh read of the selected samples. The [extractor](../aaf/src/package/extract.rs)
+checks the graph and stream lengths before writing WAVs, then reads the
+streams again to compare the results. CFB allocation tables, the graph
+and transfer buffers still consume memory. No full PCM payload is held.
+
+The regular Python regression uses 72 MiB plus one 32-bit sample. On Linux
+each native child runs under a 64 MiB address-space limit. For the optional
+full-size run, allow at least 5 GiB free on a local volume and run
+`python3 scripts/test-embedded-aaf.py aaf/target/debug/examples/exchange --max-stream`.
+The source is removed before extraction. The script compares SHA-256 across
+source PCM, independent pyaaf2 stream reads and the extracted WAV payload.
+
+| Linux boundary check | Result |
+| --- | --- |
+| 48 kHz, 32-bit mono | 520,093,696 frames, 2,080,374,784 PCM bytes |
+| Closed AAF | 2,082,803,712 bytes |
+| Peak resident memory in one measured run | 15,400 KiB on write and 22,800 KiB on extraction |
+| After relocation with the original removed | All three PCM hashes matched |
+
+A larger experimental file crossed the CFB range-lock sector and produced a
+pyaaf2 warning. The supported writer and reader cap the complete file at
+2 GiB minus 4 KiB and the aggregate PCM at 1,984 MiB. Linked AAF keeps its
+64 MiB limit. The full-size test exercises one long stream. Dense sessions,
+physical drive interruptions and commercial workstation behavior still
+need separate qualification.
 
 Craft's seekable Preview provides embedded PCM ranges. Its strict turnover
 reader remains the linked-file comparison. The pinned Craft writer uses

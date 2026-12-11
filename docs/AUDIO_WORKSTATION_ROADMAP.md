@@ -144,6 +144,10 @@ supports whole-file links and [native handle consolidation](DELIVERY.md#trimmed-
 with preview, cancellation and verified publication. [Embedded PCM](DELIVERY.md#embedded-pcm-and-split-mono)
 adds portable AAFs, extraction to numbered WAVs, stereo selection and
 split mono. Both trimmed modes preserve sample-based file origins.
+File-backed transfer and readback support up to 1,984 MiB of embedded PCM.
+[Collect originals](DELIVERY.md#portable-edit-packages) shares complete
+media across linked AAF, OTIO and FCPXML, checks SHA-256 and recreates
+the edits after relocation without duplicating the media.
 [Independent AAF checks](AAF_LIBRARY_EVALUATION.md) cover three binary
 implementations. Delivery also includes [ALE logging](DELIVERY.md#avid-ale-media-logs)
 and [Premiere cut review](DELIVERY.md#review-premiere-cuts) with optional

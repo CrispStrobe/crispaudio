@@ -42,6 +42,11 @@ reads and writes linked PCM AAF directly on desktop.
 consolidation, preview and lossless WAVs with actual head and tail counts.
 [IX-06c](docs/DELIVERY.md#embedded-pcm-and-split-mono) adds self-contained
 trimmed PCM, extraction and optional split, left-only and right-only delivery.
+[IX-06e](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions) streams
+up to 1,984 MiB of embedded PCM through the desktop writer and extractor.
+[IX-08](docs/DELIVERY.md#portable-edit-packages) collects complete originals
+once for any combination of OTIO, FCPXML and linked AAF. A moved package
+can regenerate all included edits from verified media in place.
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.
 [IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain
@@ -57,7 +62,9 @@ in Premiere, Resolve and Final Cut. Check real dissolves and ticks independently
 Open linked, consolidated and embedded AAFs in actual DAWs. Check both
 channels, split panning, one-sample slips and actual handles. Test the
 extraction picker, moved packages and long recordings on each desktop OS.
-Keep OMF 2 separate. For IX-07b/c compare more native
+Check a Mac-to-Windows and a Windows-to-Mac move, then prioritize IX-09
+clip gain and fades with explicit loss reports. OTIOZ, collected derivatives
+and OMF 2 remain separate work. For IX-07b/c compare more native
 Premiere projects with matching editor-exported XML and OTIO files,
 especially mixed camera audio and nested timelines. Verify ALE in Media Composer. Desktop
 picker tests on each OS and full rendered sync qualification remain open.
