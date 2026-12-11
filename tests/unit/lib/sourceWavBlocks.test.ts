@@ -183,3 +183,26 @@ it('discards an incomplete recovery WAV on a late non-finite sample', async () =
   await expect(recoveryWav(source)).rejects.toThrow('Non-finite source PCM');
   expect(runCodec).toHaveBeenCalledTimes(3);
 });
+
+it.each([1, 2])('streams %i-channel RF64 with exact ds64 lengths and unmodified PCM', async channels => {
+  const source = recording(310001, channels);
+  const signal = new AbortController().signal;
+  const expected = Buffer.from(encodeAudioBufferToWav(source, 32, true));
+  const blocks: Buffer[] = [];
+  for await (const bytes of sourceWavBlocks(source, signal, 'borrowed', 'rf64')) {
+    expect(bytes.byteLength).toBeLessThanOrEqual(1048576);
+    blocks.push(Buffer.from(bytes));
+  }
+  const bytes = Buffer.concat(blocks);
+  expect(bytes.toString('ascii', 0, 4)).toBe('RF64');
+  expect(bytes.toString('ascii', 8, 16)).toBe('WAVEds64');
+  expect(bytes.readUInt32LE(16)).toBe(28);
+  expect(bytes.readBigUInt64LE(20)).toBe(BigInt(bytes.length - 8));
+  expect(bytes.readBigUInt64LE(28)).toBe(BigInt(expected.length - 56));
+  expect(bytes.readBigUInt64LE(36)).toBe(BigInt(source.length));
+  expect(bytes.subarray(92).equals(expected.subarray(56))).toBe(true);
+  const {inspectPcmWav} = await import('../../../src/lib/pcmWav');
+  const wav = await inspectPcmWav(new Blob([bytes]), signal);
+  const last = await wav.readFrames(source.length - 1, 1, signal);
+  expect(last[channels - 1][0]).toBe(channels === 2 ? -1.25 : -0);
+});
