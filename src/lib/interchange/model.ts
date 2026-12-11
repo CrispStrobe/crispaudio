@@ -47,6 +47,8 @@ export interface CutContainer {
   audioAngle?: string;
 }
 export interface CutItem {
+  /** OTIO LinearTimeWarp. Duration is timeline time, input consumes duration × speed. */
+  speed?: number;
   containerId?: number;
   audio?: CutAudio;
   name: string;

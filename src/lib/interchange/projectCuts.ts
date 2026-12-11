@@ -1,3 +1,4 @@
+import {originalSpeedClip} from './otioSpeed';
 import type {AudioSegment, AudioSource, TimelineProject, VideoClip} from '../../types/audio';
 import {videoClips, videoSources} from '../videoEditing';
 import {pictureTrackId, pictureTracks} from '../pictureComposition';
@@ -28,7 +29,7 @@ const maxSeconds = 7 * 24 * 3600;
 /** Resolve media and split overlaps exactly once for all editable exchange formats. */
 export function projectCuts(
   project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de' = 'en',
-  profile: 'flat' | 'xmeml' | 'edl' = 'flat',
+  profile: 'flat' | 'xmeml' | 'edl' = 'flat', originalSpeed = false,
 ): CutTimeline {
   const message = (en: string, de: string) => language === 'de' ? de : en;
   const fps = project.frameRate ?? 25;
@@ -46,6 +47,19 @@ export function projectCuts(
     'Effects, pan, track fades, routing, master processing, picture composition, titles, captions, take comps and transcripts are omitted. Retiming is lost.',
     'Effekte, Panorama, Spurblenden, Signalwege, Master-Bearbeitung, Bildkomposition, Titel, Untertitel, Take-Auswahl, Transkripte und Tempoänderungen entfallen.',
   )]);
+  if (originalSpeed) {
+    if (profile !== 'flat' || videoClips(project.video).some(c => c.retime)) throw new Error('otio.speedChanged');
+    warnings.clear();
+    warnings.add(message(
+      'OTIO references the original recordings with LinearTimeWarp effects. Verify speed and pitch in the receiving editor. Other effects, routing, master processing, picture composition, titles, captions and transcripts are omitted.',
+      'OTIO verweist mit LinearTimeWarp auf die Originalaufnahmen. Tempo und Tonhöhe im Zielprogramm prüfen. Andere Effekte, Signalwege, Master-Bearbeitung, Bildkomposition, Titel, Untertitel und Transkripte entfallen.',
+    ));
+  } else if (profile !== 'edl' && project.tracks.some(t => t.segments.some(c => c.retime))) {
+    warnings.add(message(
+      'Retimed clips use the rendered recording at normal speed. Save unlinked WAV copies and relink these in the receiving editor. Selecting the original instead changes playback.',
+      'Clips mit geändertem Tempo nutzen die gerenderte Aufnahme bei normaler Geschwindigkeit. Unverknüpfte WAV-Kopien speichern und im Zielprogramm zuordnen. Mit dem Original ändert sich die Wiedergabe.',
+    ));
+  }
   const warn = (text: string) => {
     if (warnings.size < 63) warnings.add(text);
     else warnings.add(message('Additional warnings omitted.', 'Weitere Hinweise ausgeblendet.'));
@@ -73,6 +87,8 @@ export function projectCuts(
   const media = new Map<string, CutMedia>();
   const cameras = new Map(videoSources(project.video).map(v => [v.id, v]));
   function item(cut: AudioSegment | VideoClip, kind: CutKind): CutItem {
+    const speed = originalSpeed && kind === 'Audio' ? cut.retime?.rate : undefined;
+    if (speed !== undefined) cut = originalSpeedClip(cut as AudioSegment, sources);
     const sourceId = cut.sourceId ?? 'legacy-video';
     // Two clips may describe the same recording with different reel timecodes.
     // Do not mutate shared sources when importing, nor retarget clocks on replacement.
@@ -122,7 +138,7 @@ export function projectCuts(
       if (level.gain !== 1 || level.fadeInDuration || level.fadeOutDuration) audio = level;
     }
     return {
-      ...(audio && {audio}),
+      ...(audio && {audio}), ...(speed !== undefined && {speed}),
       name, mediaKey: ref.key, startTime: cut.startTime, sourceOffset: cut.sourceOffset,
       duration: cut.duration, linkGroup: cut.linkGroup,
     };
@@ -137,7 +153,7 @@ export function projectCuts(
       const cut = item(clip, kind);
       if (![cut.startTime, cut.duration, cut.sourceOffset].every(Number.isFinite) ||
           cut.startTime < 0 || cut.duration < 1e-9 || cut.sourceOffset < 0 ||
-          cut.startTime + cut.duration > maxSeconds || cut.sourceOffset + cut.duration > maxSeconds) {
+          cut.startTime + cut.duration > maxSeconds || cut.sourceOffset + cut.duration * (cut.speed ?? 1) > maxSeconds) {
         throw new Error(message('Invalid interchange cut', 'Ungültige Schnittzeiten für den Austausch'));
       }
       // Neither end of a two-clip transition may be covered by a third clip.

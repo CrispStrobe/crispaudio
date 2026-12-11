@@ -4,6 +4,7 @@ import { timelineDuration } from '../timelineView';
 import { validateVideoClips, videoClips, videoSources } from '../videoEditing';
 import type { CutItem, CutKind, CutTimeline } from './model';
 import {validCutAudio, validCutMix} from './audioLevels';
+import type {PreparedSpeed} from './otioSpeed';
 import { fitsDissolve } from './dissolves';
 
 interface Choice {
@@ -73,6 +74,7 @@ export function canRetainFcpxHierarchy(cuts: CutTimeline, project: TimelineProje
 /** Build an additive edit without touching the project, opening files or changing source ownership. */
 export function applyCuts(
   cuts: CutTimeline, project: TimelineProject, sources: Map<string, AudioSource>, bindings: Map<string, string>,
+  speeds?: ReadonlyMap<CutItem, PreparedSpeed>,
 ): TimelineProject {
   const videoTracks = cuts.tracks.filter(t => t.kind === 'Video');
   if (videoTracks.length && project.video?.locked) throw new Error('otio.locked');
@@ -96,16 +98,20 @@ export function applyCuts(
     if (kind === 'Audio' && reference.channels !== undefined && sources.get(id)?.channels !== reference.channels) {
       throw new Error('otio.channels');
     }
+    const prepared = speeds?.get(item);
+    if (item.speed !== undefined && (kind !== 'Audio' || !prepared || prepared.retime.original.sourceId !== id ||
+        !sources.has(prepared.sourceId))) throw new Error('otio.speedMedia');
     if (![startTime, sourceOffset, duration, source.duration, startTime + duration].every(Number.isFinite)
         || startTime < 0 || sourceOffset < 0 || duration <= 0
-        || sourceOffset + duration > source.duration + 1e-6) throw new Error('otio.bounds');
+        || sourceOffset + (prepared?.retime.original.duration ?? duration) > source.duration + 1e-6) throw new Error('otio.bounds');
     if (linkGroup && !groups.has(linkGroup)) groups.set(linkGroup, crypto.randomUUID());
     const {sourceRate, sourceStart, sourceDropFrame, reel, sampleRate, width, height} = reference;
     const clock = [sourceRate, sourceStart, sourceDropFrame, reel, sampleRate, width, height].some(v => v != null)
       ? {sourceId: id, sourceRate, sourceStart, sourceDropFrame, reel, sampleRate, width, height} : undefined;
     return {
       ...(clock && {sourceClock: clock}),
-      id: crypto.randomUUID(), startTime, sourceOffset, duration, sourceId: id,
+      id: crypto.randomUUID(), startTime, sourceOffset: prepared ? 0 : sourceOffset, duration,
+      sourceId: prepared?.sourceId ?? id, ...(prepared && {retime: prepared.retime}),
       ...(linkGroup && {linkGroup: groups.get(linkGroup)}),
     };
   };

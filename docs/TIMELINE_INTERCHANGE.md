@@ -576,7 +576,34 @@ channels and render from zero to two seconds. The linked versions
 renders the linked versions through Chromium. The standalone AAF
 suite checks embedded windows and control values separately.
 
-- Add transitions, automation, opacity, transforms, retiming, reverse, freeze
+**IX-09c · [Constant-speed OTIO audio](DELIVERY.md#constant-speed-otio-audio)**
+maps one enabled `LinearTimeWarp.1` to an original recording and a rendered
+derivative. The explicit source range gives the playback length. Multiply
+it by `time_scalar` to find the consumed source length. Keep the reference
+origin separate from the integer trim. The render uses a normalized
+Blackman-windowed sinc interpolator with a reduced cutoff on speed-ups.
+It extends the first and last samples at the trim boundaries. Source
+handles are never mixed in. Native return replays the operation and
+compares the two buffers sample by sample. XML and AAF adapters refuse
+raw speed effects before Apply.
+
+Run with the official OTIO adapter, Playwright and Chromium installed.
+
+```sh
+python3 scripts/verify-otio-speed.py --output SpeedChecks
+```
+
+The independent fixture has seven speeds from 0.25× to 4× at each of
+44.1, 48 and 96 kHz, a one-hour source clock plus one sample and one-sample
+gaps. Both schemas reopen in the official reader. Chromium renders the
+actual mix before and after both returns. Compare every sample including
+edges for round-trip equality. For the independent sine and alias checks,
+skip 128 frames per edge and require an absolute error below 0.00002.
+The output mix WAV is a 24-bit copy of the first browser render. The
+[production UI test](../scripts/browser_speed.py) separately checks
+opt-in, WAV download, relink and both export modes.
+
+- Add transitions, automation, opacity, transforms, picture retiming, reverse, freeze
   frames, captions and SRT/VTT sidecars, titles, multicam choices and nested
   sequences by format. Preserve editable parameters where possible. Offer
   selective rendering and audio stems for other features.

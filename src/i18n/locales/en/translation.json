@@ -1847,6 +1847,18 @@
     "clock": "Check the source timecodes, frame rate and drop-frame labels. End must follow Start on the same day and match any Duration."
   },
   "otio": {
+    "speedGrid": "Use a single audio speed from 0.25× to 4× with whole sample positions and durations.",
+    "speedWav": "Choose a mono or stereo WAV (PCM or 32-bit float) at the stated sample rate.",
+    "speedMedia": "Choose a mono or stereo source at the stated sample rate that contains the entire speed range.",
+    "speedLimit": "An import supports up to 64 speed clips and 64 MiB of rendered PCM. Split longer edits.",
+    "speedChanged": "Original export needs unchanged audio copies at constant speed. Check replacements, trims, links and pitch settings or export rendered WAVs.",
+    "speedHelp": "Each speed change creates a separate recording in the project. Pitch follows speed. Restore the original in the clip speed controls. When locating new media, choose WAV files at the stated sample rate.",
+    "speedFrames": "{{startTime}} s · {{sampleRate}} Hz · source from sample {{offset}} · {{input}} → {{output}} frames",
+    "allowSpeed": "Render these speed changes when adding tracks",
+    "originalSpeed": "Verify and export original audio with OTIO speed effects",
+    "speedWavs": "Save rendered WAV copies ({{total}})",
+    "speedRelink": "Save each 32-bit float WAV and link it to the matching missing source in the receiving editor. The WAV contains the speed change only.",
+    "speedSaving": "Saving WAV…",
     "title": "Timeline exchange",
     "import": "Import OTIO cuts",
     "apply": "Add as new tracks",

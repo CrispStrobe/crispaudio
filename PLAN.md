@@ -69,6 +69,9 @@ format-specific omissions before Apply or export.
 gain, mute, linear edge fades, track volume and automation. Choose separate
 faders, combined envelopes or dry cuts. Check the reader-specific losses
 in the [AAF matrix](docs/AAF_LIBRARY_EVALUATION.md#editable-gain).
+[IX-09c](docs/DELIVERY.md#constant-speed-otio-audio) supports independent
+OTIO audio at constant speed. Return rendered WAVs or verify originals
+for editable Clip.1 and Clip.2 effects. Video speed and ramps remain open.
 See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 for exact coverage and omissions.
 

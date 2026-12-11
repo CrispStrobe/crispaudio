@@ -120,6 +120,8 @@ export function writeFcpxml(cuts: CutTimeline, language: 'en' | 'de' = 'en') {
       if (entries.length >= 10000) limit();
       context = clip.name + ' · ';
       const source = media.get(clip.mediaKey);
+      if (clip.speed !== undefined) fail('Render speed changes to WAV before exporting.',
+        'Tempoänderungen vor dem Export als WAV rendern.');
       if (!source || source.kind !== track.kind) fail('Missing or mismatched source.', 'Fehlende oder falsche Quelle.');
       if (clip.audio && track.kind !== 'Audio') fail('Clip gain requires audio.', 'Ein Clip-Pegel erfordert Audio.');
       const end = validTime(clip.startTime) + validTime(clip.duration);

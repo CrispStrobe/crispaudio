@@ -250,6 +250,14 @@ export async function deserializeProject(
 
 /** Shared load/cache checks for source recipes and retained frozen originals. */
 export function validateFrozenProjectAudio(project:TimelineProject,sources:Map<string,AudioSource>){
+ // Check decoded sources as well as serialized IDs. Losing either side
+ // of a speed edit would silently remove playback or the Restore command.
+ for (const track of project.tracks) {
+   for (const clip of [...track.segments, ...(track.compBaseSegments ?? [])]) {
+     if (clip.retime && (!sources.has(clip.sourceId) || !clip.retime.original?.sourceId ||
+         !sources.has(clip.retime.original.sourceId))) throw new Error('Missing retimed audio or original source');
+   }
+ }
  validateSourceJournalAudio(project,sources);
  if(!validProjectSourceChains(project))throw new Error('Invalid source effect chain');
  if(!validTrackFreezes(project,new Set(sources.keys())))throw new Error('Invalid frozen track');

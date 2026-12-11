@@ -53,6 +53,7 @@ jobs:
       - run: python3 scripts/test-portable.py aaf/target/debug/examples/portable
       - run: python3 scripts/test-aaf-levels.py aaf/target/debug/examples/exchange --otio
       - run: python3 scripts/verify-level-renders.py --native aaf/target/debug/examples/exchange
+      - run: python3 scripts/verify-otio-speed.py
       - run: python3 scripts/verify-exchange-browser.py
         env:
           AAF_EXCHANGE_NATIVE: aaf/target/debug/examples/exchange

@@ -141,6 +141,9 @@ gain with independent and combined faders. Eighteen Chromium stereo
 renders cover both XML, both OTIO and both processed AAF profiles at three rates.
 Compare real editor returns against the generated
 slate and stereo reference.
+[IX-09c](DELIVERY.md#constant-speed-otio-audio) adds reversible constant
+speed for individual OTIO audio cuts. Check pitch and trim in the target
+editor. Picture retiming, ramps and automatic collection of new WAVs remain open.
 
 [CMX 3600](DELIVERY.md#cmx-3600-picture-edls) adds explicit EDL frame
 rates, reel mapping and a single picture lane. Selected nested FCPXML

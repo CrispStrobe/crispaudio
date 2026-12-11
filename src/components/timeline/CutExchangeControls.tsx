@@ -7,7 +7,10 @@ import { cutInterchange } from '../../lib/cutInterchange';
 import { saveText } from '../../lib/transcript';
 import { readOtio, OTIO_MAX_BYTES } from '../../lib/interchange/readOtio';
 import { canRetainFcpxHierarchy, matchCutMedia, mediaChoices } from '../../lib/interchange/applyCuts';
-import { assembleCutImport, chooseCutMedia, chooseExtractedWavs, type CutReview, type StagedMedia } from '../../lib/interchange/stageMedia';
+import {speedReport, verifySpeedExport} from '../../lib/interchange/otioSpeed';
+import {RenderedWavs, SpeedReview} from './OtioSpeedControls';
+import type {AudioSource} from '../../types/audio';
+import { assembleTimedCutImport, assembleCutImport, chooseCutMedia, chooseExtractedWavs, type CutReview, type StagedMedia } from '../../lib/interchange/stageMedia';
 import type { CutMedia, CutTimeline } from '../../lib/interchange/model';
 import {invoke} from '@tauri-apps/api/core';
 import {open} from '../../lib/nativeDialog';
@@ -161,6 +164,11 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [schema, setSchema] = useState<ExportFormat>('Clip.1');
   const [aafLevels, setAafLevels] = useState<AafLevels>('separate');
   const [keepHierarchy, setKeepHierarchy] = useState(true);
+  const [allowSpeed, setAllowSpeed] = useState(false);
+  const [originalSpeed, setOriginalSpeed] = useState(false);
+  const [renderSession, setRenderSession] = useState<{signal: AbortSignal; assets: AudioSource[]}>();
+  const renders = renderSession?.assets ?? [];
+  const [hasSpeed, setHasSpeed] = useState(false);
   const [keepLevels, setKeepLevels] = useState(true);
   const [audioOnly, setAudioOnly] = useState(false);
   const [page, setPage] = useState(0);
@@ -208,6 +216,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       setOutput(undefined);
       setExporting(false);
       setBusy(false);
+      setRenderSession(undefined);
+      setAllowSpeed(false);
       setError('otio.stale');
     };
     const project = useProjectStore.subscribe((next, prev) => {
@@ -246,6 +256,10 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setDone(false);
     setPage(0);
     setAudioOnly(false);
+    setAllowSpeed(false);
+    setOriginalSpeed(false);
+    setRenderSession(undefined);
+    setHasSpeed(false);
   }
 
   function startPortable(relink: boolean) {
@@ -443,11 +457,18 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setBusy(true);
     setError('');
     try {
-      const rate = importedAaf ? media.sampleRate ?? review.project.sampleRate : review.project.sampleRate;
-      const asset = await chooseCutMedia(media.kind, rate, token.signal, file);
+      const speed = speeds.some(c => c.mediaKey === media.key);
+      // A flat OTIO may link to a rendered WAV at a different rate from
+      // the project. Avoid silently resampling it and shortening the last cut.
+      const otio = !premiere && !edl && !sequences && !importedAaf;
+      const preserveRate = importedAaf || speed || (otio && media.kind === 'Audio' &&
+        media.sampleRate && media.sampleRate >= 8000 && media.sampleRate <= 192000);
+      const rate = preserveRate ? media.sampleRate ?? review.project.sampleRate : review.project.sampleRate;
+      const asset = await chooseCutMedia(media.kind, rate, token.signal, file, speed);
       if (!token.signal.aborted && asset) bind(media.key, '', asset);
-    } catch {
-      if (!token.signal.aborted) setError(t('otio.mediaError'));
+    } catch (error) {
+      if (!token.signal.aborted) setError(t(error instanceof Error && error.message === 'otio.speedWav'
+        ? 'otio.speedWav' : 'otio.mediaError'));
     } finally {
       if (!token.signal.aborted) setBusy(false);
     }
@@ -468,28 +489,45 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     }
   }
 
-  function apply() {
+  async function apply() {
     const state = useProjectStore.getState();
     if (!review || !pending.current || busy || invalidClock || state.isPlaying || useUIStore.getState().timelineRecording ||
       review.project !== state.project || review.sources !== state.sources) return setError(t('otio.stale'));
+    const token = pending.current;
+    if (speeds.length && !allowSpeed) return;
     try {
-      const next = assembleCutImport(review, audioOnly, keepLevels, keepHierarchy);
+      if (speeds.length) setBusy(true);
+      const next = speeds.length
+        ? await assembleTimedCutImport(review, audioOnly, keepLevels, token.signal)
+        : assembleCutImport(review, audioOnly, keepLevels, keepHierarchy);
+      if (token.signal.aborted) return;
+      const current = useProjectStore.getState();
+      if (review.project !== current.project || review.sources !== current.sources || current.isPlaying ||
+          useUIStore.getState().timelineRecording) throw new Error('otio.stale');
       reset();
       useProjectStore.setState({...next, selection: null, rangePlayback: false});
       if (useProjectStore.getState().project !== next.project) return setError(t('otio.locked'));
       setDone(true);
     } catch (e) {
-      setError(t(e instanceof Error ? e.message : 'otio.failed'));
+      if (!token.signal.aborted) setError(t(e instanceof Error ? e.message : 'otio.failed'));
+    } finally {
+      if (!token.signal.aborted) setBusy(false);
     }
   }
 
-  function preview(format: ExportFormat, laneIndex?: number, mode: AafLevels = 'separate') {
+  async function preview(format: ExportFormat, laneIndex?: number, mode: AafLevels = 'separate', originals = false) {
     reset();
     setSchema(format);
     setAafLevels(mode);
     setExporting(true);
     pending.current = new AbortController();
     const {project, sources} = useProjectStore.getState();
+    const token = pending.current;
+    const speedIds = new Set(project.tracks.flatMap(t => t.segments.filter(c => c.retime).map(c => c.sourceId)));
+    setHasSpeed(speedIds.size > 0);
+    setRenderSession({signal: token.signal,
+      assets: [...sources.values()].filter(src => speedIds.has(src.id) && !src.filePath)});
+    setOriginalSpeed(originals);
     const summary = {
       name: project.name, fps: project.frameRate ?? 25, dropFrame: !!project.sequenceDropFrame,
       start: project.sequenceStartSeconds ?? 0,
@@ -524,7 +562,12 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         setOutput({...summary, ...write(cuts, language), tracks: cuts.tracks.length,
           clips: cuts.tracks.reduce((n, track) => n + track.clips.length, 0), markers: cuts.markers.length});
       } else {
-        const {document, warnings} = cutInterchange(project, sources, format, language);
+        if (originals) {
+          setBusy(true);
+          await verifySpeedExport(project, sources, token.signal);
+          if (token.signal.aborted) return;
+        }
+        const {document, warnings} = cutInterchange(project, sources, format, language, originals);
         const tracks = document.tracks.children;
         const encoder = new TextEncoder();
         let text = JSON.stringify(document, null, 2);
@@ -536,7 +579,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : t('otio.failed');
-      setError(message.startsWith('otio.') ? t(message) : message);
+      if (!token.signal.aborted) setError(message.startsWith('otio.') ? t(message) : message);
+    } finally {
+      if (!token.signal.aborted) setBusy(false);
     }
   }
 
@@ -550,6 +595,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   }
 
   const cuts = review?.cuts;
+  const speeds = cuts ? speedReport(cuts) : [];
   const media = cuts?.media.filter(m => !audioOnly || m.kind === 'Audio') ?? [];
   const missing = media.filter(m => !review?.bindings.has(m.key) && !review?.staged.has(m.key)).length;
   const hasAudio = cuts?.tracks.some(track => track.kind === 'Audio' && track.clips.length);
@@ -581,6 +627,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     if (!output && !cuts) return;
     const details = output ? {
       direction: 'export', format: delivery?.embedded ? 'Embedded PCM AAF' : formats[schema][0], sequence: output.name,
+      originalSpeed: hasSpeed ? originalSpeed : undefined,
+      renderedWavs: !originalSpeed && renders.length ? renders.map(r => r.name) : undefined,
       aaf: output.aaf?.edit,
       aafLevels: output.aaf ? aafLevels : undefined,
       aafDelivery: output.aaf && (delivery ?? {handles: null}),
@@ -595,6 +643,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     } : {
       fcpxml: containerReport(cuts!.containers, tracks, media),
       retainHierarchy: cuts!.containers?.length ? canKeepHierarchy && keepHierarchy : undefined,
+      audioSpeeds: speeds.length ? {pitchFollowsSpeed: true, clips: speeds} : undefined,
       audioLevels: hasLevels ? {enabled: keepLevels, ...levels, tracks: tracks.filter(track =>
         track.mix || track.clips.some(c => c.audio)).map(track => ({
           name: track.name, mix: track.mix, clips: track.clips.filter(c => c.audio).map(c =>
@@ -731,6 +780,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         <p>{t('otio.summary', {tracks: tracks.length, clips, markers: cuts.markers.length, seconds: cuts.duration.toFixed(3)})}</p>
         <p className="text-gray-300">{t('otio.clock', {start: cuts.globalStart.toFixed(3), fps: cuts.frameRate ? frameRateLabel(cuts.frameRate) : '–', mode: cuts.dropFrame ? 'DF' : 'NDF'})}</p>
         <p>{t('otio.append')}</p>
+        {speeds.length > 0 && <SpeedReview items={speeds} disabled={busy} checked={allowSpeed} onChange={setAllowSpeed}/>}
         {hasLevels && <div className="space-y-1 rounded border border-gray-700 p-2">
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" disabled={busy} checked={keepLevels}
@@ -812,6 +862,13 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           </option>)}
         </select>
       </label>}
+      {hasSpeed && (schema === 'Clip.1' || schema === 'Clip.2') && <label className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" checked={originalSpeed} disabled={busy}
+          onChange={e => void preview(schema, undefined, undefined, e.target.checked)}/>{t('otio.originalSpeed')}
+      </label>}
+      {!originalSpeed && schema !== 'edl' && renders.length > 0 && renderSession &&
+        <RenderedWavs assets={renders} disabled={busy} signal={renderSession.signal}
+          setBusy={setBusy} onError={() => setError(t('otio.saveError'))}/>}
       {!output?.aaf && <p>{t(formats[schema][2])}</p>}
     </>}
     {output && <>
@@ -839,8 +896,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     {(busy || portable || review || extraction || edl || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">
       <button className="timeline-tool" disabled={publishing} onClick={reset}>{t('common.cancel')}</button>
       {(output || review) && <button className="timeline-tool" disabled={busy || invalidClock} onClick={report}>{t('otio.report')}</button>}
-      {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || missing > 0} onClick={apply}>{t('otio.apply')}</button>}
-      {output && !output.aaf && <button className="timeline-tool"
+      {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || missing > 0 || (speeds.length > 0 && !allowSpeed)} onClick={apply}>{t('otio.apply')}</button>}
+      {output && !output.aaf && <button className="timeline-tool" disabled={busy}
         onClick={() => save(output.text, output.name, formats[schema][1])}>
         {t(formats[schema][3])}
       </button>}

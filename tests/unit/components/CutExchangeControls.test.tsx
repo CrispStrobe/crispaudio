@@ -1,4 +1,5 @@
 import {Blob as NodeBlob} from 'node:buffer';
+import {RecallBuffer} from '../../fixtures/sourcePluginRecall';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {CutExchangeControls} from '../../../src/components/timeline/CutExchangeControls';
@@ -1093,4 +1094,68 @@ it('reviews AAF levels, preserves them in Apply and resets approvals when switch
   expect(report.aafLevels).toBe('dry');
   expect(report.aaf.tracks).toEqual(aaf.tracks);
   expect(useProjectStore.getState().project.tracks[0].segments[0].gain).toBe(0);
+});
+
+async function prepareSpeed() {
+  const before = useProjectStore.getState();
+  const original = before.sources.get('s')!;
+  const buffer = new RecallBuffer({length: 96000, numberOfChannels: 1, sampleRate: 48000}) as unknown as AudioBuffer;
+  before.loadProjectState(before.project, new Map([['s', {...original, duration: buffer.duration, buffer}]]));
+  useProjectStore.temporal.getState().clear();
+  const warped = track('Audio', 'file:///Mic.wav');
+  Object.assign(warped.children[0], {effects: [{OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: .5}]});
+  render(<CutExchangeControls desktop={false}/>);
+  await review(warped);
+  expect(button('otio.apply')).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', {name: 'otio.allowSpeed'}));
+  expect(button('otio.apply')).toBeEnabled();
+  return useProjectStore.getState();
+}
+
+it('requires speed review, offers unlinked WAVs, verifies native OTIO and undoes in one step', async () => {
+  vi.stubGlobal('AudioBuffer', RecallBuffer);
+  try {
+    const initial = await prepareSpeed();
+    fireEvent.click(button('otio.apply'));
+    await screen.findByText('otio.done');
+    const {project, sources} = useProjectStore.getState();
+    expect(sources.size).toBe(2);
+    expect(project.tracks[0].segments[0].retime?.original.sourceId).toBe('s');
+    fireEvent.click(button('delivery.reviewCuts'));
+    expect(screen.getByText('otio.speedWavs')).toBeInTheDocument();
+    expect(screen.getByText(/^Speed-.*wav$/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', {name: 'otio.originalSpeed'}));
+    expect(screen.queryByText('otio.speedWavs')).toBeNull();
+    saveText.mockResolvedValue(undefined);
+    fireEvent.click(await screen.findByRole('button', {name: 'delivery.saveCuts'}));
+    const clip = JSON.parse(saveText.mock.calls[0][0]).tracks.children[0].children[0];
+    expect(clip.effects[0]).toMatchObject({OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: .5});
+    expect(clip.media_reference.target_url).toBe('file:///Mic.wav');
+    expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
+    act(() => useProjectStore.temporal.getState().undo());
+    expect(useProjectStore.getState().project).toBe(initial.project);
+    // Source buffers stay in the pool so the project-only history can redo the edit.
+    expect(useProjectStore.getState().sources.get('s')).toBe(initial.sources.get('s'));
+    act(() => useProjectStore.temporal.getState().redo());
+    expect(useProjectStore.getState().project).toBe(project);
+    expect(useProjectStore.getState().sources).toBe(sources);
+  } finally {vi.unstubAllGlobals();}
+});
+
+it.each(['cancel', 'play'])('discards the entire staged speed render on %s', async reason => {
+  vi.stubGlobal('AudioBuffer', RecallBuffer);
+  try {
+    const initial = await prepareSpeed();
+    fireEvent.click(button('otio.apply'));
+    if (reason === 'cancel') fireEvent.click(button('common.cancel'));
+    else act(() => {
+      useProjectStore.setState({isPlaying: true});
+      useProjectStore.setState({isPlaying: false});
+    });
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 15));});
+    expect(useProjectStore.getState().project).toBe(initial.project);
+    expect(useProjectStore.getState().sources).toBe(initial.sources);
+    expect(screen.queryByText('otio.done')).toBeNull();
+    expect(useProjectStore.temporal.getState().pastStates).toHaveLength(0);
+  } finally {vi.unstubAllGlobals();}
 });

@@ -22,6 +22,7 @@ import opentimelineio as otio
 from playwright.sync_api import sync_playwright
 from browser_ale import verify_ale
 from browser_fcpxml import verify_hierarchy
+from browser_speed import verify_speed
 from browser_premiere import verify_premiere
 
 
@@ -255,6 +256,7 @@ if __name__ == '__main__':
                 for language in ('en', 'de'):
                     run(browser, url, folder, language)
                     verify_hierarchy(browser, url, folder, language)
+                    verify_speed(browser, url, folder, language)
                     if native:
                         from browser_aaf import verify_aaf
                         verify_aaf(browser, url, folder, language, native)

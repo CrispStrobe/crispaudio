@@ -1860,6 +1860,18 @@
     "clock": "Quell-Timecodes, Bildrate und Drop-Frame-Angaben prüfen. End muss am selben Tag nach Start liegen und zur angegebenen Duration passen."
   },
   "otio": {
+    "speedGrid": "Ein einzelnes Audiotempo von 0,25× bis 4× mit ganzen Samplepositionen und -längen verwenden.",
+    "speedWav": "Eine Mono- oder Stereo-WAV (PCM oder 32-Bit-Float) mit der angegebenen Abtastrate auswählen.",
+    "speedMedia": "Eine Mono- oder Stereoquelle mit der angegebenen Abtastrate und dem vollständigen Quellbereich auswählen.",
+    "speedLimit": "Pro Import sind bis zu 64 Tempo-Clips und 64 MiB gerenderte PCM-Daten möglich. Längere Schnitte aufteilen.",
+    "speedChanged": "Für den Export mit Originalen sind unveränderte Audiokopien mit konstantem Tempo nötig. Ersetzte Medien, Schnitte, Verknüpfungen und Tonhöhe prüfen oder gerenderte WAVs exportieren.",
+    "speedHelp": "Jede Tempoänderung erzeugt eine eigene Aufnahme im Projekt. Die Tonhöhe folgt dem Tempo. Das Original lässt sich in der Temposteuerung des Clips wiederherstellen. Zum Zuordnen neuer Aufnahmen WAV-Dateien mit der angegebenen Abtastrate verwenden.",
+    "speedFrames": "{{startTime}} s · {{sampleRate}} Hz · Quelle ab Sample {{offset}} · {{input}} → {{output}} Sampleframes",
+    "allowSpeed": "Tempoänderungen beim Hinzufügen der Spuren rendern",
+    "originalSpeed": "Originalton prüfen und mit OTIO-Tempoeffekten exportieren",
+    "speedWavs": "Gerenderte WAV-Kopien speichern ({{total}})",
+    "speedRelink": "Jede 32-Bit-Float-WAV speichern und im Zielprogramm der passenden fehlenden Quelle zuordnen. In der WAV ist nur die Tempoänderung enthalten.",
+    "speedSaving": "WAV wird gespeichert…",
     "title": "Schnittaustausch",
     "import": "OTIO-Schnitte importieren",
     "apply": "Als neue Spuren hinzufügen",

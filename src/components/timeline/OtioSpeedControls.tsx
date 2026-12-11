@@ -1,0 +1,60 @@
+import {useState} from 'react';
+import {useTranslation} from 'react-i18next';
+import type {AudioSource} from '../../types/audio';
+import type {speedReport} from '../../lib/interchange/otioSpeed';
+
+export function SpeedReview({items, disabled, checked, onChange}: {
+  items: ReturnType<typeof speedReport>; disabled: boolean; checked: boolean; onChange: (value: boolean) => void;
+}) {
+  const {t} = useTranslation();
+  return <div className="space-y-1 rounded border border-gray-700 p-2">
+    <p>{t('otio.speedHelp')}</p>
+    <ul className="max-h-40 space-y-1 overflow-y-auto break-words text-xs tabular-nums" tabIndex={0}>
+      {items.map((item, i) => <li key={i}>{item.track} · {item.clip} · {item.speed}×
+        <p className="text-gray-300">{t('otio.speedFrames', {...item, startTime: item.startTime.toFixed(6)})}</p>
+      </li>)}
+    </ul>
+    <label className="flex min-h-11 items-center gap-2">
+      <input type="checkbox" disabled={disabled} checked={checked} onChange={e => onChange(e.target.checked)}/>
+      {t('otio.allowSpeed')}
+    </label>
+  </div>;
+}
+
+export function RenderedWavs({assets, signal, disabled, setBusy, onError}: {
+  assets: AudioSource[]; signal: AbortSignal; disabled: boolean;
+  setBusy: (busy: boolean) => void; onError: () => void;
+}) {
+  const {t} = useTranslation();
+  const [saving, setSaving] = useState('');
+  async function download(asset: AudioSource) {
+    setBusy(true);
+    setSaving(asset.id);
+    try {
+      const {encodeSourceBufferWav, downloadWavFile} = await import('../../lib/wavExport');
+      const blob = await encodeSourceBufferWav(asset.buffer, signal);
+      signal.throwIfAborted();
+      const name = asset.name.replace(/[\\/<>:"|?*]/g, '_').slice(0, 120);
+      await downloadWavFile(blob, name.toLowerCase().endsWith('.wav') ? name : name + '.wav');
+    } catch {
+      if (!signal.aborted) onError();
+    } finally {
+      if (!signal.aborted) {
+        setSaving('');
+        setBusy(false);
+      }
+    }
+  }
+  return <details>
+    <summary className="min-h-11 cursor-pointer content-center">{t('otio.speedWavs', {total: assets.length})}</summary>
+    <p className="text-xs text-gray-300">{t('otio.speedRelink')}</p>
+    <ul className="max-h-52 overflow-y-auto">
+      {assets.map(asset => <li key={asset.id}>
+        <button className="timeline-tool max-w-full break-all" disabled={disabled}
+          onClick={() => void download(asset)}>
+          {saving === asset.id ? t('otio.speedSaving') : asset.name}
+        </button>
+      </li>)}
+    </ul>
+  </details>;
+}

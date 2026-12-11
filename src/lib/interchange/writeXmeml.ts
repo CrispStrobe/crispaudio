@@ -185,6 +185,8 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
     for (const [index, clip] of track.clips.entries()) {
       context = `${track.name} · ${index + 1} · ${clip.name} · `;
       const file = files.get(clip.mediaKey);
+      if (clip.speed !== undefined) fail('Render speed changes to WAV before exporting.',
+        'Tempoänderungen vor dem Export als WAV rendern.');
       if (!file || file.media.kind !== track.kind) fail('Missing or mismatched source.', 'Fehlende oder falsche Quelle.');
       if (clip.audio !== undefined && (track.kind !== 'Audio' || !validCutAudio(clip.audio, clip.duration))) {
         fail('Invalid audio clip levels.', 'Ungültige Audio-Clip-Pegel.');

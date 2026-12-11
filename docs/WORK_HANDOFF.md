@@ -1,5 +1,17 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · OTIO constant-speed audio
+
+- Exercise [both returns](DELIVERY.md#constant-speed-otio-audio). The
+  ordinary export references each rendered WAV at normal speed. Verify
+  the editable return against the original PCM after saving and reopening.
+  Check file clocks at a different project rate. Keep the audio-only speed
+  profile separate from picture timing, linked A/V changes and ramps.
+- Run [the waveform checks](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings)
+  before changing the resampler or the sample-grid tests. Check commercial
+  interpretation of source duration and pitch. Automatic collection of
+  new WAVs and native file-picker acceptance are open.
+
 ### 11 December 2026 · AAF gain and automation
 
 - Start with [AAF levels](DELIVERY.md#aaf-levels-and-fades), the

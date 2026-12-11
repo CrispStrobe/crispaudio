@@ -1,3 +1,4 @@
+import {maxSpeedClips, speedWindow} from './otioSpeed';
 import {supportsDropFrame} from './xmemlTime';
 import {validCutAudio, validCutMix} from './audioLevels';
 import type {CutAudio, CutItem, CutKind, CutMedia, CutMix, CutTimeline, CutTrack} from './model';
@@ -133,6 +134,8 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
       'Schnittzeiten geändert. Spurpegel bleibt erhalten, veraltete Pegelautomation entfällt.');
     return {volume: mix.volume, automation: []};
   }
+  let speeds = 0;
+  const rates = new Map<Node, number>();
   function checkItem(item: Node, scope: 'Stack' | 'Track' | CutKind) {
     const isTrack = scope === 'Track', isStack = scope === 'Stack';
     if (item.enabled !== undefined && typeof item.enabled !== 'boolean') invalid();
@@ -146,11 +149,26 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
     const effects = array(item.effects ?? []);
     for (const effect of effects) {
       const fx = node(effect);
-      if (fx.OTIO_SCHEMA !== 'Effect.1' || /speed|retime|time.?warp|freeze/i.test(string(fx.effect_name))) {
+      if (fx.OTIO_SCHEMA === 'LinearTimeWarp.1') {
+        if (scope !== 'Audio' || (item.OTIO_SCHEMA !== 'Clip.1' && item.OTIO_SCHEMA !== 'Clip.2') ||
+            item.source_range == null || effects.length !== 1 || (fx.enabled !== undefined && fx.enabled !== true) ||
+            (fx.effect_name !== undefined && fx.effect_name !== 'LinearTimeWarp') ||
+            (fx.metadata !== undefined && Object.keys(node(fx.metadata)).length !== 0) ||
+            typeof fx.time_scalar !== 'number' || !(fx.time_scalar >= .25 && fx.time_scalar <= 4) ||
+            Object.keys(fx).some(k => !['OTIO_SCHEMA', 'effect_name', 'name', 'metadata', 'enabled', 'time_scalar'].includes(k))) {
+          fail('Use one enabled constant audio speed from 0.25× to 4× and an explicit source range.',
+            'Nur eine aktive konstante Audiogeschwindigkeit von 0,25× bis 4× mit explizitem Quellbereich ist zulässig.');
+        }
+        if (++speeds > maxSpeedClips) limit();
+        rates.set(item, fx.time_scalar);
+        continue;
+      }
+      if (fx.OTIO_SCHEMA !== 'Effect.1' || fx.time_scalar !== undefined ||
+          /speed|retime|time.?warp|freeze|time.?remap|reverse/i.test(string(fx.effect_name) + ' ' + string(fx.name))) {
         fail('Unsupported effect or speed change.', 'Nicht unterstützter Effekt oder Geschwindigkeitswechsel.');
       }
     }
-    if (effects.length) warn('Effects will be omitted.', 'Effekte werden ausgelassen.');
+    if (effects.length && !rates.has(item)) warn('Effects will be omitted.', 'Effekte werden ausgelassen.');
     if (!isStack && array(item.markers ?? []).length) {
       warn('Only timeline markers are imported.', 'Nur Timeline-Marker werden importiert.');
     }
@@ -212,7 +230,7 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
 
   const mediaByURL = new Map<string, CutMedia>();
   function mediaKey(ref: Node, kind: CutKind, clipName: string,
-    available: ReturnType<typeof range> | undefined, clipRate: number) {
+    available: ReturnType<typeof range> | undefined, clipRate: number, inferAudio = false) {
     const url = ref.OTIO_SCHEMA === 'ExternalReference.1' ? string(ref.target_url, '', 8192) : '';
     const data = node(node(ref.metadata ?? {}).crispaudio ?? {});
     const reel = string(data.reel) || undefined;
@@ -227,12 +245,21 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
       if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) invalid();
       return value;
     }
+    const audioClock = rate >= 8000 ? rate : clipRate;
+    const inferred = Number.isInteger(audioClock) && audioClock >= 8000 && audioClock <= 192000
+      ? audioClock : undefined;
     const fields = kind === 'Audio'
-      ? {sampleRate: positive(data.sample_rate), channels: positive(data.channels)}
+      ? {sampleRate: positive(data.sample_rate) ?? (inferAudio ? inferred : undefined), channels: positive(data.channels)}
       : {width: positive(data.width), height: positive(data.height)};
-    const identity = JSON.stringify([kind, url, sourceStart, sourceRate, sourceDropFrame, reel, fields]);
+    // Treat ordinary cuts and speed effects on the same media as one
+    // assignment. Infer a binding rate only when a speed effect needs one.
+    const identityFields = kind === 'Audio' ? {...fields, sampleRate: fields.sampleRate ?? inferred} : fields;
+    const identity = JSON.stringify([kind, url, sourceStart, sourceRate, sourceDropFrame, reel, identityFields]);
     const found = url && mediaByURL.get(identity);
-    if (found) return found.key;
+    if (found) {
+      if (fields.sampleRate !== undefined) found.sampleRate = fields.sampleRate;
+      return found.key;
+    }
     if (result.media.length >= 512) limit();
     const entry: CutMedia = {
       kind, name: string(ref.name, clipName), key: 'media-' + result.media.length,
@@ -301,13 +328,39 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
         const offset = origin?.rate === source.start.rate
           ? (source.start.units - origin.units) / source.start.rate
           : source.start.seconds - (origin?.seconds ?? 0);
-        if (offset < -epsilon || offset + duration > (available?.duration ?? maxSeconds) + epsilon) {
+        const speed = rates.get(child);
+        if (offset < -epsilon || offset + duration * (speed ?? 1) > (available?.duration ?? maxSeconds) + epsilon) {
           fail('Cut lies outside the source media.', 'Schnitt liegt außerhalb des Quellmediums.');
         }
         if (track.kind === 'Video' && result.frameRate === undefined && source.rate <= 120) result.frameRate = source.rate;
         const name = string(child.name, string(ref.name, 'Clip ' + (position + 1)));
-        const clip: CutItem = {name, mediaKey: mediaKey(ref, track.kind, name, available, source.rate), startTime: cursor,
-          sourceOffset: Math.max(0, offset), duration};
+        const key = mediaKey(ref, track.kind, name, available, source.rate, speed !== undefined);
+        const clip: CutItem = {name, mediaKey: key, startTime: cursor, sourceOffset: Math.max(0, offset), duration};
+        if (speed !== undefined) {
+          if (metadata.link_group || array(stack.effects ?? []).length || array(item.effects ?? []).length) {
+            fail('Unlink the speed clip and remove stack or track effects first.',
+              'Verknüpfung des Tempo-Clips lösen und zuerst Stapel- oder Spureffekte entfernen.');
+          }
+          clip.speed = speed;
+          const media = result.media.find(m => m.key === key)!;
+          try {
+            // Subtracting two large file clocks can leave a few ULPs of
+            // the original timestamps on an otherwise integral trim.
+            const hz = media.sampleRate!;
+            const absolute = Math.max(source.start.seconds, origin?.seconds ?? 0) * hz;
+            const frames = offset * hz;
+            const nearest = Math.round(frames);
+            if (Math.abs(frames - nearest) <= Math.min(.00005, absolute * Number.EPSILON * 4)) {
+              clip.sourceOffset = Math.max(0, nearest) / hz;
+            }
+            const span = speedWindow(clip, hz);
+            clip.duration = span.output / media.sampleRate!;
+            clip.sourceOffset = span.offset / media.sampleRate!;
+          } catch {
+            fail('Audio speed needs a known sample rate and whole sample positions and lengths for both ranges.',
+              'Für Tempoänderungen sind eine bekannte Abtastrate sowie ganze Samplepositionen und -längen in beiden Bereichen nötig.');
+          }
+        }
         const audio = readAudio(metadata.audio, clip);
         if (audio) clip.audio = audio;
         const link = string(metadata.link_group);
@@ -346,6 +399,12 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
         'Die Zahl der gespeicherten Audioeinstellungen hat sich geändert. Pegel, Blenden und Automation auf Vollständigkeit prüfen.');
     }
   }
+  if (settings.audio_speed_clips !== undefined && settings.audio_speed_clips !== speeds) {
+    fail('The number of audio speed effects changed. Check the returned edit before importing.',
+      'Die Anzahl der Tempoeffekte hat sich geändert. Zurückgegebenen Schnitt vor dem Import prüfen.');
+  }
+  if (speeds) warn('Audio speed changes pitch. Apply creates separate PCM copies and retains the original recordings.',
+    'Die Tonhöhe folgt dem Tempo. Beim Übernehmen entstehen eigene PCM-Kopien. Die Originalaufnahmen bleiben erhalten.');
   result.warnings = audioClips || mixTracks ? otioAudioWarnings(language, [...warnings]) : [...warnings];
   return result;
 }

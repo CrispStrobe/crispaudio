@@ -236,6 +236,7 @@ export function toAaf(cuts: CutTimeline, mode: AafLevels = 'separate'): AafEdit 
   let items = 0, points = 0;
   for (const track of cuts.tracks) {
     if (track.kind !== 'Audio' || !track.enabled || !track.clips.length) continue;
+    requireAaf(track.clips.every(c => c.speed === undefined), 'speedChanged');
     const rate = edit.sources[source(track.clips[0].mediaKey)].rate;
     let end = 0;
     const clips = track.clips.map(c => {

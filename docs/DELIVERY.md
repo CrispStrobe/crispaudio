@@ -118,7 +118,7 @@ The reader supports a flat Timeline.1 containing Audio/Video tracks, clips,
 gaps, enabled track states, Stack timeline markers and regions, active Clip.2
 references and legacy Clip.1. Source ranges account for a nonzero media start.
 A/V links use CrispAudio metadata. Other editors may omit it. Nested or trimmed
-containers, disabled clips, generators, retimes, unsupported effects and
+containers, disabled clips, generators, unsupported speed effects and
 transitions can prevent import. Unsupported ordinary effects and non-timeline
 markers are reported. Use a cuts-only copy when an edit is outside this profile.
 
@@ -134,8 +134,8 @@ consumers or **Clip.2** for the media-reference map schema, review omissions
 and use **Save OTIO cuts**. The exporter uses audio sample clocks, preserves
 picture order, start time, gaps, source offsets, stored mute/visibility,
 point markers and named regions. Overlapping clips on one lane become separate
-tracks. Unlinked audio becomes a missing reference. Retimed derivatives are
-ordinary clips. [Editable audio levels](#editable-audio-levels) use
+tracks. Unlinked audio becomes a missing reference. By default, rendered speed changes
+return as ordinary clips. [Editable audio levels](#editable-audio-levels) use
 versioned clip and track metadata. Linear and step automation retain their
 timeline positions. Shaped segments keep their baked points and review
 handles. Overlap lanes each receive the original fader and automation.
@@ -149,6 +149,41 @@ order with up to 10,000 per track and 50,000 per document. Gaps count
 toward the item limit and each offline clip needs its own reference.
 Picture transitions, solo, composition, titles, captions, take comps and
 transcripts are omitted.
+
+### Constant-speed OTIO audio
+
+**Import OTIO cuts** recognizes one enabled LinearTimeWarp effect per
+independent audio clip. Review each speed, source offset, number of samples
+read and number of samples produced. At 2×, a one-second placement reads
+two seconds of the original. Pitch follows speed. A/V links, transitions,
+video speed, reverse, freeze frames, variable speed and stacked effects
+need rendering in the source editor first.
+
+1. Match the original recording. When choosing a file, use mono or stereo
+   RIFF WAV at the indicated rate, with integer PCM (8, 16, 24 or 32 bit)
+   or 32-bit float samples. Already loaded mono or stereo audio must have
+   the same sample rate. Check the source and the placement before enabling
+   **Render these speed changes when adding tracks**.
+2. Choose **Add as new tracks**. Each speed change creates a separate PCM
+   recording. Cancel discards the staged render. The clip speed controls
+   can restore the original trim. Save the project to retain both versions.
+3. To exchange the rendered result, choose **Review cut exchange** and
+   **Save rendered WAV copies**. Save each unlinked recording. Relink the
+   missing references to the corresponding float WAVs in the destination
+   editor. These files already include the speed change. Keep playback at
+   normal speed. Levels and fades remain separate. AAF and portable
+   collection still require compatible linked media.
+4. To return an editable OTIO effect, choose Clip.1 or Clip.2 and enable
+   **Verify and export original audio with OTIO speed effects**. CrispAudio
+   regenerates the samples from the loaded original and checks them against
+   the rendered clip. Changed audio, new trims or unsupported processing can
+   prevent this return. Use the rendered version in that case. Supply the
+   original media separately and check playback in the receiving editor.
+
+The supported range is 0.25× to 4× at 8–192 kHz. Each operation accepts
+up to 64 speed clips and 64 MiB of rendered 32-bit samples across channels.
+Both the consumed and the played ranges must use whole samples. For example,
+a 48 kHz stereo render uses 384,000 bytes per second.
 
 ### OTIO verification
 

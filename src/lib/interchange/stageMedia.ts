@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { readFile } from '@tauri-apps/plugin-fs';
 import type { CutKind, CutTimeline } from './model';
 import type { AafEdit } from './aaf';
+import {prepareSpeeds, speedWav} from './otioSpeed';
 import { applyCuts } from './applyCuts';
 import { mediaUrl } from './projectCuts';
 
@@ -72,13 +73,13 @@ export async function chooseExtractedWavs(edit: AafEdit, folder: string, signal:
 
 // Only user-selected paths enter the media APIs. A timeline URL is display/match data.
 export async function chooseCutMedia(
-  kind: CutKind, rate: number, signal: AbortSignal, file?: File,
+  kind: CutKind, rate: number, signal: AbortSignal, file?: File, speed = false,
 ): Promise<StagedMedia | undefined> {
   let audio: AudioImportInput;
   if (file) {
     audio = { name: file.name, read: () => file.arrayBuffer() };
   } else {
-    const extensions = kind === 'Video'
+    const extensions = speed ? ['wav'] : kind === 'Video'
       ? ['mov', 'mp4', 'm4v', 'mkv', 'webm', 'avi', 'mpg', 'mpeg', 'ogv']
       : ['wav', 'aif', 'aiff', 'm4a', 'aac', 'flac', 'mp3', 'ogg', 'opus', 'caf'];
     const path = await open({multiple: false, directory: false, filters: [{name: kind, extensions}]});
@@ -94,12 +95,24 @@ export async function chooseCutMedia(
     }
     audio = pickedAudio(path);
   }
+  let expected: ReturnType<typeof speedWav> | undefined;
+  if (speed) {
+    const original = audio;
+    audio = {...original, read: async () => {
+      const bytes = await original.read();
+      signal.throwIfAborted();
+      expected = speedWav(bytes, rate);
+      return bytes;
+    }};
+  }
   const source = await prepareAudioImport(new OfflineAudioContext(2, 1, rate), audio, signal, () => {});
+  if (expected && (source.channels !== expected.channels || source.buffer.length !== expected.frames ||
+      source.sampleRate !== rate)) throw new Error('otio.speedWav');
   return {kind: 'Audio', source};
 }
 
 /** Resolve staged choices on a copy. Discard unused choices and never create an uncut media clip. */
-export function assembleCutImport(review: CutReview, audioOnly: boolean, keepLevels = true, keepHierarchy = true) {
+function bindCutImport(review: CutReview, audioOnly: boolean, keepLevels = true) {
   const { project, cuts } = review;
   const selected = audioOnly ? {
     ...cuts,
@@ -135,7 +148,21 @@ export function assembleCutImport(review: CutReview, audioOnly: boolean, keepLev
   const edit = keepLevels ? selected : {...selected, tracks: selected.tracks.map(track =>
     track.kind === 'Video' ? track : {...track, mix: undefined,
       clips: track.clips.map(c => ({...c, audio: undefined}))})};
+  return {edit, project: video === project.video ? project : {...project, video}, sources, bindings};
+}
+
+export function assembleCutImport(review: CutReview, audioOnly: boolean, keepLevels = true, keepHierarchy = true) {
+  const {edit, project, sources, bindings} = bindCutImport(review, audioOnly, keepLevels);
   const complete = audioOnly || !keepLevels || !keepHierarchy ? {...edit, fcpxmlHierarchy: undefined} : edit;
-  const next = applyCuts(complete, video === project.video ? project : {...project, video}, sources, bindings);
+  const next = applyCuts(complete, project, sources, bindings);
   return {project: next, sources: sources.size === review.sources.size ? review.sources : sources};
+}
+
+export async function assembleTimedCutImport(
+  review: CutReview, audioOnly: boolean, keepLevels: boolean, signal: AbortSignal,
+) {
+  const {edit, project, sources, bindings} = bindCutImport(review, audioOnly, keepLevels);
+  const prepared = await prepareSpeeds(edit, sources, bindings, signal);
+  signal.throwIfAborted();
+  return {project: applyCuts(edit, project, sources, bindings, prepared), sources};
 }
