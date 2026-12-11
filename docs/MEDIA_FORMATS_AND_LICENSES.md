@@ -45,6 +45,19 @@ may use FFmpeg and says so in the selector. **FFmpeg compatibility** explicitly
 uses the separately installed tool. Backend selection is per export, not a global
 change to another running job. Output extensions must match the selected container.
 
+The FFmpeg export path accepts a flat edit, including an imported project
+with one visible `picture` track. Each camera is fitted inside the
+project canvas with black bars where necessary. Explicit tracks or
+dimensions use the editor's defaults of 1920 for an omitted width and
+1080 for an omitted height. An older edit with neither tracks nor
+dimensions keeps the source's display size. A fixed canvas keeps its
+orientation when a camera rotates. Width and height must be even and
+within 16–7680 pixels.
+
+Hidden or multiple tracks, per-clip composition, graphics, captions and
+Apple quality presets still require the Apple MP4/MOV path. The FFmpeg
+exporter refuses these edits to avoid publishing a different picture.
+
 The bundled MIT Swift helper uses macOS 13+ AVFoundation/CoreImage. It supports
 probing, first thumbnail, proxy, stereo 48 kHz/16-bit WAV extraction, multi-source
 cuts, cross dissolves, dips to black/white, all directional wipes and pushes,
