@@ -11,6 +11,26 @@ const sequenceRates = new Map([
   ['96k', 96000], ['176.4k', 176400], ['192k', 192000],
 ]);
 
+// Each lane is relative to its containing storyline. A compound's internal
+// lane +1 must paint above its own primary edit but below an outer lane +1.
+type Lane = number[];
+function order(a: Lane, b: Lane) {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const delta = (a[i] ?? 0) - (b[i] ?? 0);
+    if (delta) return delta;
+  }
+  return 0;
+}
+
+interface Scope {
+  // A contained edit inherits trims in record time. An anchor inherits its
+  // base's *enclosing* scope instead and may outlast the base edit.
+  trim?: {from: number; to: number};
+  enabled: boolean;
+  audio: boolean;
+  video: boolean;
+}
+
 /** Only the selected project's primary storyline is interpreted. Sequences
  * inside media resources are compound definitions, never additional projects. */
 export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
@@ -85,7 +105,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
     if (!key || resources.has(key)) invalid();
     resources.set(key, item);
   }
-  function resource(id: string, type: 'format' | 'asset') {
+  function resource(id: string, type: 'format' | 'asset' | 'media') {
     const el = resources.get(id);
     if (el?.tagName !== type) fail('Missing or mismatched FCPXML resource.', 'Fehlende oder unpassende FCPXML-Ressource.');
     return el;
@@ -115,7 +135,8 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
     const seq = one(projects[index], 'sequence') ?? invalid();
     const spine = one(seq, 'spine') ?? invalid();
     const format = resource(attr(seq, 'format'), 'format');
-    if (time(spine, 'offset', 0) !== 0 || (attr(spine, 'lane') || '0') !== '0' ||
+    if (children(seq).some(c => !['spine', 'note', 'metadata'].includes(c.tagName)) ||
+        time(spine, 'offset', 0) !== 0 || (attr(spine, 'lane') || '0') !== '0' ||
         (spine.hasAttribute('format') && attr(spine, 'format') !== attr(seq, 'format'))) invalid();
     const frameRate = rate(format);
     const globalStart = time(seq, 'tcStart', 0);
@@ -181,9 +202,9 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       return media;
     }
 
-    const lanes = new Map<string, {lane: number; track: CutTrack}>();
+    const lanes = new Map<string, {lane: Lane; track: CutTrack}>();
     let items = 0, cuts = 0;
-    function add(kind: CutKind, lane: number, role: string, enabled: boolean, media: CutMedia, item: CutItem) {
+    function add(kind: CutKind, path: Lane, role: string, enabled: boolean, media: CutMedia, item: CutItem) {
       if (++cuts > 10000) limit();
       const end = item.startTime + item.duration;
       if (item.startTime < -epsilon || item.duration <= 0 || end > maxSeconds + epsilon ||
@@ -193,50 +214,129 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       item.sourceOffset = Math.max(0, item.sourceOffset);
       item.startTime = Math.max(0, item.startTime);
       result.duration = Math.max(result.duration, end);
+      const lane = path.slice();
+      while (lane.length > 1 && lane.at(-1) === 0) lane.pop();
       const key = JSON.stringify([kind, lane, enabled, role]);
       let bucket = lanes.get(key);
       if (!bucket) {
         if (lanes.size >= 128) limit();
-        const name = role || kind[0] + (Math.abs(lane) + (kind === 'Video' || lane === 0 ? 1 : 0));
+        const name = role || kind[0] + lane.map(n => Math.abs(n) + (kind === 'Video' || n === 0 ? 1 : 0)).join('.');
         bucket = {lane, track: {kind, name, enabled, clips: []}};
         lanes.set(key, bucket);
       }
       bucket.track.clips.push(item);
     }
-    function marker(el: Element, record: number, start: number, length: number) {
+    function marker(el: Element, record: number, start: number, length: number, scope: Scope) {
       if (result.markers.length >= 2000) limit();
       const offset = time(el, 'start') - start, duration = time(el, 'duration', 0);
-      if (duration < 0 || record + offset + duration > maxSeconds) invalid();
-      if (offset < -epsilon || offset >= length + epsilon) {
+      const at = record + offset;
+      if (duration < 0 || (!scope.trim && at + duration > maxSeconds)) invalid();
+      if (offset < -epsilon || offset >= length + epsilon ||
+          (scope.trim && (at < scope.trim.from - epsilon || at >= scope.trim.to - epsilon))) {
         warn('A marker outside the selected trim is omitted.', 'Ein Marker außerhalb des Ausschnitts entfällt.');
         return;
       }
       if (el.tagName === 'chapter-marker' || el.hasAttribute('completed') || el.hasAttribute('note')) {
         warn('Only the marker name and range are retained.', 'Nur Markername und -bereich bleiben erhalten.');
       }
-      result.markers.push({name: attr(el, 'value'), start: Math.max(0, record + offset), duration});
+      const span = scope.trim ? Math.min(duration, scope.trim.to - at) : duration;
+      if (span < duration - epsilon) warn('Region ends at the container trim.', 'Bereich endet am Ausschnitt des Containers.');
+      result.markers.push({name: attr(el, 'value'), start: Math.max(0, at), duration: span});
     }
     function unsupported(el: Element): never {
       const tag = el.tagName.slice(0, 80);
       return fail('Unsupported story element or timing change (' + tag + ').',
         'Nicht unterstütztes Story-Element oder Zeitänderung (' + tag + ').');
     }
+    const active = new Set<Element>();
+    let visits = 0;
+    // The XML preflight bounds the source tree. A small graph can still
+    // expand exponentially, including through gaps or discarded annotations.
+    function charge(el: Element) {
+      visits += 1 + el.childElementCount;
+      if (visits > 200000) limit();
+    }
+    function sameRate(el: Element) {
+      if (el.hasAttribute('format') && rate(resource(attr(el, 'format'), 'format')) !== frameRate) {
+        fail('Different storyline frame rates are unsupported.', 'Unterschiedliche Bildraten der Handlungen werden nicht unterstützt.');
+      }
+    }
+    function laneOf(el: Element) {
+      const raw = attr(el, 'lane') || '0';
+      if (!/^-?\d+$/.test(raw) || !Number.isSafeInteger(+raw)) invalid();
+      return +raw;
+    }
+    function serial(list: Element, zero: number, lane: Lane, scope: Scope, depth: number, origin = 0, length?: number) {
+      charge(list);
+      sameRate(list);
+      if (list.hasAttribute('start') || list.hasAttribute('duration') || !list.firstElementChild) unsupported(list);
+      let cursor = zero + origin;
+      const here = context;
+      for (const child of children(list)) {
+        if (laneOf(child) !== 0) invalid();
+        const record = zero + time(child, 'offset', 0);
+        if (record < cursor - epsilon) fail('Overlapping primary storyline.', 'Überlappung in der primären Handlung.');
+        cursor = story(child, record, lane, scope, depth);
+        if (length !== undefined && cursor > zero + origin + length + epsilon) invalid();
+        context = here;
+      }
+    }
+    function compound(el: Element, zero: number, start: number, length: number, lane: Lane, scope: Scope, depth: number) {
+      const media = resource(attr(el, 'ref'), 'media');
+      if (active.has(media)) fail('Cyclic compound reference.', 'Zyklischer Verweis auf einen zusammengesetzten Clip.');
+      charge(media);
+      const sequence = one(media, 'sequence');
+      if (!sequence || media.childElementCount !== 1 || media.hasAttribute('projectRef')) unsupported(el);
+      charge(sequence);
+      const nested = one(sequence, 'spine');
+      if (!nested || !sequence.hasAttribute('format') || !sequence.hasAttribute('duration') ||
+          time(nested, 'offset', 0) !== 0 || laneOf(nested) !== 0 ||
+          children(sequence).some(c => !['spine', 'note', 'metadata'].includes(c.tagName))) unsupported(el);
+      sameRate(sequence);
+      dropFrame(sequence, frameRate);
+      const origin = time(sequence, 'tcStart', 0), extent = time(sequence, 'duration');
+      if (origin < 0 || start < origin - epsilon || start + length > origin + extent + epsilon) {
+        fail('Compound trim exceeds its sequence.', 'Ausschnitt überschreitet die zusammengesetzte Sequenz.');
+      }
+      const select = attr(el, 'srcEnable') || 'all';
+      if (!['all', 'audio', 'video'].includes(select)) invalid();
+      active.add(media);
+      serial(nested, zero, [...lane, 0], {
+        ...scope, audio: scope.audio && select !== 'video', video: scope.video && select !== 'audio',
+      }, depth + 1, origin, extent);
+      active.delete(media);
+    }
     // https://developer.apple.com/documentation/professional-video-applications/timing-attributes
-    // Anchors use their parent's *local* clock, and may outlast its trim.
-    function story(el: Element, record: number, lane: number): number {
-      if (++items > 10000) limit();
-      const label = attr(el, 'name') || tr('item ', 'Element ') + items;
-      const here = prefix + label + ' · ';
+    function story(el: Element, record: number, lane: Lane, scope: Scope, depth: number, wrapperName?: string): number {
+      if (++items > 10000 || depth > 16) limit();
+      charge(el);
+      const name = attr(el, 'name') || wrapperName;
+      const here = prefix + (name || tr('item ', 'Element ') + items) + ' · ';
       context = here;
-      const isGap = el.tagName === 'gap';
-      if (!isGap && !mediaTags.includes(el.tagName)) unsupported(el);
-      const asset = isGap ? undefined : resource(attr(el, 'ref'), 'asset');
+      const wrapper = el.tagName === 'clip', ref = el.tagName === 'ref-clip';
+      const asset = mediaTags.includes(el.tagName) ? resource(attr(el, 'ref'), 'asset') : undefined;
+      if (!asset && !wrapper && !ref && el.tagName !== 'gap') unsupported(el);
+      if (wrapper || ref) {
+        if (!el.hasAttribute('duration') || el.hasAttribute('audioStart') || el.hasAttribute('audioDuration')) unsupported(el);
+        sameRate(el);
+        dropFrame(el, frameRate);
+        warn('Container flattened to individual cuts. Check roles, links and compositing.',
+          'Container in einzelne Schnitte aufgelöst. Rollen, Verknüpfungen und Bildkomposition prüfen.');
+      }
       const start = time(el, 'start', 0);
       const length = time(el, 'duration', el.tagName === 'asset-clip' && asset?.hasAttribute('duration')
         ? time(asset, 'duration') : undefined);
-      if (length <= 0 || record < -epsilon || record + length > maxSeconds + epsilon) invalid();
-      result.duration = Math.max(result.duration, record + length);
-      const enabled = flag(el, 'enabled', true);
+      const end = record + length;
+      if (length <= 0) invalid();
+      if (!scope.trim) {
+        if (record < -epsilon || end > maxSeconds + epsilon) invalid();
+        result.duration = Math.max(result.duration, end);
+      }
+      const enabled = flag(el, 'enabled', true) && scope.enabled;
+      const inside: Scope = {...scope, enabled, trim: {
+        from: Math.max(scope.trim?.from ?? 0, record), to: Math.min(scope.trim?.to ?? maxSeconds, end),
+      }};
+      if (ref) compound(el, record - start, start, length, lane, inside, depth);
       if (asset) {
         if (el.hasAttribute('format')) resource(attr(el, 'format'), 'format');
         if ((positive(el, 'srcID') ?? 1) !== 1) invalid();
@@ -246,13 +346,20 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
           asset.hasAttribute('audioChannels') || asset.hasAttribute('audioSources'));
         const video = select !== 'audio' && flag(asset, 'hasVideo', select === 'video' || asset.hasAttribute('videoSources'));
         if (!audio && !video) fail('Missing media components.', 'Fehlende Medienkomponenten.');
-        const linkGroup = audio && video ? 'av-' + items : undefined;
+        const emitted: CutItem[] = [];
         const component = one(el, 'audio-channel-source');
-        if ((el.hasAttribute('audioStart') || el.hasAttribute('audioDuration')) && !linkGroup) invalid();
+        if ((el.hasAttribute('audioStart') || el.hasAttribute('audioDuration')) && !(audio && video)) invalid();
         if (component && !audio) channels();
         for (const kind of ['Video', 'Audio'] as const) {
           const isAudio = kind === 'Audio';
-          if (isAudio ? !audio : !video) continue;
+          if (isAudio ? !audio || !scope.audio : !video || !scope.video) continue;
+          const local = isAudio ? time(el, 'audioStart', start) : start;
+          const duration = isAudio ? time(el, 'audioDuration', length) : length;
+          if (duration <= 0) invalid();
+          const at = record + (local - start);
+          const left = scope.trim ? Math.max(0, scope.trim.from - at) : 0;
+          const right = scope.trim ? Math.max(0, at + duration - scope.trim.to) : 0;
+          if (scope.trim && duration - left - right <= epsilon) continue;
           const media = source(asset, kind, el);
           let role = attr(el, isAudio ? 'audioRole' : 'videoRole') || attr(el, 'role');
           let active = enabled;
@@ -269,22 +376,35 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
               role = attr(component, 'role') || role;
             }
           }
-          const local = isAudio ? time(el, 'audioStart', start) : start;
-          const duration = isAudio ? time(el, 'audioDuration', length) : length;
-          add(kind, lane, role, active, media, {
-            name: attr(el, 'name') || media.name, mediaKey: media.key, linkGroup,
-            startTime: record + (local - start), sourceOffset: local - media.sourceStart!, duration,
-          });
+          const cut: CutItem = {
+            name: name || media.name, mediaKey: media.key,
+            startTime: at + left, sourceOffset: local - media.sourceStart! + left, duration: duration - left - right,
+          };
+          add(kind, lane, role, active, media, cut);
+          emitted.push(cut);
         }
+        if (emitted.length === 2) for (const cut of emitted) cut.linkGroup = 'av-' + items;
       }
+      let primary = false;
       for (const child of children(el)) {
         const tag = child.tagName;
-        if (mediaTags.includes(tag)) {
-          const raw = attr(child, 'lane');
-          if (lane !== 0 || !/^-?\d+$/.test(raw) || !+raw || !Number.isSafeInteger(+raw)) unsupported(child);
-          story(child, record + (time(child, 'offset', 0) - start), +raw);
+        if (mediaTags.includes(tag) || ['clip', 'ref-clip', 'spine', 'gap'].includes(tag)) {
+          const position = laneOf(child);
+          const at = record + (time(child, 'offset', 0) - start);
+          // A generic clip contains one primary story element. Connected
+          // elements, including secondary spines, are timed independently.
+          if (position === 0) {
+            if (!wrapper || primary) unsupported(child);
+            primary = true;
+          } else if (tag === 'gap' || lane.at(-1) !== 0) unsupported(child);
+          const path = position ? [...lane.slice(0, -1), position] : [...lane, 0];
+          const inherited = position ? scope : inside;
+          if (tag === 'spine') {
+            warn('Secondary storyline flattened.', 'Sekundäre Handlung in einzelne Schnitte aufgelöst.');
+            serial(child, at, position ? [...path, 0] : path, inherited, depth + 1);
+          } else story(child, at, path, inherited, depth + 1, position ? undefined : name);
           context = here;
-        } else if (tag === 'marker' || tag === 'chapter-marker') marker(child, record, start, length);
+        } else if (tag === 'marker' || tag === 'chapter-marker') marker(child, record, start, length, scope);
         else if (tag === 'audio-channel-source' && asset) continue;
         else if (tag.startsWith('adjust-') || tag.startsWith('filter-') || tag === 'param' ||
             (tag === 'conform-rate' && !flag(child, 'scaleEnabled', true))) {
@@ -293,16 +413,10 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
           warn('Additional clip annotations are omitted.', 'Zusätzliche Clip-Anmerkungen entfallen.');
         } else unsupported(child);
       }
-      return record + length;
+      if (wrapper && !primary) unsupported(el);
+      return end;
     }
-    let cursor = 0;
-    for (const element of children(spine)) {
-      context = prefix;
-      if ((attr(element, 'lane') || '0') !== '0') invalid();
-      const record = time(element, 'offset', 0) - globalStart;
-      if (record < cursor - epsilon) fail('Overlapping primary storyline.', 'Überlappung in der primären Handlung.');
-      cursor = story(element, record, 0);
-    }
+    serial(spine, -globalStart, [0], {enabled: true, audio: true, video: true}, 0, globalStart);
     context = prefix;
     if (!cuts) fail('No audio or video clips found.', 'Keine Audio- oder Videoclips gefunden.');
     if (seq.hasAttribute('duration')) {
@@ -311,7 +425,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       result.duration = length;
     }
     const sorted = [...lanes.values()].sort((a, b) => a.track.kind === b.track.kind
-      ? a.track.kind === 'Video' ? a.lane - b.lane : b.lane - a.lane
+      ? a.track.kind === 'Video' ? order(a.lane, b.lane) : order(b.lane, a.lane)
       : a.track.kind === 'Video' ? -1 : 1);
     for (const {track} of sorted) {
       track.clips.sort((a, b) => a.startTime - b.startTime);

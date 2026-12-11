@@ -46,6 +46,34 @@ def independent(version):
       </project></event></library></fcpxml>'''
 
 
+def containers(version):
+    """Two trims of a compound with three time origins and a secondary spine."""
+    return f'''<fcpxml version="{version}"><resources>
+      <format id="f" frameDuration="1/25s" width="1920" height="1080"/>
+      <asset id="v" name="Wide" start="7200s" duration="45s" hasVideo="1" format="f">
+        <media-rep src="file:///media/camera.mov"/>
+      </asset>
+      <asset id="a" name="Mic" start="120s" duration="40s" hasAudio="1" audioChannels="1" audioRate="48000">
+        <media-rep src="file:///media/mic.wav"/>
+      </asset>
+      <media id="group" name="Group"><sequence format="f" tcStart="100s" duration="10s"><spine>
+        <clip name="Long take" offset="100s" start="3s" duration="10s">
+          <video ref="v" offset="1s" start="7204s" duration="20s" role="Camera"/>
+          <spine lane="-1" offset="4s">
+            <gap offset="0s" duration="1s"/>
+            <audio ref="a" offset="1s" start="5760001/48000s" duration="7s" role="Sound"/>
+          </spine>
+        </clip>
+      </spine></sequence></media>
+      </resources><project name="Interview">
+        <sequence format="f" tcStart="3600s" duration="11s" audioRate="48k"><spine>
+          <ref-clip ref="group" offset="3600s" start="103s" duration="4s"/>
+          <gap offset="3604s" duration="2s"/>
+          <ref-clip ref="group" offset="3606s" start="101s" duration="5s"/>
+        </spine></sequence>
+      </project></fcpxml>'''
+
+
 def time(element, attr):
     value = element.get(attr)
     if not value.endswith('s'):
@@ -72,6 +100,7 @@ class ModernXml(unittest.TestCase):
             path = Path(DTD_DIR) / ('FCPXMLv' + version.replace('.', '_') + '.dtd')
             dtd = etree.DTD(str(path))
             dtd.assertValid(etree.fromstring(independent(version).encode()))
+            dtd.assertValid(etree.fromstring(containers(version).encode()))
             if version == '1.10':
                 for xml in (self.xml, self.whole):
                     dtd.assertValid(etree.fromstring(xml.encode()))
@@ -86,6 +115,36 @@ class ModernXml(unittest.TestCase):
             self.assertEqual(round(audio['startTime'] * 48000), 48001)
             self.assertEqual(round(audio['sourceOffset'] * 48000), 1)
             self.assertEqual(audio['duration'], 5)
+
+    def test_compound_trims(self):
+        inputs = [containers(v) for v in VERSIONS]
+        results = crisp([dict(xml=source, index=0) for source in inputs], 'Fcpxml')
+        for source, result in zip(inputs, results, strict=True):
+            root = ET.fromstring(source)
+            take = root.find('resources/media/sequence/spine/clip')
+            video, sound = take.find('video'), take.find('spine/audio')
+            project = root.find('project/sequence')
+            cuts = result['cuts']
+            picture, mic = cuts['tracks']
+            self.assertEqual([picture['name'], mic['name']], ['Camera', 'Sound'])
+            self.assertEqual([cuts['globalStart'], cuts['duration']], [3600, 11])
+            # Accumulate the path to each untrimmed leaf with exact fractions,
+            # then slice each occurrence in the referenced sequence clock.
+            for i, ref in enumerate(project.findall('spine/ref-clip')):
+                start = time(ref, 'start')
+                offset = time(ref, 'offset') - time(project, 'tcStart')
+                for track, item in ((picture, video), (mic, sound)):
+                    origin = time(root.find("resources/asset[@id='%s']" % item.get('ref')), 'start')
+                    at = time(take, 'offset') - time(take, 'start') + time(item, 'offset')
+                    if item is sound:
+                        at += time(take.find('spine'), 'offset')
+                    first = max(start, at)
+                    last = min(start + time(ref, 'duration'), at + time(item, 'duration'))
+                    clip = track['clips'][i]
+                    self.assertAlmostEqual(clip['startTime'], float(offset + first - start), delta=1e-9)
+                    self.assertAlmostEqual(clip['duration'], float(last - first), delta=1e-9)
+                    self.assertAlmostEqual(clip['sourceOffset'], float(time(item, 'start') - origin + first - at),
+                                           delta=1e-9)
 
     def test_exact_export(self):
         root = ET.fromstring(self.xml)

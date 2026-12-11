@@ -27,7 +27,7 @@ const maxSeconds = 7 * 24 * 3600;
 /** Resolve media and split overlaps exactly once for all editable exchange formats. */
 export function projectCuts(
   project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de' = 'en',
-  profile: 'flat' | 'xmeml' = 'flat',
+  profile: 'flat' | 'xmeml' | 'edl' = 'flat',
 ): CutTimeline {
   const message = (en: string, de: string) => language === 'de' ? de : en;
   const fps = project.frameRate ?? 25;
@@ -38,7 +38,10 @@ export function projectCuts(
   if (!Number.isSafeInteger(hz) || hz <= 0) {
     throw new Error(message('Invalid interchange sample rate', 'Ungültige Abtastrate für den Austausch'));
   }
-  const warnings = new Set([profile === 'xmeml' ? message(
+  const warnings = new Set([profile === 'edl' ? message(
+    'Only cuts and supported picture dissolves on the selected lane transfer. Audio, other lanes, markers, titles, effects, compositing and retiming are omitted.',
+    'Nur Schnitte und unterstützte Bildüberblendungen der gewählten Spur werden übertragen. Ton, andere Spuren, Marker, Titel, Effekte, Bildkomposition und Tempoänderungen entfallen.',
+  ) : profile === 'xmeml' ? message(
     'Only picture dissolves and matching linear audio crossfades transfer. Other fades, transitions, FX, gain/pan, automation, routing, picture composition, titles, captions, take comps and transcripts are omitted. Retiming is lost.',
     'Nur Bildüberblendungen und passende lineare Audioüberblendungen werden übertragen. Andere Blenden, Übergänge, Effekte, Pegel, Panorama, Automation, Signalwege, Bildkomposition, Titel, Untertitel, Take-Auswahl, Transkripte und Tempoänderungen entfallen.',
   ) : message(
@@ -72,7 +75,7 @@ export function projectCuts(
       media.set(identity, ref);
     }
     const name = cut.name || ref.name;
-    if (!ref.url) warn(message(
+    if (!ref.url && profile !== 'edl') warn(message(
       `${name}: no linked file. Exported as a missing media reference.`,
       `${name}: Keine verknüpfte Datei. Die Quelle wird als fehlend gekennzeichnet.`,
     ));
@@ -97,7 +100,7 @@ export function projectCuts(
       // Neither end of a two-clip transition may be covered by a third clip.
       // Keep other overlaps on their own lanes, as for the flat formats.
       const previous = ordered[i - 1];
-      if (profile === 'xmeml' && previousLane && previous) {
+      if (profile !== 'flat' && previousLane && previous) {
         const end = previous.startTime + previous.duration;
         if (earlierEnd <= cut.startTime + 1e-9 && (ordered[i + 1]?.startTime ?? Infinity) >= end - 1e-9) {
           const dissolve = nativeDissolve(previous, clip);
@@ -113,7 +116,7 @@ export function projectCuts(
       if (!lane) lanes.push(previousLane);
       previousLane.push(cut);
     }
-    if (lanes.length > 1) warn(message(
+    if (lanes.length > 1 && (profile !== 'edl' || kind === 'Video')) warn(message(
       `${name}: overlapping clips are placed on separate tracks without compositing or crossfades.`,
       `${name}: Überlappende Clips werden ohne Bildkomposition oder Überblendungen auf getrennte Spuren verteilt.`,
     ));
@@ -128,7 +131,7 @@ export function projectCuts(
     if (track.kind === 'bus') continue;
     append(track.name, 'Audio', track.segments, !track.muted);
   }
-  if (project.tracks.some(t => t.solo)) warn(message(
+  if (profile !== 'edl' && project.tracks.some(t => t.solo)) warn(message(
     'Solo audition is omitted. Stored mute and visibility are retained.',
     'Solo-Abhören entfällt. Stummschaltung und Sichtbarkeit bleiben erhalten.',
   ));
