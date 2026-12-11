@@ -12,7 +12,7 @@ export async function commitSourceEdit(input:Input,current:()=>State,publish:(ne
  const {snapshot,clipId,pcm,name}=input;
  const track=snapshot.project.tracks.find(t=>t.segments.some(c=>c.id===clipId));
  const clip=track?.segments.find(c=>c.id===clipId),source=clip&&snapshot.sources.get(clip.sourceId);
- if(!clip||!source||track?.locked||track?.freeze)throw new Error('sourceEditor.changed');
+ if(!clip||!source?.buffer||track?.locked||track?.freeze)throw new Error('sourceEditor.changed');
  const check=()=>{signal.throwIfAborted();const next=current();if(next.project!==snapshot.project||next.sources!==snapshot.sources||next.isPlaying)throw new Error('sourceEditor.changed');};
  const start=Math.round(clip.sourceOffset*source.sampleRate),frames=Math.min(source.buffer.length-start,Math.round(clip.duration*source.sampleRate));
  if(start<0||frames<=0||source.sampleRate!==source.buffer.sampleRate||pcm.length!==source.buffer.numberOfChannels||pcm.some(c=>!(c instanceof Float32Array)||c.length!==frames))throw new Error('sourceEditor.invalidPcm');

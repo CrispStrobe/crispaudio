@@ -33,7 +33,7 @@ export function AutoSyncTracks({onError,launcher=true}:{launcher?:boolean;onErro
         next.push({id,alignment});
       }
       setResults(next);
-    }catch(err){report(String(err));}finally{setBusy(false);}
+    }catch(err){report(err instanceof Error && err.message === 'pcmRegion.editExcerpt' ? t(err.message) : String(err));}finally{setBusy(false);}
   };
   useTimelineTool('auto-sync',()=>{setReference(tracks.find(track=>track.segments.length)!.id);setSelected(tracks.filter(track=>track.segments.length).map(track=>track.id));setSnapshot(useProjectStore.getState().project);setResults([]);setShow(true);},native&&tracks.filter(track=>track.segments.length).length>=2);
   return <>
@@ -47,7 +47,7 @@ export function AutoSyncTracks({onError,launcher=true}:{launcher?:boolean;onErro
       {results.map(({id,alignment:a})=><p key={id} className={`text-sm mt-3 ${a.reliable?'text-green-300':'text-amber-300'}`}>{tracks.find(track=>track.id===id)?.name}: {a.confidence.toFixed(2)} · {a.residual_ms.toFixed(1)} ms · {a.offset.toFixed(4)} s · {(1e6*(a.rate-1)).toFixed(1)} ppm · {t(a.reliable?'interview.reliable':'interview.uncertain')}</p>)}
       {!!results.length && <><p className="text-sm text-amber-200 my-3">{t('workspace.driftHelp')}</p><label className="flex gap-2 min-h-11 items-center"><input type="checkbox" checked={correctDrift} disabled={busy} onChange={e=>setCorrectDrift(e.target.checked)}/>{t('workspace.correctDrift')}</label><button className="timeline-tool" onClick={()=>setReview(true)}>{t('workspace.syncReview')}</button><button className="timeline-tool" disabled={busy || results.some(r=>!r.alignment.reliable)} onClick={()=>void (async()=>{
         const state=useProjectStore.getState();if(state.project!==snapshot){report(t('sync.changed'));return;}
-        setBusy(true);try{const next=await applySync(state.project,state.sources,reference,results,correctDrift);if(useProjectStore.getState().project!==snapshot)throw new Error(t('sync.changed'));useProjectStore.setState({...next,selection:null,isPlaying:false});setShow(false);}catch(err){report(String(err));}finally{setBusy(false);}
+        setBusy(true);try{const next=await applySync(state.project,state.sources,reference,results,correctDrift);if(useProjectStore.getState().project!==snapshot)throw new Error(t('sync.changed'));useProjectStore.setState({...next,selection:null,isPlaying:false});setShow(false);}catch(err){report(err instanceof Error && err.message === 'pcmRegion.editExcerpt' ? t(err.message) : String(err));}finally{setBusy(false);}
       })()}>{t('sync.apply')}</button></>}
       {!!snapshot.syncHistory?.length&&<details className="mt-4"><summary>{t('workspace.syncHistory')}</summary>{snapshot.syncHistory.map((decision,i)=><p key={i} className="text-xs text-gray-400">{decision.at} · {decision.tracks.map(r=>`${tracks.find(t=>t.id===r.id)?.name??r.id}: ${r.alignment.offset.toFixed(4)} s, ${(1e6*(r.alignment.rate-1)).toFixed(1)} ppm`).join('; ')}</p>)}</details>}
     </Modal>

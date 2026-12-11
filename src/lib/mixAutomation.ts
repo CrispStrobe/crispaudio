@@ -57,7 +57,7 @@ export function schedulePan(param:AudioParam,points:GainPoint[]|undefined,contex
 }
 export interface MicSection { start:number; end:number; trackId:string; confidence:number }
 /** Measured suggestions, not speaker recognition. Normalize each mic's active level first. */
-export async function suggestMicSections(tracks:TimelineTrack[],sources:Map<string,AudioSource>,signal?:AbortSignal):Promise<MicSection[]>{
+export async function suggestMicSections(tracks:TimelineTrack[],sources:Map<string,AudioSource>,signal:AbortSignal=new AbortController().signal):Promise<MicSection[]>{
   const duration=Math.max(0,...tracks.flatMap(t=>t.segments).map(c=>c.startTime+c.duration));
   if(duration>7200)throw new Error('Microphone comparison is limited to two hours');
   const levels:number[][]=[];
@@ -65,12 +65,17 @@ export async function suggestMicSections(tracks:TimelineTrack[],sources:Map<stri
     const bins=new Array(Math.ceil(duration)).fill(0);
     for(const clip of track.segments){
       const source=sources.get(clip.sourceId);if(!source)throw new Error('Missing microphone audio');
-      const data=source.buffer.getChannelData(0),rate=source.sampleRate;
+      const rate=source.sampleRate, resident=source.buffer?.getChannelData(0);
+      const frames=source.regions?.wav.frames ?? resident!.length;
       for(let second=Math.floor(clip.startTime);second<Math.min(bins.length,clip.startTime+clip.duration);second++){
-        signal?.throwIfAborted();
+        signal.throwIfAborted();
         const a=Math.max(0,Math.ceil((clip.sourceOffset+Math.max(second,clip.startTime)-clip.startTime)*rate));
-        const b=Math.min(data.length,Math.floor((clip.sourceOffset+Math.min(second+1,clip.startTime+clip.duration)-clip.startTime)*rate));
-        let sum=0,count=0;for(let i=a;i<b;i+=Math.max(1,Math.floor(rate/8000))){sum+=data[i]*data[i];count++;}
+        const b=Math.min(frames,Math.floor((clip.sourceOffset+Math.min(second+1,clip.startTime+clip.duration)-clip.startTime)*rate));
+        if(b<=a)continue;
+        // Restrict linked reads to this microphone's current second, keeping
+        // the same analysis grid across trims and partial bins.
+        const data=resident ? resident.subarray(a,b) : (await source.regions!.buffer(a,b-a,signal)).getChannelData(0);
+        let sum=0,count=0;for(let i=0;i<data.length;i+=Math.max(1,Math.floor(rate/8000))){sum+=data[i]*data[i];count++;}
         bins[second]+=count?Math.sqrt(sum/count):0;
         if(second%60===0)await new Promise<void>(resolve=>setTimeout(resolve,0));
       }

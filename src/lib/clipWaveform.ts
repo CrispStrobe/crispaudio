@@ -2,18 +2,19 @@ import type {AudioSegment, AudioSource} from '../types/audio';
 import {TimelineEngine} from '../audio/engine/TimelineEngine';
 
 export type ClipWaveformState = 'dry' | 'pending' | 'ready' | 'source';
-const bufferIds = new WeakMap<AudioBuffer, number>();
+const bufferIds = new WeakMap<AudioBuffer | NonNullable<AudioSource['regions']>, number>();
 let nextId = 0;
 /** Source identity and every audible clip edit, never names/selection/view state. */
 export function clipWaveformKey(source: AudioSource, clip: AudioSegment): string {
-  if (!bufferIds.has(source.buffer)) bufferIds.set(source.buffer, ++nextId);
-  return JSON.stringify([bufferIds.get(source.buffer), clip.sourceOffset, clip.duration,
+  const media = source.regions ?? source.buffer!;
+  if (!bufferIds.has(media)) bufferIds.set(media, ++nextId);
+  return JSON.stringify([bufferIds.get(media), clip.sourceOffset, clip.duration,
     clip.startTime, clip.gain, clip.fadeInDuration, clip.fadeOutDuration,
     clip.fadeInCurve, clip.fadeOutCurve, clip.effects, clip.nativeEffects]);
 }
 export function clipWaveformState(source: AudioSource, clip: AudioSegment): ClipWaveformState {
   if (!clip.effects.some(fx => fx.enabled) && !clip.nativeEffects?.some(fx => fx.enabled && !fx.bypass)) return 'dry';
-  if (typeof OfflineAudioContext === 'undefined' || clip.duration > 60 || clip.duration <= 0 ||
+  if (source.regions || typeof OfflineAudioContext === 'undefined' || clip.duration > 60 || clip.duration <= 0 ||
       !Number.isFinite(clip.duration) || clip.duration * source.sampleRate * 8 > 32 * 1024 * 1024 ||
       clip.nativeEffects?.some(fx => fx.enabled && !fx.bypass)) return 'source';
   return 'pending';
@@ -24,7 +25,7 @@ export function clipWaveformState(source: AudioSource, clip: AudioSegment): Clip
 let queue: Promise<unknown> = Promise.resolve();
 const cache = new Map<string, AudioSource>();
 let cacheBytes = 0;
-const bytes = (s: AudioSource) => s.buffer.length * s.channels * 4 + s.peaks.max.byteLength + s.peaks.min.byteLength;
+const bytes = (s: AudioSource) => (s.buffer?.length ?? 0) * s.channels * 4 + s.peaks.max.byteLength + s.peaks.min.byteLength;
 export function cachedClipWaveform(key: string): AudioSource | undefined {
   const source = cache.get(key);
   if (source) { cache.delete(key); cache.set(key, source); }

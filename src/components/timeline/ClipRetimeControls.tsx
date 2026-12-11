@@ -25,7 +25,7 @@ export function ClipRetimeControls({launcher=true}:{launcher?:boolean}={}){
    for(const plan of plans){
     abort.signal.throwIfAborted();if(restore)continue;
     const video=!('trackId' in plan.clip);let path=plan.original.path;
-    if(!video){const source=sources.get(plan.original.sourceId!)!;path=source.filePath;if(!path){const wav=await encodeAudioBufferWav(source.buffer,32);path=await invoke<string>('persist_recording',new Uint8Array(await wav.arrayBuffer()));sources.set(source.id,{...source,filePath:path});}}
+    if(!video){const source=sources.get(plan.original.sourceId!)!;if(!source.buffer)throw new Error('pcmRegion.editExcerpt');path=source.filePath;if(!path){const wav=await encodeAudioBufferWav(source.buffer,32);path=await invoke<string>('persist_recording',new Uint8Array(await wav.arrayBuffer()));sources.set(source.id,{...source,filePath:path});}}
     if(!path)throw new Error('retime.bounds');
     const output=await mediaJob<string>('retime_media_asset',{path,settings:{...plan.settings,offset:plan.original.offset,duration:plan.original.duration,video,frameRate:snapshot.frameRate??25}},abort.signal),id=crypto.randomUUID();
     if(video){derived.set(plan.clip.id,{id,path:output,duration:plan.duration});}

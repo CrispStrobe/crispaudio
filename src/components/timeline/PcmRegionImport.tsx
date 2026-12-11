@@ -3,7 +3,8 @@ import {useTranslation} from 'react-i18next';
 import {auditionPcm} from '../../audio/engine/PcmAudition';
 import type {AudioEngineHandle} from '../../hooks/useAudioEngine';
 import {prepareDecodedAudio} from '../../lib/audioImport';
-import {pcmPeaks} from '../../lib/pcmPeaks';
+import {pcmPeaks, requiredPcmIdentity} from '../../lib/pcmPeaks';
+import {fileAudioSource} from '../../lib/timelineSource';
 import {frameTimeText, pcmRegions, pcmSelection, regionBytes, type PcmRegions} from '../../lib/pcmRegions';
 import {inspectPcmWav} from '../../lib/pcmWav';
 import {useProjectStore} from '../../stores/projectStore';
@@ -40,19 +41,20 @@ function Overview({peaks}: {peaks?: AudioSource['peaks']}) {
   return <canvas ref={ref} width={800} height={128} className="w-full h-16" aria-hidden="true"/>;
 }
 
-/** Only the chosen excerpt leaves this modal. The File, LRU and preview
- * nodes are transient and cannot leak into Undo, recovery or delivery. */
+type Operation = 'insert' | 'preview' | 'link' | 'scan';
+
+/** An excerpt is independent of the original. Linking transfers the verified
+ * region reader and peaks, never a full recording buffer, to the timeline. */
 export function PcmRegionImport({file, audio, target, onClose, onBack}: Props) {
   const {t} = useTranslation();
   const [source, setSource] = useState<PcmRegions>();
   const [from, setFrom] = useState('0'), [to, setTo] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState<'insert' | 'preview'>();
+  const [busy, setBusy] = useState<Operation>();
   const [position, setPosition] = useState<number>();
   const [peaks, setPeaks] = useState<AudioSource['peaks']>();
   const [progress, setProgress] = useState<number>();
   const work = useRef<AbortController | null>(null);
-  const scan = useRef<AbortController | null>(null);
   const [projectId] = useState(() => useProjectStore.getState().project.id);
 
   useEffect(() => {
@@ -66,9 +68,12 @@ export function PcmRegionImport({file, audio, target, onClose, onBack}: Props) {
     return () => {
       controller.abort();
       work.current?.abort();
-      scan.current?.abort();
     };
   }, [file]);
+
+  // Destination is a selector outside this component. Changing it while the
+  // scan runs must not publish a clip to the previously selected track.
+  useEffect(() => () => work.current?.abort(), [target]);
 
   const wav = source?.wav;
   const selection = wav && pcmSelection(wav, from, to);
@@ -81,63 +86,85 @@ export function PcmRegionImport({file, audio, target, onClose, onBack}: Props) {
     setFrom(format(first));
     setTo(format(first + span));
   }
-  async function overview() {
-    if (!wav || scan.current) return;
-    const controller = new AbortController();
-    scan.current = controller;
+  async function overview(signal: AbortSignal) {
     setProgress(0);
-    setError('');
     try {
-      await pcmPeaks(wav, controller.signal, (preview, fraction) => {
+      const result = await pcmPeaks(wav!, signal, (preview, fraction) => {
         setPeaks(preview);
         setProgress(fraction);
       }, true);
-    } catch {
-      if (!controller.signal.aborted) setError('pcmRegion.unreadable');
+      signal.throwIfAborted();
+      setPeaks(result);
+      return result;
+    } catch (error) {
       setPeaks(undefined);
       setProgress(undefined);
-    } finally {
-      scan.current = null;
+      throw error;
     }
   }
-  async function run(mode: 'insert' | 'preview') {
-    if (!source || !selection || work.current) return;
+  async function run(mode: Operation) {
+    if (!source || work.current) return;
     const controller = new AbortController();
     work.current = controller;
     const {signal} = controller;
-    const {first, end, count} = selection;
     const initial = useProjectStore.getState();
     setError('');
     setBusy(mode);
     try {
-      if (mode === 'preview') {
-        initial.setIsPlaying(false);
-        setPosition(first);
-        await audio.resume();
-        await auditionPcm(source, first, end, audio.masterGain, signal, setPosition);
+      if (mode === 'scan') {
+        await overview(signal);
         return;
       }
-      const buffer = await source.buffer(first, count, signal);
-      const name = file.name + ' · ' + format(first) + '–' + format(end);
-      const excerpt = await prepareDecodedAudio(buffer, {name}, signal);
+      let audioSource: AudioSource;
+      if (mode === 'link') {
+        if (!validDestination(initial)) return;
+        if (!globalThis.crypto?.subtle) throw new Error('pcmRegion.noIdentity');
+        initial.setIsPlaying(false);
+        // A completed scan covers the entire file. Check the File snapshot
+        // is still readable even if the user scanned it some time ago.
+        const scanned = progress === 1 && peaks;
+        if (scanned) await source.wav.readBlock(source.wav.frames - 1, 1, signal);
+        const fullPeaks = scanned || await overview(signal);
+        requiredPcmIdentity(source.wav);
+        audioSource = fileAudioSource(file.name, source, fullPeaks);
+      } else {
+        if (!selection) return;
+        const {first, end, count} = selection;
+        if (mode === 'preview') {
+          initial.setIsPlaying(false);
+          setPosition(first);
+          await audio.resume();
+          await auditionPcm(source, first, end, audio.masterGain, signal, setPosition);
+          return;
+        }
+        const buffer = await source.buffer(first, count, signal);
+        const name = file.name + ' · ' + format(first) + '–' + format(end);
+        audioSource = await prepareDecodedAudio(buffer, {name}, signal);
+      }
       signal.throwIfAborted();
       const state = useProjectStore.getState();
+      if (!validDestination(state)) return;
+      state.importAudioSource(audioSource, initial.playheadPosition, target === 'new' ? {newTrack: file.name} : target);
+      onClose();
+    } catch (error) {
+      if (!signal.aborted) setError(error instanceof Error && ['pcmRegion.underrun', 'pcmRegion.noIdentity'].includes(error.message)
+        ? error.message : 'pcmRegion.unreadable');
+    } finally {
+      work.current = null;
+      setBusy(undefined);
+      setPosition(undefined);
+    }
+
+    function validDestination(state: typeof initial) {
       const track = state.project.tracks.find(item => item.id === target);
       if (state.project.id !== projectId || state.project !== initial.project) {
         setError('usability.importProjectChanged');
       } else if (target !== 'new' && (!track || track.kind === 'bus' || track.locked || track.freeze)) {
         setError('pcmRegion.destination');
       } else {
-        state.importAudioSource(excerpt, initial.playheadPosition, target === 'new' ? {newTrack: file.name} : target);
-        onClose();
+        return true;
       }
-    } catch (error) {
-      if (!signal.aborted) setError(error instanceof Error && error.message === 'pcmRegion.underrun'
-        ? error.message : 'pcmRegion.unreadable');
-    } finally {
-      work.current = null;
-      setBusy(undefined);
-      setPosition(undefined);
+      return false;
     }
   }
 
@@ -165,12 +192,8 @@ export function PcmRegionImport({file, audio, target, onClose, onBack}: Props) {
           disabled={!!busy} aria-label={t('pcmRegion.move')} aria-valuetext={format(selection?.first ?? 0)}
           onChange={event => move(Number(event.target.value))}/>
       </div>
-      {progress !== 1 && <div className="flex items-center gap-2">
-        {progress === undefined
-          ? <button className="timeline-tool" onClick={overview}>{t('pcmRegion.scan')}</button>
-          : <><progress className="flex-1 w-24" aria-label={t('pcmRegion.scan')} value={progress}/>
-            <button className="timeline-tool" onClick={() => scan.current?.abort()}>{t('common.cancel')}</button></>}
-      </div>}
+      {progress !== 1 && !busy &&
+        <button className="timeline-tool" onClick={() => run('scan')}>{t('pcmRegion.scan')}</button>}
       <p className="text-xs text-gray-400">{t('pcmRegion.hint')}</p>
       <div className="grid grid-cols-2 gap-2">
         {([['from', from, setFrom], ['to', to, setTo]] as const).map(([key, text, change]) =>
@@ -187,11 +210,20 @@ export function PcmRegionImport({file, audio, target, onClose, onBack}: Props) {
       })}</p>}
       {busy ? <div className="flex items-center gap-2">
         <button className="timeline-tool" onClick={() => work.current?.abort()}>{t('common.cancel')}</button>
-        <span role="status" className="font-mono">{position === undefined ? t('usability.decoding') : format(position)}</span>
-      </div> : <div className="flex flex-wrap gap-2">
-        <button className="timeline-tool" disabled={!selection} onClick={() => run('preview')}>{t('pcmRegion.preview')}</button>
-        <button className="timeline-tool !bg-indigo-600" disabled={!selection || !!oversized} onClick={() => run('insert')}>{t('pcmRegion.insert')}</button>
-      </div>}
+        {busy === 'scan' || busy === 'link'
+          ? <><progress className="flex-1 w-24" aria-label={t('pcmRegion.scan')} value={progress ?? 0}/>
+            <span role="status" className="tabular-nums">{Math.floor((progress ?? 0) * 100)}%</span></>
+          : <span role="status" className="font-mono">{position === undefined ? t('usability.decoding') : format(position)}</span>}
+      </div> : <>
+        <div className="flex flex-wrap gap-2">
+          <button className="timeline-tool" disabled={!selection} onClick={() => run('preview')}>{t('pcmRegion.preview')}</button>
+          <button className="timeline-tool !bg-indigo-600" disabled={!selection || !!oversized} onClick={() => run('insert')}>{t('pcmRegion.insert')}</button>
+        </div>
+        <div className="border-t border-gray-700 pt-3 space-y-2">
+          <button className="timeline-tool" aria-describedby="pcm-link-help" onClick={() => run('link')}>{t('pcmRegion.link')}</button>
+          <p id="pcm-link-help" className="text-xs text-gray-400">{t('pcmRegion.linkHelp')}</p>
+        </div>
+      </>}
     </>}
     <button className="text-sm text-indigo-300 underline" onClick={onBack}>{t('pcmRegion.back')}</button>
   </section>;

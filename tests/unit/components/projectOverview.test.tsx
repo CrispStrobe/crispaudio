@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TimelineNavigation } from '../../../src/components/timeline/TimelineNavigation';
 import { ProjectOverview } from '../../../src/components/timeline/ProjectOverview';
 import { useProjectStore } from '../../../src/stores/projectStore';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -33,4 +34,21 @@ describe('separate whole-project navigation', () => {
     expect(useProjectStore.getState().project).toBe(project);
     expect(useProjectStore.getState().playheadPosition).toBe(0);
   });
+});
+
+it('fits four hours on a small display and reaches the final sample at maximum zoom', () => {
+  const duration = 14400, width = 360;
+  const state = useProjectStore.getState();
+  useProjectStore.setState({project: {...state.project, minimumDuration: duration}, scrollOffset: 0});
+  state.setZoomLevel(width / duration);
+  const {container} = render(<TimelineNavigation width={width}/>);
+  expect(container.querySelector<HTMLElement>('[data-overview-window]')!.style.width).toBe('100%');
+  act(() => state.setZoomLevel(2000));
+  const scrollbar = screen.getByLabelText('editor.scroll');
+  const limit = Number.parseFloat((scrollbar.firstElementChild as HTMLElement).style.width) - width;
+  expect(limit).toBeLessThan(10_000_000);
+  fireEvent.scroll(scrollbar, {target: {scrollLeft: limit}});
+  expect(useProjectStore.getState().scrollOffset).toBeCloseTo(duration - width / 2000, 8);
+  fireEvent.scroll(scrollbar, {target: {scrollLeft: limit / 2}});
+  expect(useProjectStore.getState().scrollOffset).toBeCloseTo((duration - width / 2000) / 2, 8);
 });

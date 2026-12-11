@@ -26,11 +26,11 @@ function chooseMajorInterval(zoomLevel: number): number {
   const targetPx = 100;
   const secondsPerTarget = targetPx / zoomLevel;
   // Round to a nice value
-  const nice = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300];
+  const nice = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600];
   for (const n of nice) {
     if (n >= secondsPerTarget) return n;
   }
-  return 300;
+  return 21600;
 }
 
 function formatRulerTime(seconds: number, interval: number): string {
@@ -39,6 +39,7 @@ function formatRulerTime(seconds: number, interval: number): string {
   }
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
+  if (mins >= 60) return [Math.floor(mins / 60), mins % 60, secs].map(n => String(n).padStart(2, '0')).join(':');
   if (mins === 0) return `${secs}s`;
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }

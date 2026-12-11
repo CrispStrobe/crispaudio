@@ -32,6 +32,7 @@ export function RenderedWavs({assets, signal, disabled, setBusy, onError}: {
     setSaving(asset.id);
     try {
       const {encodeSourceBufferWav, downloadWavFile} = await import('../../lib/wavExport');
+      if (!asset.buffer) throw new Error('pcmRegion.residentOnly');
       const blob = await encodeSourceBufferWav(asset.buffer, signal);
       signal.throwIfAborted();
       const name = asset.name.replace(/[\\/<>:"|?*]/g, '_').slice(0, 120);

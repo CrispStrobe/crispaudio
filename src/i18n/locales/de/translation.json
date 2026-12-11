@@ -1,7 +1,7 @@
 {
   "pcmRegion": {
     "title": "WAV oder RF64 durchsuchen",
-    "help": "Eine lange Aufnahme vorhören und nur den gewünschten Ausschnitt einfügen. Unterstützt werden Mono und Stereo in PCM und 32-Bit-Float.",
+    "help": "Eine lange Aufnahme vorhören, einen Ausschnitt einfügen oder die gesamte Datei verknüpfen. Unterstützt werden Mono und Stereo in PCM und 32-Bit-Float.",
     "whole": "Ganze Datei in den Arbeitsspeicher laden",
     "back": "Zurück zu den Importoptionen",
     "move": "Auswahl verschieben",
@@ -16,7 +16,34 @@
     "unreadable": "Aufnahme nicht lesbar. Prüfen Sie, ob die Datei noch verfügbar ist und Mono- oder Stereo-Audio in PCM16, PCM24, PCM32 oder Float32 mit 8–192 kHz enthält.",
     "underrun": "Die Wiedergabe wurde unterbrochen, weil der nächste Abschnitt noch nicht bereit war. Versuchen Sie es mit einem lokalen Laufwerk.",
     "destination": "Eine entsperrte, nicht eingefrorene Audiospur wählen oder eine neue Spur anlegen.",
-    "from": "Anfang"
+    "from": "Anfang",
+    "link": "Ganze Aufnahme mit der Zeitleiste verknüpfen",
+    "linkHelp": "Die gesamte Aufnahme am Abspielkopf einfügen. CrispAudio prüft die Datei einmal vollständig und liest beim Abspielen nur die benötigten Abschnitte. Bewahren Sie das Original auf und wählen Sie es beim erneuten Öffnen des Projekts wieder aus.",
+    "linked": "Verknüpft",
+    "noIdentity": "Dieser Browser kann die Originalaufnahme nicht überprüfen. Verwenden Sie eine sichere Verbindung oder fügen Sie einen Ausschnitt ein.",
+    "relink": "Wählen Sie die ursprüngliche WAV- oder RF64-Aufnahme für „{{name}}“. Vor dem Öffnen des Projekts wird die gesamte Aufnahme überprüft.",
+    "verifying": "Audio für „{{name}}“ wird überprüft …",
+    "missing": "Das Projekt lässt sich ohne „{{name}}“ nicht öffnen. Wählen Sie die Originalaufnahme und versuchen Sie es erneut.",
+    "mismatch": "Die gewählte Datei stimmt nicht mit „{{name}}“ überein. Wählen Sie die Originalaufnahme.",
+    "linkedOnly": "Dieses Projekt verweist auf eine lokale Aufnahme. Speichern Sie es als verknüpftes Projekt oder fügen Sie einen Ausschnitt ein.",
+    "timelineRead": "Verknüpfte Aufnahme nicht lesbar. Prüfen Sie die Datei und versuchen Sie es erneut.",
+    "residentOnly": "Diese Aktion erfordert einen Ausschnitt oder in den Arbeitsspeicher geladenes Audio. Für verknüpfte Aufnahmen können Sie die Mischung direkt als WAV auf das Laufwerk schreiben.",
+    "editExcerpt": "Dieses Werkzeug benötigt Audio im Arbeitsspeicher. Fügen Sie über „WAV oder RF64 durchsuchen“ einen Ausschnitt ein.",
+    "timelineBudget": "Zu viele verknüpfte Clips überlappen sich für die gepufferte Wiedergabe. Spielen Sie weniger Clips gleichzeitig ab oder teilen Sie das Projekt auf.",
+    "missed": "Die Wiedergabe wurde unterbrochen, weil die verknüpfte Aufnahme nicht rechtzeitig gelesen werden konnte. Prüfen Sie das Laufwerk und versuchen Sie es erneut."
+  },
+  "streamingMix": {
+    "title": "Mischung mit verknüpften Aufnahmen exportieren",
+    "details": " Stereo · 32-Bit-Float · {{rate}} Hz · {{size}} MiB",
+    "hint": "Die aktuelle Mischung wird unter Berücksichtigung von Stumm- und Soloschaltungen direkt auf das Laufwerk geschrieben. Wählen Sie eine neue Datei, damit die Originalaufnahmen erhalten bleiben.",
+    "unsupported": "Deaktivieren Sie für den direkten Export die Effekte und den Limiter, entfernen Sie Ducking und leiten Sie alle Spuren ohne Sends oder Busse direkt an den Master.",
+    "invalid": "Prüfen Sie den Exportbereich und die verknüpften Aufnahmen. Alle Clips benötigen lesbares Mono- oder Stereo-Audio.",
+    "browser": "Zum direkten Schreiben benötigen Sie einen Browser mit Dateiauswahl zum Speichern, etwa Chrome oder Edge auf dem Desktop.",
+    "failed": "Die Mischung konnte nicht gespeichert werden. Prüfen Sie die Aufnahmen, den Dateizugriff und den freien Speicherplatz.",
+    "saved": "Mischung gespeichert.",
+    "saving": "Datei wird fertiggestellt …",
+    "conflict": "Wählen Sie einen Namen, der sich von denen der Originalaufnahmen unterscheidet.",
+    "channels": "Legen Sie Mono- und Stereo-Clips vor dem Export auf getrennte Spuren."
   },
   "premiereInspector": {
     "title": "Premiere-Projekt prüfen (.prproj)",

@@ -1,3 +1,5 @@
+import {webcrypto} from 'node:crypto';
+import {requiredPcmIdentity} from '../../../src/lib/pcmPeaks';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {PcmRegionImport} from '../../../src/components/timeline/PcmRegionImport';
@@ -84,6 +86,68 @@ it.each(['cancel', 'replace project', 'unmount'])('discards delayed file reads o
   else useProjectStore.getState().addTrack('Changed');
   await act(async () => { finish(); await wait; });
   if (action === 'replace project') expect(await screen.findByRole('alert')).toHaveTextContent('usability.importProjectChanged');
+  expect(onClose).not.toHaveBeenCalled();
+  expect(useProjectStore.getState().sources.size).toBe(0);
+});
+
+it.each([false, true])('links the whole recording at the playhead without a resident buffer (already scanned = %s)', async scanned => {
+  vi.stubGlobal('crypto', webcrypto);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  useProjectStore.setState({playheadPosition: 90});
+  const before = useProjectStore.getState().project;
+  const {file, onClose} = await browse();
+  const whole = vi.spyOn(file, 'arrayBuffer').mockRejectedValue(new Error('Whole file read'));
+  const reads = vi.spyOn(file, 'slice');
+  const allocation = vi.fn(() => { throw new Error('Unexpected PCM allocation'); });
+  vi.stubGlobal('AudioBuffer', allocation);
+  fireEvent.change(screen.getByLabelText('pcmRegion.from'), {target: {value: '0.9'}});
+  if (scanned) {
+    fireEvent.click(screen.getByRole('button', {name: 'pcmRegion.scan'}));
+    await screen.findByRole('button', {name: 'pcmRegion.link'});
+    reads.mockClear();
+  }
+  fireEvent.click(screen.getByRole('button', {name: 'pcmRegion.link'}));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(whole).not.toHaveBeenCalled();
+  expect(allocation).not.toHaveBeenCalled();
+  // Pre-scanned snapshots only recheck the final frame for availability.
+  expect(reads.mock.calls).toEqual([[scanned ? file.size - 4 : 56, file.size]]);
+  const state = useProjectStore.getState();
+  const [segment] = state.project.tracks[0].segments;
+  expect(segment).toMatchObject({startTime: 90, sourceOffset: 0, duration: 1});
+  const source = state.sources.get(segment.sourceId)!;
+  expect(source.buffer).toBeUndefined();
+  expect(source.peaks.max.at(-1)).toEqual(1.25);
+  expect(requiredPcmIdentity(source.regions!.wav)).toMatch(/^[a-f0-9]{64}$/);
+  useProjectStore.temporal.getState().undo();
+  expect(useProjectStore.getState().project).toBe(before);
+  useProjectStore.temporal.getState().redo();
+  vi.stubGlobal('AudioBuffer', RecallBuffer);
+  const last = await useProjectStore.getState().sources.get(segment.sourceId)!.regions!.buffer(47999, 1, new AbortController().signal);
+  expect(last.getChannelData(0)[0]).toBe(1.25);
+});
+
+it.each(['cancel', 'change', 'unavailable'])('never publishes a failed full recording scan on %s', async mode => {
+  vi.stubGlobal('crypto', webcrypto);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const {file, onClose} = await browse();
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const slice = file.slice.bind(file);
+  vi.spyOn(file, 'slice').mockImplementationOnce((a, b) => ({
+    arrayBuffer: async () => {
+      await pending;
+      if (mode === 'unavailable') throw new Error('Drive unavailable');
+      return slice(a, b).arrayBuffer();
+    },
+  }) as Blob);
+  fireEvent.click(screen.getByRole('button', {name: 'pcmRegion.link'}));
+  if (mode === 'cancel') fireEvent.click(screen.getByRole('button', {name: 'common.cancel'}));
+  if (mode === 'change') useProjectStore.getState().addTrack('Changed');
+  await act(async () => { finish(); await pending; });
+  await screen.findByRole('button', {name: 'pcmRegion.link'});
+  if (mode !== 'cancel') expect(screen.getByRole('alert')).toHaveTextContent(
+    mode === 'change' ? 'usability.importProjectChanged' : 'pcmRegion.unreadable');
   expect(onClose).not.toHaveBeenCalled();
   expect(useProjectStore.getState().sources.size).toBe(0);
 });

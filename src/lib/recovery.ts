@@ -106,7 +106,7 @@ export async function cacheRecovery(project: TimelineProject, sources: Map<strin
     for (const id of projectSourceIds(project)) {
       const source = sources.get(id);
       if (!source) throw new Error('Recovery: missing audio source');
-      const {name, provenance, buffer} = source;
+      const {name, provenance} = source;
       const path = '__TAURI_INTERNALS__' in window ? source.filePath : undefined;
       if (source.regions) {
         metadata.push({id, name, pcmLink: pcmLink(source), duration: source.duration,
@@ -114,6 +114,8 @@ export async function cacheRecovery(project: TimelineProject, sources: Map<strin
       } else if (path) {
         metadata.push({id, name, path, sampleRate: source.sampleRate, channels: source.channels, provenance});
       } else {
+        const {buffer} = source;
+        if (!buffer) throw new Error('Recovery: missing audio buffer');
         const mediaId = keys.get(buffer) ?? await stage(db, buffer);
         keys.set(buffer, mediaId);
         metadata.push({id, name, mediaId, frames: buffer.length, sampleRate: buffer.sampleRate,
@@ -236,7 +238,7 @@ export async function loadRecovery(ctx: BaseAudioContext, signal = new AbortCont
       if (source.mediaId !== undefined) savedMedia.set(buffer, source.mediaId);
     }
     if (source.mediaId !== undefined && (audio.sampleRate !== source.sampleRate ||
-        audio.channels !== source.channels || audio.buffer.length !== source.frames)) {
+        audio.channels !== source.channels || audio.buffer?.length !== source.frames)) {
       throw new Error('Recovery WAV format mismatch');
     }
     sources.set(source.id, {...audio, id: source.id, name: source.name, provenance: source.provenance});

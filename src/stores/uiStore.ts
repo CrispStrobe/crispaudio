@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import { create } from 'zustand';
+import i18n from 'i18next';
 import { useVoiceStore } from './voiceStore';
 import { useProjectStore } from './projectStore';
 import type { OpenedFile } from '../lib/native';
@@ -69,6 +70,10 @@ export const useUIStore = create<UIState>()((set, get) => ({
     const segment = project.project.tracks.flatMap(track => track.segments).find(clip => clip.id === segmentId);
     const source = segment && project.sources.get(segment.sourceId);
     if (!segment || !source) return;
+    if (!source.buffer) {
+      window.dispatchEvent(new CustomEvent('crispaudio-edit-error', {detail: i18n.t('pcmRegion.editExcerpt')}));
+      return;
+    }
     const buffer = new AudioBuffer({ numberOfChannels: source.channels, sampleRate: source.sampleRate,
       length: Math.max(1, Math.round(segment.duration * source.sampleRate)) });
     for (let channel = 0; channel < source.channels; channel++) {
