@@ -26,6 +26,7 @@ try {
       '/src/lib/interchange/write' + dialect + '.ts'),
   ]);
   const results = batch.map(input => {
+    if (dialect === 'Ale') return input.log ? write(input.log) : read(input.ale);
     if (dialect === 'Edl') return input.cuts ? write(input.cuts, input.track ?? 0) : read(input.edl, input.rate);
     if (dialect === 'Otio') return read(input.otio);
     if (input.cuts) return write(input.cuts);
@@ -41,7 +42,7 @@ try {
 
 
 def crisp(inputs, dialect='Xmeml'):
-    if dialect not in ('Xmeml', 'Fcpxml', 'Edl', 'Otio'):
+    if dialect not in ('Xmeml', 'Fcpxml', 'Edl', 'Otio', 'Ale'):
         raise ValueError('Unknown interchange dialect')
     result = subprocess.run(
         ['node', '--input-type=module', '-e', BRIDGE], cwd=ROOT,

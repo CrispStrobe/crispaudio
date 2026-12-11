@@ -8,6 +8,10 @@ import { readOtio, OTIO_MAX_BYTES } from '../../lib/interchange/readOtio';
 import { matchCutMedia, mediaChoices } from '../../lib/interchange/applyCuts';
 import { assembleCutImport, chooseCutMedia, type CutReview, type StagedMedia } from '../../lib/interchange/stageMedia';
 import type { CutMedia, CutTimeline } from '../../lib/interchange/model';
+import {invoke} from '@tauri-apps/api/core';
+import {open} from '../../lib/nativeDialog';
+import {fromAaf, toAaf, type AafEdit} from '../../lib/interchange/aaf';
+import {AafExportControls} from './AafExportControls';
 import { projectCuts } from '../../lib/interchange/projectCuts';
 import { frameRateLabel } from '../../lib/interchange/projectClock';
 import { openXmeml } from '../../lib/interchange/readXmeml';
@@ -20,7 +24,7 @@ import { writeEdl } from '../../lib/interchange/writeEdl';
 import { formatTimecode } from '../../lib/interchange/xmemlTime';
 
 type XmlFormat = 'xmeml' | 'fcpxml';
-type ExportFormat = 'Clip.1' | 'Clip.2' | XmlFormat | 'edl';
+type ExportFormat = 'Clip.1' | 'Clip.2' | XmlFormat | 'edl' | 'aaf';
 type Sequences = {format: XmlFormat; names: string[]; read: (index: number) => CutTimeline};
 interface ExportReview {
   text: string;
@@ -32,6 +36,7 @@ interface ExportReview {
   tracks: number;
   clips: number;
   markers: number;
+  aaf?: {edit: AafEdit; signal: AbortSignal; id: string};
   pictureTrack?: string;
   reels?: ReturnType<typeof writeEdl>['reels'];
 }
@@ -46,6 +51,7 @@ const formats = {
   'Clip.2': ['OTIO Clip.2', 'otio', 'delivery.cutNote', 'delivery.saveCuts'],
   xmeml: ['xmeml v5', 'xml', 'otio.xmlNote', 'otio.saveXml'],
   fcpxml: ['FCPXML 1.10', 'fcpxml', 'otio.fcpxNote', 'otio.saveFcpx'],
+  aaf: ['Linked PCM AAF', 'aaf', 'otio.aafNotice', 'otio.saveAaf'],
   edl: ['CMX 3600', 'edl', 'otio.edlNote', 'otio.saveEdl'],
 } as const;
 
@@ -116,6 +122,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [importedAaf, setImportedAaf] = useState<AafEdit>();
+  const [publishing, setPublishing] = useState(false);
   const [edl, setEdl] = useState<EdlReview>();
   const [lanes, setLanes] = useState<PictureChoice[]>([]);
   const [selectedLane, setSelectedLane] = useState<number>();
@@ -136,6 +144,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       pending.current.abort();
       pending.current = undefined;
       setReview(undefined);
+      setImportedAaf(undefined);
+      setPublishing(false);
       setEdl(undefined);
       setLanes([]);
       setSequences(undefined);
@@ -166,6 +176,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setReview(undefined);
     setEdl(undefined);
     setLanes([]);
+    setImportedAaf(undefined);
+    setPublishing(false);
     setSelectedLane(undefined);
     setSequences(undefined);
     setExporting(false);
@@ -243,6 +255,29 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     }
   }
 
+  async function importAaf() {
+    reset();
+    if (useProjectStore.getState().isPlaying || useUIStore.getState().timelineRecording) return setError(t('otio.stop'));
+    const token = pending.current = new AbortController();
+    setBusy(true);
+    try {
+      const path = await open({multiple: false, directory: false, filters: [{name: 'AAF', extensions: ['aaf']}]});
+      if (token.signal.aborted) return;
+      if (typeof path !== 'string') { pending.current = undefined; return; }
+      const edit = await invoke<AafEdit>('import_linked_aaf', {path});
+      if (token.signal.aborted) return;
+      inspect(fromAaf(edit, t('otio.aafCheck')));
+      setImportedAaf(edit);
+    } catch {
+      if (!token.signal.aborted) {
+        pending.current = undefined;
+        setError(t('otio.aafRead'));
+      }
+    } finally {
+      if (!token.signal.aborted) setBusy(false);
+    }
+  }
+
   function bind(key: string, id: string, choice?: StagedMedia) {
     if (!review) return;
     const staged = new Map(review.staged), bindings = new Map(review.bindings);
@@ -260,7 +295,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setBusy(true);
     setError('');
     try {
-      const asset = await chooseCutMedia(media.kind, review.project.sampleRate, token.signal, file);
+      const rate = importedAaf ? media.sampleRate ?? review.project.sampleRate : review.project.sampleRate;
+      const asset = await chooseCutMedia(media.kind, rate, token.signal, file);
       if (!token.signal.aborted && asset) bind(media.key, '', asset);
     } catch {
       if (!token.signal.aborted) setError(t('otio.mediaError'));
@@ -295,7 +331,15 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       start: project.sequenceStartSeconds ?? 0,
     };
     try {
-      if (format === 'edl') {
+      if (format === 'aaf') {
+        const cuts = projectCuts(project, sources, language);
+        const edit = toAaf(cuts);
+        const warnings = [t('otio.aafNotice'), ...cuts.warnings];
+        if (edit.sources.some(s => s.clock?.sub)) warnings.push(t('otio.aafSubframe'));
+        setOutput({...summary, aaf: {edit, signal: pending.current.signal, id: crypto.randomUUID()},
+          text: '', tracks: edit.tracks.length, warnings, markers: 0,
+          clips: edit.tracks.reduce((n, track) => n + track.clips.length, 0)});
+      } else if (format === 'edl') {
         const cuts = projectCuts(project, sources, language, 'edl');
         const choices = cuts.tracks.flatMap(({kind, name, enabled}, index) =>
           kind === 'Video' ? [{index, name, enabled}] : []).reverse();
@@ -320,7 +364,10 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           clips: tracks.reduce((n, track) => n + track.children.filter(c => c.OTIO_SCHEMA !== 'Gap.1').length, 0),
           markers: document.tracks.markers.length});
       }
-    } catch (e) { setError(e instanceof Error ? e.message : t('otio.failed')); }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : t('otio.failed');
+      setError(message.startsWith('otio.aaf') ? t(message) : message);
+    }
   }
 
   function save(text: string, name: string, extension: string) {
@@ -360,11 +407,11 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     if (!output && !cuts) return;
     const details = output ? {
       direction: 'export', format: formats[schema][0], sequence: output.name,
-      pictureTrack: output.pictureTrack, reels: output.reels,
+      aaf: output.aaf?.edit, pictureTrack: output.pictureTrack, reels: output.reels,
       fps: output.fps, dropFrame: output.dropFrame, startSeconds: output.start, warnings: output.warnings,
       tracks: output.tracks, clips: output.clips, markers: output.markers,
     } : {
-      direction: 'import', format: edl ? 'CMX 3600' : sequences?.format ?? 'OTIO', sequence: cuts!.name, fps: cuts!.frameRate,
+      direction: 'import', aaf: importedAaf, format: importedAaf ? formats.aaf[0] : edl ? 'CMX 3600' : sequences?.format ?? 'OTIO', sequence: cuts!.name, fps: cuts!.frameRate,
       reels: edl ? media.map(({name, reel, sourceStart, sourceDropFrame}) =>
         ({name, reel, sourceStart, sourceDropFrame})) : undefined,
       dropFrame: cuts!.dropFrame, startSeconds: cuts!.globalStart, warnings: importWarnings, tracks: tracks.length,
@@ -422,10 +469,13 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         if (file) void read(file, 'edl');
       }}/>
       <button className="timeline-tool" disabled={busy || blocked} onClick={() => edlInput.current?.click()}>{t('otio.importEdl')}</button>
+      {desktop && <button className="timeline-tool" disabled={busy || blocked}
+        onClick={() => void importAaf()}>{t('otio.importAaf')}</button>}
       <button className="timeline-tool" disabled={busy} onClick={() => preview(schema)}>{t('delivery.reviewCuts')}</button>
     </div>
     <details>
       <summary className="min-h-11 cursor-pointer content-center">{t('otio.aafHelp')}</summary>
+      {desktop && <p className="break-words text-gray-300">{t('otio.aafDesktop')}</p>}
       <p className="break-words text-gray-300">{t('otio.aafNote')}</p>
     </details>
     {edl && <>
@@ -488,14 +538,15 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         <button className="timeline-tool" disabled={(page + 1) * pageSize >= media.length || busy || invalidClock} onClick={() => setPage(page + 1)}>{t('otio.next')}</button>
       </div>}
     </>}
-    {busy && <p role="status">{t('otio.reading')}</p>}
+    {busy && !publishing && <p role="status">{t('otio.reading')}</p>}
     {exporting && <>
       <label className="flex flex-wrap items-center gap-2">{t('otio.schema')}
-        <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" value={schema}
+        <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" disabled={busy} value={schema}
           onChange={e => preview(e.target.value as ExportFormat)}>
           <option value="Clip.1">OTIO · Clip.1</option><option value="Clip.2">OTIO · Clip.2</option>
           <option value="xmeml">Final Cut Pro 7 XML · xmeml v5</option>
           <option value="fcpxml">Final Cut Pro · FCPXML 1.10</option>
+          {desktop && <option value="aaf">{t('otio.aafHelp')} · PCM</option>}
           <option value="edl">CMX 3600 · EDL</option>
         </select>
       </label>
@@ -509,7 +560,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           </option>)}
         </select>
       </label>}
-      <p>{t(formats[schema][2])}</p>
+      {!output?.aaf && <p>{t(formats[schema][2])}</p>}
     </>}
     {output && <>
       <p>{t('otio.exportClock', {fps: frameRateLabel(output.fps), mode: output.dropFrame ? 'DF' : 'NDF',
@@ -523,13 +574,16 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         {output.warnings.map(w => <p className="break-words text-sm text-amber-200" key={w}>{w}</p>)}
       </div>
     </>}
+    {output?.aaf && <AafExportControls key={output.aaf.id} edit={output.aaf.edit}
+      signal={output.aaf.signal} name={filename(output.name)} busy={busy} setBusy={setBusy}
+      publishing={publishing} setPublishing={setPublishing}/>}
     {error && <p role="alert" className="break-words text-amber-200">{error === 'otio.stale' ? t(error) : error}</p>}
     {done && <p role="status" className="text-emerald-300">{t('otio.done')}</p>}
     {(busy || review || edl || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">
-      <button className="timeline-tool" onClick={reset}>{t('common.cancel')}</button>
+      <button className="timeline-tool" disabled={publishing} onClick={reset}>{t('common.cancel')}</button>
       {(output || review) && <button className="timeline-tool" disabled={busy || invalidClock} onClick={report}>{t('otio.report')}</button>}
       {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || missing > 0} onClick={apply}>{t('otio.apply')}</button>}
-      {output && <button className="timeline-tool"
+      {output && !output.aaf && <button className="timeline-tool"
         onClick={() => save(output.text, output.name, formats[schema][1])}>
         {t(formats[schema][3])}
       </button>}

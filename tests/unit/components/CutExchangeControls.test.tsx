@@ -11,8 +11,8 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({t: (key: string) => key, i18n: {language: 'en'}}),
   initReactI18next: {type: '3rdParty', init: () => {}},
 }));
-const {open, invoke, saveText} = vi.hoisted(() => ({open: vi.fn(), invoke: vi.fn(), saveText: vi.fn()}));
-vi.mock('../../../src/lib/nativeDialog', () => ({open}));
+const {open, invoke, saveText, saveNative} = vi.hoisted(() => ({open: vi.fn(), invoke: vi.fn(), saveText: vi.fn(), saveNative: vi.fn()}));
+vi.mock('../../../src/lib/nativeDialog', () => ({open, saveNative}));
 vi.mock('@tauri-apps/api/core', () => ({invoke}));
 vi.mock('../../../src/lib/transcript', () => ({saveText}));
 
@@ -40,7 +40,7 @@ async function review(...tracks: ReturnType<typeof track>[]) {
 beforeEach(() => {
   vi.clearAllMocks();
   const project = {...useProjectStore.getInitialState().project, sampleRate: 48000};
-  const source = {id:'s', name:'Mic', filePath:'/Mic.wav', duration:10, sampleRate:48000} as AudioSource;
+  const source = {id:'s', name:'Mic', filePath:'/Mic.wav', duration:10, channels:1, sampleRate:48000} as AudioSource;
   useProjectStore.getState().loadProjectState(project, new Map([['s', source]]));
   useProjectStore.temporal.getState().clear();
   useUIStore.setState({timelineRecording: false});
@@ -407,4 +407,63 @@ it('invalidates even the pre-parse rate prompt on playback', async () => {
   expect(screen.queryByRole('combobox')).toBeNull();
   expect(screen.getByRole('alert')).toHaveTextContent('otio.stale');
   act(() => useProjectStore.setState({isPlaying: false}));
+});
+
+const aaf = {
+  name: 'AAF import', clock: {frame:90000, num:25, den:1, drop:false, sub:null},
+  sources: [{name:'Mic', rate:48000, channels:1, frames:480000, url:'file:///Mic.wav', reel:'R', clock:null}],
+  tracks: [{name:'Studio', rate:48000, length:48001,
+    clips:[{source:0, name:'Spoken', start:1, offset:17, length:48000}]}],
+};
+it('reviews native AAF with inert locators, applies once, then requires exact media confirmation', async () => {
+  const before = useProjectStore.getState();
+  render(<CutExchangeControls desktop/>);
+  open.mockResolvedValueOnce('/a.aaf');
+  invoke.mockResolvedValueOnce(aaf);
+  fireEvent.click(button('otio.importAaf'));
+  await screen.findByText('AAF import');
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('import_linked_aaf', {path:'/a.aaf'});
+  expect(useProjectStore.getState()).toBe(before);
+  fireEvent.click(button('otio.report'));
+  expect(JSON.parse(saveText.mock.calls[0][0]).aaf).toEqual(aaf);
+  fireEvent.click(button('otio.apply'));
+  expect(useProjectStore.getState().project.tracks[0].segments[0]).toMatchObject({
+    sourceId:'s', sourceOffset:17/48000, startTime:1/48000, name:'Spoken',
+  });
+  expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: 'aaf'}});
+  expect(button('otio.saveAaf')).toBeDisabled();
+  open.mockResolvedValueOnce(['/other/Mic.wav']);
+  fireEvent.click(button('otio.aafPick'));
+  await screen.findByText('otio.aafSelection');
+  expect(button('otio.saveAaf')).toBeDisabled();
+  open.mockResolvedValueOnce(['/Mic.wav']);
+  fireEvent.click(button('otio.aafPick'));
+  await waitFor(() => expect(button('otio.saveAaf')).toBeEnabled());
+  saveNative.mockResolvedValueOnce('/edit.aaf');
+  invoke.mockResolvedValueOnce(undefined);
+  fireEvent.click(button('otio.saveAaf'));
+  await screen.findByText('otio.aafSaved');
+  expect(invoke).toHaveBeenLastCalledWith('export_linked_aaf', {edit: {...aaf, name: before.project.name},
+    selected:['/Mic.wav'], output:'/edit.aaf'});
+  act(() => useProjectStore.temporal.getState().undo());
+  expect(useProjectStore.getState().project).toBe(before.project);
+  expect(screen.queryByText('otio.saveAaf')).not.toBeInTheDocument();
+});
+
+it('does not expose AAF commands in web mode and discards late native reads after transport starts', async () => {
+  const {rerender} = render(<CutExchangeControls desktop={false}/>);
+  expect(screen.queryByText('otio.importAaf')).not.toBeInTheDocument();
+  rerender(<CutExchangeControls desktop/>);
+  open.mockResolvedValueOnce('/late.aaf');
+  let resolve!: (value: unknown) => void;
+  invoke.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  fireEvent.click(button('otio.importAaf'));
+  await waitFor(() => expect(invoke).toHaveBeenCalled());
+  act(() => useUIStore.setState({timelineRecording: true}));
+  await act(async () => {resolve(aaf);});
+  expect(screen.getByText('otio.stale')).toBeInTheDocument();
+  expect(screen.queryByText('AAF import')).not.toBeInTheDocument();
+  act(() => useUIStore.setState({timelineRecording: false}));
 });

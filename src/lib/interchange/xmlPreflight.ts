@@ -3,7 +3,7 @@ const maxBytes = 8 * 1024 * 1024;
 // Bound allocation *before* DOMParser. Accept the bare declaration emitted by
 // FCP, but never an external or internal subset, entities or stylesheet PIs.
 // Skip comments and CDATA atomically so angle brackets there cannot mask depth.
-export function preflight(text: string, dialect: 'xmeml' | 'fcpxml', invalid: () => never, limit: () => never) {
+export function preflight(text: string, dialect: 'xmeml' | 'fcpxml' | 'PremiereData', invalid: () => never, limit: () => never) {
   if (text.length > maxBytes || new TextEncoder().encode(text).length > maxBytes) limit();
   let depth = 0, elements = 0, tokens = 0, attributes = 0;
   for (let i = text.indexOf('<'); i !== -1; i = text.indexOf('<', i)) {

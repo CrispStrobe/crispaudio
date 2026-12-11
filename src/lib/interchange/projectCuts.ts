@@ -6,7 +6,7 @@ import {fitsDissolve, nativeDissolve} from './dissolves';
 
 // Escape each native path component exactly once, including literal % sequences.
 // A drive's colon and a UNC server identify the file system, not the file name.
-function mediaUrl(path?: string): string | undefined {
+export function mediaUrl(path?: string): string | undefined {
   if (!path?.trim() || path.includes('\0')) return;
   const encode = (s: string) => s.split('/').map(encodeURIComponent).join('/');
   const normalized = path.startsWith('/') ? path : path.replace(/\\/g, '/');

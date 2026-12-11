@@ -18,6 +18,8 @@ from xml.etree import ElementTree as ET
 
 import opentimelineio as otio
 from playwright.sync_api import sync_playwright
+from browser_ale import verify_ale
+from browser_premiere import verify_premiere
 
 
 DIST = Path(__file__).resolve().parents[1] / 'dist'
@@ -160,6 +162,8 @@ def run(browser, url, folder, lang):
     assert details['format'] == 'CMX 3600' and details['dropFrame'] and details['missing'] == 1
     assert details['reels'][0]['reel'] == 'R1' and details['fps'] == 30000 / 1001
     assert abs(details['reels'][0]['sourceStart'] * details['fps'] - 215784) < 1e-6
+    verify_ale(page, folder, lang)
+    verify_premiere(page, folder, lang)
     assert not errors, errors
     print('PASS', lang, browser.version, clip.name, clip.range_in_parent(), clip.source_range)
     page.context.close()
