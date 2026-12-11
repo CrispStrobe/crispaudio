@@ -1,6 +1,12 @@
 # Engineering checkpoint and remaining work
 
-Updated 2026-11-03. This is the entry point for a fresh agent.
+Timeline exchange checkpoint, 11 December 2026. See the
+[IX verification matrix](TIMELINE_INTERCHANGE.md#verification-matrix)
+and [Delivery workflow](DELIVERY.md#final-cut-pro-7-xml). OTIO and FCP 7 XML
+share the project mapping and review. Next up for IX-03 are vendor return
+tests, dissolves and subframe qualification. Keep FCPXML separate.
+
+Audio engine checkpoint updated 2026-11-03. This is the entry point for a fresh agent.
 Current checkpoint: [CrispASR audio tools](#crispasr-audio-tools--checkpoint-after-01368)
 (after [owned Source Editor Apply, 0.13.68](#owned-source-editor-apply--01368-checkpoint)). The active product
 roadmap is [PLAN.md](../PLAN.md); the broader accepted scope is

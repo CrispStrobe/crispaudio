@@ -5,6 +5,16 @@ export interface CutMedia {
   kind: CutKind;
   name: string;
   url?: string;
+  /** File clock in picture frames per second, independent of the PCM sample rate. */
+  sourceRate?: number;
+  sourceStart?: number;
+  sourceDropFrame?: boolean;
+  reel?: string;
+  duration?: number;
+  sampleRate?: number;
+  channels?: number;
+  width?: number;
+  height?: number;
 }
 export interface CutItem {
   name: string;
@@ -22,12 +32,16 @@ export interface CutTrack {
 }
 export interface CutTimeline {
   name: string;
-  /** OTIO order, bottom picture track first. */
+  /** Background picture track first. */
   tracks: CutTrack[];
   media: CutMedia[];
   markers: {name: string; start: number; duration: number}[];
   duration: number;
   globalStart: number;
   frameRate?: number;
+  dropFrame?: boolean;
+  sampleRate?: number;
+  width?: number;
+  height?: number;
   warnings: string[];
 }

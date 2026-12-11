@@ -65,7 +65,7 @@ requires adequate disk space; wider paging/import rewrites remain deferred.
 
 ## OTIO cut exchange
 
-Open **File → Delivery → OTIO timeline exchange**. Keep a native CrispAudio
+Open **File → Delivery → Timeline exchange**. Keep a native CrispAudio
 project for the complete mix, graphics and source history. A plain `.otio`
 file contains edit decisions and references. It can reveal local paths. It
 does not include the referenced recordings.
@@ -115,7 +115,7 @@ tracks. Unlinked audio becomes a missing reference. Retimed derivatives are
 ordinary clips. FX, gain, pan, automation, routing, fades, transitions, solo,
 composition, titles, captions, take comps and transcripts are omitted.
 
-### Verification
+### OTIO verification
 
 After `npm ci`, install `opentimelineio==0.18.1` in a Python test environment
 and run `python scripts/verify-otio.py`. This optional check loads both
@@ -125,6 +125,62 @@ is tracked in [IX-12](TIMELINE_INTERCHANGE.md#ix-12--external-acceptance).
 
 Schema reference: [OpenTimelineIO serialized data](https://github.com/AcademySoftwareFoundation/OpenTimelineIO/blob/main/docs/tutorials/otio-serialized-schema.md).
 Apple codec preset: [ProRes 422/LPCM](https://developer.apple.com/documentation/avfoundation/avassetexportpresetappleprores422lpcm).
+
+## Final Cut Pro 7 XML
+
+Use **File → Delivery → Timeline exchange → Import FCP 7 XML** for an
+`.xml` or `.xmeml` document. This profile targets flat cuts in the older
+interchange format used by Premiere and Resolve. Modern `.fcpxml` and
+`.fcpxmld`, Premiere projects and Resolve projects require separate readers.
+
+1. Choose the sequence if the file contains several. Each selection starts a
+   fresh review. If a nested edit or transition prevents reading a sequence,
+   select another or export a simplified copy in the source editor.
+2. Review timing, markers, track states and media. Use an empty project to
+   retain the source sequence clock. A project with its own clock keeps it.
+   Use **Import audio and markers only** for a sound pass on a mixed edit.
+   Reported camera and recorder timecodes describe the file origin. The trim
+   is relative to that origin, so a two-hour source clock and a two-second
+   trim start playback two seconds into the selected recording.
+3. Confirm existing media or choose files. An XML path never opens media.
+   Relink a joined stereo pair once with a two-channel recording. Channel
+   mismatches or a file shorter than the required edit block Apply. Desktop
+   video selection adds no automatic audio. In a browser use already loaded
+   picture or import sound only.
+4. **Save review report** downloads optional JSON for the current snapshot.
+   **Add as new tracks** applies once. Cancel discards staged choices. Changes
+   to the project, source map, playback or recording invalidate the review.
+5. For the return trip choose **Review cut exchange → Export format → Final
+   Cut Pro 7 XML · xmeml v5**. Review the warnings and save the report before
+   **Save FCP 7 XML**. XML may include absolute paths. Reports can contain
+   source, track and clip names. Review both before sharing. Browser-picked
+   media without a local path is exported offline and needs relinking.
+
+**Timing matters.** XML uses whole frames in this profile. At 25 fps a 3.010 s
+placement and 2.010 s trim round to 3 s and 2 s. Each moves 480 samples earlier
+at 48 kHz. Check the signed differences in the review. OTIO retains those
+subframe edits. Disappearing cuts, gaps or ranges, source overruns and unequal
+mixed-rate intervals block XML export. Select OTIO from the same format menu
+if the XML review cannot represent a cut. No conversion alters the original
+edit or media.
+
+**Supported subset.** Reused file IDs, linked or independent audio and
+picture, matching linked stereo pairs, gaps, point and range markers, reel
+names, sequence and file clocks, NTSC rates and drop-frame labels are covered.
+Mixed mono and stereo clips use separate output lanes. Review track names,
+mute and visibility, link groups and the final gap in the receiving editor.
+Some readers ignore them. The OTIO export omissions also apply to XML.
+Import excludes transitions, nested cuts, speed changes, unresolved channel
+splits and nonzero timing offsets outside the supported clocks. XML frame
+positions take precedence over Premiere ticks, with an explicit warning.
+
+The XML reader accepts at most 8 MiB, 64 levels, 200,000 elements and 128
+sequences. A selected edit is limited to 128 physical tracks, 10,000 physical
+clip items, 512 media choices, 2,000 markers and seven days of edit time.
+Sequence and file timecode origins must fit one day. Export link groups
+are limited to 64 physical members. The report and preview retain up to 64
+warnings including a truncation notice. See the [verification matrix](TIMELINE_INTERCHANGE.md#verification-matrix)
+for what has been checked in independent software.
 
 ## Regions, naming and summing stems (local 0.11.0)
 

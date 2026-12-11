@@ -1,3 +1,4 @@
+import {withFrameRate, frameRateLabel} from '../../lib/interchange/projectClock';
 import {selectPictureTimelineTrack} from '../../lib/trackSelection';
 import {ToolButton} from '../common/ToolButton';
 import {syncPictureScroll} from '../../lib/pictureScroll';
@@ -38,7 +39,7 @@ export function PictureTrackControls(){
       </div></details>)}
       <details data-picture-format-section className="rounded border border-gray-700 p-2"><summary className="min-h-11 flex items-center cursor-pointer text-sm">{t('picture.format')}</summary><div className="space-y-2">
       {(['width','height'] as const).map(key=><label key={key} className="flex justify-between items-center text-sm">{t(`picture.${key}`)}<NumberField disabled={!!video.locked} label={t(`picture.${key}`)} min={16} step={2} value={video[key]??(key==='width'?1920:1080)} onCommit={value=>{if(value>7680||value%2||!Number.isInteger(value))return false;update({[key]:value});return true;}}/></label>)}
-      <label className="flex justify-between items-center text-sm">{t('picture.fps')}<NumberField disabled={!!video.locked} label={t('picture.fps')} min={1} step={.001} value={useProjectStore.getState().project.frameRate??25} onCommit={value=>{if(value>120||useUIStore.getState().timelineRecording||useProjectStore.getState().project.id!==openedProject.current)return false;const state=useProjectStore.getState();useProjectStore.setState({project:{...state.project,frameRate:value}});return true;}}/></label>
+      <label className="flex justify-between items-center text-sm">{t('picture.fps')}<NumberField disabled={!!video.locked} label={t('picture.fps')} min={1} step={.001} value={frameRateLabel(useProjectStore.getState().project.frameRate??25)} onCommit={value=>{if(value>120||useUIStore.getState().timelineRecording||useProjectStore.getState().project.id!==openedProject.current)return false;const state=useProjectStore.getState();useProjectStore.setState({project:withFrameRate(state.project,value)});return true;}}/></label>
       </div></details>
     </fieldset>
     <InfoButton label={t('picture.tracks')}>{t('picture.stackHelp')}</InfoButton>

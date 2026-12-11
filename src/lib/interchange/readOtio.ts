@@ -1,3 +1,4 @@
+import {supportsDropFrame} from './xmemlTime';
 import type {CutKind, CutMedia, CutTimeline, CutTrack} from './model';
 
 export const OTIO_MAX_BYTES = 8 * 1024 * 1024;
@@ -108,6 +109,13 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
     tracks: [], media: [], markers: [], warnings: [],
   };
   if (global && global.rate <= 120) result.frameRate = global.rate;
+  function dropFlag(value: unknown, fps?: number) {
+    if (value === undefined) return;
+    if (typeof value !== 'boolean' || (value && !supportsDropFrame(fps))) invalid();
+    return value;
+  }
+  const settings = node(node(timeline.metadata ?? {}).crispaudio ?? {});
+  result.dropFrame = dropFlag(settings.drop_frame, result.frameRate);
   const markers = array(stack.markers ?? []);
   if (markers.length > 2000) limit();
   for (const value of markers) {
@@ -121,13 +129,33 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
   }
 
   const mediaByURL = new Map<string, CutMedia>();
-  function mediaKey(ref: Node, kind: CutKind, clipName: string) {
+  function mediaKey(ref: Node, kind: CutKind, clipName: string,
+    available: ReturnType<typeof range> | undefined, clipRate: number) {
     const url = ref.OTIO_SCHEMA === 'ExternalReference.1' ? string(ref.target_url, '', 8192) : '';
-    const identity = kind + ':' + url;
+    const data = node(node(ref.metadata ?? {}).crispaudio ?? {});
+    const reel = string(data.reel) || undefined;
+    const rate = available?.start.rate ?? clipRate;
+    const sourceRate = data.source_rate ?? (rate <= 120 ? rate : undefined);
+    if (sourceRate !== undefined && (typeof sourceRate !== 'number' || !Number.isFinite(sourceRate) ||
+      sourceRate < 1 || sourceRate > 120)) invalid();
+    const sourceDropFrame = dropFlag(data.drop_frame, sourceRate);
+    const sourceStart = available?.start.seconds;
+    function positive(value: unknown) {
+      if (value === undefined) return;
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) invalid();
+      return value;
+    }
+    const fields = kind === 'Audio'
+      ? {sampleRate: positive(data.sample_rate), channels: positive(data.channels)}
+      : {width: positive(data.width), height: positive(data.height)};
+    const identity = JSON.stringify([kind, url, sourceStart, sourceRate, sourceDropFrame, reel, fields]);
     const found = url && mediaByURL.get(identity);
     if (found) return found.key;
     if (result.media.length >= 512) limit();
-    const entry: CutMedia = {kind, name: string(ref.name, clipName), key: 'media-' + result.media.length};
+    const entry: CutMedia = {
+      kind, name: string(ref.name, clipName), key: 'media-' + result.media.length,
+      ...fields, sourceRate, sourceStart, sourceDropFrame, reel, duration: available?.duration,
+    };
     if (url) {
       entry.url = url;
       mediaByURL.set(identity, entry);
@@ -196,7 +224,7 @@ export function readOtio(text: string, language: 'en' | 'de' = 'en'): CutTimelin
         }
         if (track.kind === 'Video' && result.frameRate === undefined && source.rate <= 120) result.frameRate = source.rate;
         const name = string(child.name, string(ref.name, 'Clip ' + (position + 1)));
-        const clip = {name, mediaKey: mediaKey(ref, track.kind, name), startTime: cursor,
+        const clip = {name, mediaKey: mediaKey(ref, track.kind, name, available, source.rate), startTime: cursor,
           sourceOffset: Math.max(0, offset), duration};
         const metadata = node(child.metadata ?? {});
         const link = string(node(metadata.crispaudio ?? {}).link_group);
