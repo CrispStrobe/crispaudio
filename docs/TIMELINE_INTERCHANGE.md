@@ -997,7 +997,15 @@ for physical acceptance.
 
 The Chromium playback test captures 228,000 stereo frames from a real-time
 AudioWorklet and compares them with a resident graph, including a delay
-across refills. It also drives the built editor through linking, save,
+across refills. A second input bypasses the mixer and carries an exact
+sample counter. Chromium can report the previous quantum's `currentFrame`
+near a graph update while both audio inputs continue. The check logs
+these events and requires the next timestamp to recover. Every counter
+sample must be consecutive and both audio channels must match the
+resident reference within the same tolerance. A separate run must
+detect a deliberate repeat at frame 48,000.
+
+The test also drives the built editor through linking, save,
 Undo, Redo and a seek near EOF. The export comparison reopens actual
 browser-private files at 44.1, 48 and 96 kHz. On Linux with Chromium 158
 the direct mix differed from Web Audio by at most 1.08 × 10⁻⁶ of full
