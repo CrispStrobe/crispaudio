@@ -63,6 +63,29 @@ recovery remains available. This is a folder package, not a ZIP archive or an
 exchange of installed external ASR executables/models. Very large media still
 requires adequate disk space; wider paging/import rewrites remain deferred.
 
+## Editable audio levels
+
+Open **File → Delivery → Timeline exchange**. Import an edit and check
+**Apply imported gain, fades and gain automation**. When supported settings
+are present this option starts checked. The counts refer to non-unity
+levels, individual fade edges and automation points. **Save review report**
+lists the values and the current choice. Uncheck the option for a dry edit.
+This can make a silent passage audible. Matched xmeml transitions and track
+mute remain in place. **Add as new tracks** still creates one undoable edit.
+
+| Format | Editable settings | What to check |
+| --- | --- | --- |
+| OTIO Clip.1 and Clip.2 | Clip gain, independent linear, exponential and S-curve fades, track volume and gain automation | These values are CrispAudio metadata. Other editors may ignore or discard them. |
+| FCPXML 1.9–1.11 input, 1.10 output | Static clip gain, whole-clip mono/stereo mute, independent linear fades that do not overlap | Confirm fade shape and silence after relinking. Volume keyframes, container fades and partial ramps are omitted with warnings. |
+| FCP 7 XML v4/v5 input, v5 output | Static Audio Levels and matched linear crossfades | Stereo channel levels must agree. Independent fade edges and animated gain are omitted. |
+| Linked, consolidated or embedded AAF | Dry cuts, gaps and source samples | No clip gain, mute by zero gain, fades or automation. Remove sensitive material before sharing. |
+
+**Review cut exchange** reports losses for each selected format, including
+portable combinations. The original recordings are unchanged. Pan, track
+fades, processing, sends, bus routing and master levels remain outside these
+mappings. Include a reference mix when the sound matters. If a native trim
+leaves a fade longer than the clip, export omits that edge with a warning.
+
 ## OTIO cut exchange
 
 Open **File → Delivery → Timeline exchange**. Keep a native CrispAudio
@@ -112,8 +135,20 @@ and use **Save OTIO cuts**. The exporter uses audio sample clocks, preserves
 picture order, start time, gaps, source offsets, stored mute/visibility,
 point markers and named regions. Overlapping clips on one lane become separate
 tracks. Unlinked audio becomes a missing reference. Retimed derivatives are
-ordinary clips. FX, gain, pan, automation, routing, fades, transitions, solo,
-composition, titles, captions, take comps and transcripts are omitted.
+ordinary clips. [Editable audio levels](#editable-audio-levels) use
+versioned clip and track metadata. Linear and step automation retain their
+timeline positions. Shaped segments keep their baked points and review
+handles. Overlap lanes each receive the original fader and automation.
+A changed source trim invalidates edge fades. Changed placement or trim
+also invalidates absolute gain automation on that track. The static levels
+remain. A surviving timeline summary can flag stripped child metadata.
+There is no reliable warning if a third party removes all metadata.
+
+Linear gain factors range from 0 to 4. Keep points in strictly increasing
+order with up to 10,000 per track and 50,000 per document. Gaps count
+toward the item limit and each offline clip needs its own reference.
+Picture transitions, solo, composition, titles, captions, take comps and
+transcripts are omitted.
 
 ### OTIO verification
 
@@ -189,8 +224,10 @@ overlaps. Check any warning about lost fades before saving.
 Import accepts a two-sided Cross Dissolve or a linear Cross Fade (0 dB)
 with adjacent transition boundaries and full source handles. Unsupported
 transitions, speed changes, nested edits and incomplete channel splits block
-this profile. The mix, routing and effect omissions described under OTIO
-still apply. CMX exports supported picture dissolves. OTIO and modern
+this profile. A single active, whole-clip Audio Levels filter transfers
+its linear factor from 0 through 3.98109. A higher export value reverts to
+unity with a warning. Check the [audio settings](#editable-audio-levels)
+before delivery. CMX exports supported picture dissolves. OTIO and modern
 FCPXML put overlapping cuts on separate lanes.
 
 The XML reader accepts at most 8 MiB, 64 levels, 200,000 elements and 128
@@ -230,6 +267,13 @@ A visible bottom picture layer forms the primary storyline. Audio-only sessions 
 gap with connected clips. Picture cuts must align to frames. A partial
 final frame adds a short, reported gap. Audio positions and source trims
 keep rational sample timing. The output is a standalone document.
+
+Static `adjust-volume` uses dB. Zero gain requires a known mono or stereo
+layout and uses a full-window channel mute. A finite −96 dB value remains
+finite. Check extremes in the destination editor. A partial mute or
+stacked clip and channel adjustments block import. A wrapper's static
+gain multiplies its contained audio. A trim through an unfinished fade
+does not restart it at the cut.
 
 A linked same-file A/V pair with matching clocks, name, enabled state and
 synchronized trims can retain split audio boundaries in one asset clip.

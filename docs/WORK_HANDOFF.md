@@ -1,5 +1,19 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · Editable audio levels
+
+- Start with [the Delivery matrix](DELIVERY.md#editable-audio-levels)
+  and the [render exercise](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
+  Check both schema variants, dry imports, mixed portable formats and Undo.
+  Do not bake gain into original PCM. A zero-gain clip can become audible
+  when a mapping is dropped.
+- Preserve the source trim guard for edge fades and placement guard for
+  absolute gain automation. Confirm unknown metadata versions and losses
+  appear in the review. Count gaps and repeated missing references on export.
+- Next compare actual FCPXML, xmeml and OTIO returns. Qualify AAF gain
+  separately with independent OperationGroup readers and existing sample
+  checks. Synchronized clips and selected multicam angles remain open.
+
 ### 11 December 2026 · Portable edits and streaming AAF
 
 - Start with [portable edit packages](DELIVERY.md#portable-edit-packages),
@@ -17,8 +31,7 @@
   regression covers the former size boundary. Run the optional maximum
   check for future codec changes. Test cancellation during verification,
   split-channel placement, handles and clock labels in a physical DAW.
-- Next implement static clip gain and fades with explicit loss reporting
-  and sample comparisons for IX-09. OTIOZ, OMF 2 and vendor returns remain
+- See IX-09a above for gain and fades. OTIOZ, OMF 2 and vendor returns remain
   open. Retain the separate Premiere expansion checks below.
 
 ### 11 December 2026 · Embedded AAF and nested Premiere edits

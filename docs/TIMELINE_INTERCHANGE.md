@@ -116,6 +116,10 @@ Local Linux checks on 11 December 2026. Each row covers only the stated path.
 
 | Path | Evidence | Remaining limits |
 | --- | --- | --- |
+| IX-09a audio render | [Chromium offline mixes](../scripts/verify-level-renders.py) cover 12 returns at 44.1, 48 and 96 kHz across both OTIO schemas and both XML formats. Compared 1,504,800 stereo frames with independent equations. Largest error below 1.6 × 10⁻⁷ of full scale locally. | Each reference contains only its format’s supported settings. Commercial playback and renders are open. |
+| OTIO levels | [OpenTimelineIO 0.18.1](../scripts/verify-otio.py) retained versioned metadata on four returns. Four one-sample source slips and four timeline moves triggered the expected omissions. | The OTIO library does not render these private settings. |
+| xmeml levels | [Adapter 1.0.0](../scripts/test-xmeml-levels.py) read 24 exported placements across 36 channel records. Six independent v4 imports and 12 mono rewrites passed. | Stereo rewrite loses reciprocal links. Independent fades are not transferred. |
+| FCPXML levels | [28 synthetic outputs](../scripts/test-fcpxml-levels.py) checked under each of the three DTDs. 84 validations, 168 audio placements, split A/V, connected audio, mute and one-sample fades. | DTD checks cover syntax. Test actual volume, mute and curve behavior in Final Cut. |
 | OTIO Clip.1 and Clip.2 ↔ CrispAudio | [Official-library check](../scripts/verify-otio.py) with OpenTimelineIO 0.18.1. Independent camera origin, gaps, markers, picture order, sample trims and both schemas. | Third-party retention of CrispAudio metadata is unverified. |
 | Independent xmeml v4 → CrispAudio | [Adapter check](../scripts/verify-xmeml.py) with otio-fcp-adapter 1.0.0. Second sequence, shared files, separate clocks and region. | Flat cuts only. |
 | Four upstream XML subsets → CrispAudio | 112 physical clip items became 76 logical cuts, including 37 linked A/V pairs. Start, duration and relative source offset agreed with the adapter within 10 ns. | In-memory subsets of three Premiere examples and one Hiero example. Excluded edits were removed before the comparison. Whole files and actual applications are unqualified. |
@@ -493,6 +497,35 @@ handling and sha2 0.10.9 for hashing.
   packaged content and prevent extraction outside the selected directory.
 
 ### IX-09 — Advanced mappings
+
+**IX-09a · [Editable audio levels](DELIVERY.md#editable-audio-levels)** uses
+the shared cut model and existing Delivery review. The independent PCM
+test writes each edit, reads it, applies it to a fresh project and calls
+`TimelineEngine.renderMixRange` in Chromium. Python computes expected
+values from integer sample indices, without using the app's envelope
+functions. The test exercises unequal stereo channels, boosts, attenuation,
+zero gain, edge ramps, gaps, a fader and linear and step automation.
+The automated threshold is 0.00001 of full scale per sample.
+
+With the test dependencies above and Playwright Chromium installed, run
+
+```sh
+python3 scripts/test-xmeml-levels.py
+python3 scripts/test-fcpxml-levels.py
+python3 scripts/compare-levels.py --self-test
+python3 scripts/verify-level-renders.py --output Levels
+python3 scripts/compare-levels.py Levels/fcpxml-48000-reference.wav returned.wav
+```
+
+Use a new directory. Relink the matching `stereo-<rate>.wav` in the editor.
+Start with `fcpxml-48000.fcpxml`, 25 fps. Render exactly two seconds from
+zero as interleaved 24-bit stereo PCM without normalization, extra gain,
+dither or effects. Check the quiet first clip, the boost at 0.48 s, the
+mute at 1 s and the return at 1.52 s. Compare to the matching format and
+rate. Both OTIO schemas share the OTIO reference. Then move an edge by
+one sample and check that the comparator detects a difference in audible
+content. Record the editor, platform, relink steps and actual results.
+Keep unsupported real-editor mappings open until a return is measured.
 
 - Add transitions, automation, opacity, transforms, retiming, reverse, freeze
   frames, captions and SRT/VTT sidecars, titles, multicam choices and nested

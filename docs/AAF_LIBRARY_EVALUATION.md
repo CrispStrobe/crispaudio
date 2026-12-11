@@ -7,6 +7,14 @@ the [Python converter](../scripts/aaf_exchange.py) and the
 writer. The existing OTIO AAF adapter uses the same pyaaf2 binary reader as
 the converter.
 
+The [IX-09a audio settings](DELIVERY.md#editable-audio-levels) transfer
+through OTIO and selected XML profiles. The AAF profile still uses dry PCM.
+Delivery reports omitted clip gains, fade edges, faders and automation.
+The optional Python OTIO converter also flags dropped level metadata.
+For zero gain, check audible content and privacy before sending media.
+A future AAF gain implementation needs independent operation and parameter
+checks as well as PCM and DAW returns.
+
 ## Reproduce
 
 Use Python 3.12, Git and Rust 1.95 or newer. The first Cargo build fetches

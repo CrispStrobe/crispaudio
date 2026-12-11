@@ -134,7 +134,10 @@ xmeml and [modern FCPXML](DELIVERY.md#modern-final-cut-pro-xml), relinks
 selected media and adds tracks in one Undo step. The
 [independent checks](TIMELINE_INTERCHANGE.md#verification-matrix) cover
 basic xmeml dissolves, Premiere source ticks, FCPXML connected lanes and
-sample-level timing. Compare real editor returns against the generated
+sample-level timing. [IX-09a](DELIVERY.md#editable-audio-levels) adds
+reviewed gains, fades and OTIO track envelopes. Twelve Chromium stereo
+renders cover both XML and both OTIO profiles at three rates.
+Compare real editor returns against the generated
 slate and stereo reference.
 
 [CMX 3600](DELIVERY.md#cmx-3600-picture-edls) adds explicit EDL frame
