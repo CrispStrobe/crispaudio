@@ -124,11 +124,11 @@ export async function encodeSourceChannelsWav(channels:Float32Array[],sampleRate
 /**
  * Stream an immutable mono/stereo source through the existing float encoder.
  * Each pull transfers one frame-aligned block. The first includes the 56-byte
- * RIFF/fact header for the entire recording. Each result owns its buffer, so
- * consumers can transfer or retain it before requesting the next block.
+ * RIFF/fact header for the entire recording. By default each result owns its
+ * buffer. Borrowed blocks are valid only until the next pull.
  */
 export async function* sourceWavBlocks(
-  buffer: AudioBuffer, signal: AbortSignal,
+  buffer: AudioBuffer, signal: AbortSignal, ownership: 'owned' | 'borrowed' = 'owned',
 ): AsyncGenerator<Uint8Array<ArrayBuffer>> {
   signal.throwIfAborted();
   const { length, sampleRate, numberOfChannels } = buffer;
@@ -141,18 +141,39 @@ export async function* sourceWavBlocks(
     throw new Error('Invalid float WAV source or RIFF size');
   }
   const blockFrames = Math.floor((1024 * 1024 - header) / stride);
+  let reusable: ArrayBuffer | undefined;
   for (let start = 0; start < length; start += blockFrames) {
     signal.throwIfAborted();
     const frames = Math.min(blockFrames, length - start);
-    const channelData = Array.from({ length: numberOfChannels }, (_, c) => {
-      const block = new Float32Array(frames);
+    const copy = (block: Float32Array<ArrayBuffer>, c: number) => {
       if (buffer.copyFromChannel) buffer.copyFromChannel(block, c, start);
       else {
         const samples = buffer.getChannelData(c);
         if (samples.length !== length) throw new Error('Truncated WAV channel');
         block.set(samples.subarray(start, start + frames));
       }
-      return block.buffer;
+    };
+    if (start) {
+      // No repeated RIFF header or slice. Pack both planes into a single
+      // transferable and reuse the returned bytes after the sink releases them.
+      const size = frames * stride;
+      const pcm: ArrayBuffer = reusable?.byteLength === size ? reusable : new ArrayBuffer(size);
+      for (let c = 0; c < numberOfChannels; c++) {
+        copy(new Float32Array(pcm, c * frames * 4, frames), c);
+      }
+      const result = await runCodec({type: 'float-block', pcm, channels: numberOfChannels}, [pcm], signal);
+      signal.throwIfAborted();
+      if (result.type !== 'encoded' || result.bytes.byteLength !== size) {
+        throw new Error('Unexpected WAV block response');
+      }
+      yield new Uint8Array(result.bytes);
+      if (ownership === 'borrowed') reusable = result.bytes;
+      continue;
+    }
+    const channelData = Array.from({ length: numberOfChannels }, (_, c) => {
+      const channel = new Float32Array(frames);
+      copy(channel, c);
+      return channel.buffer;
     });
     const result = await runCodec({
       type: 'wav', mode: 'ieee-float', channelData, sampleRate, bitDepth: 32,
@@ -161,16 +182,11 @@ export async function* sourceWavBlocks(
     if (result.type !== 'encoded' || result.bytes.byteLength !== header + frames * stride) {
       throw new Error('Unexpected WAV block response');
     }
-    // Each worker reply is a standalone float WAV. Keep just one header and
-    // replace its block lengths with the preflighted totals before yielding.
-    if (start === 0) {
-      const view = new DataView(result.bytes);
-      view.setUint32(4, dataBytes + header - 8, true);
-      view.setUint32(44, length, true);
-      view.setUint32(52, dataBytes, true);
-      yield new Uint8Array(result.bytes);
-    } else {
-      yield new Uint8Array(result.bytes.slice(header));
-    }
+    // Replace the first block's lengths with the preflighted totals.
+    const view = new DataView(result.bytes);
+    view.setUint32(4, dataBytes + header - 8, true);
+    view.setUint32(44, length, true);
+    view.setUint32(52, dataBytes, true);
+    yield new Uint8Array(result.bytes);
   }
 }

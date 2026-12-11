@@ -114,7 +114,7 @@ export function reviewOtioz(
 
   async function* wavBlocks(buffer: AudioBuffer, signal: AbortSignal) {
     try {
-      yield* sourceWavBlocks(buffer, signal);
+      yield* sourceWavBlocks(buffer, signal, 'borrowed');
     } catch (error) {
       signal.throwIfAborted();
       throw new Error('otio.otiozSource', {cause: error});

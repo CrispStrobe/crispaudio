@@ -45,7 +45,7 @@ if (!isMainThread) {
           for (let i = 0; i < dest.length; i++) dest[i] = sample(start + i, channel);
         },
       };
-      const stream = sourceWavBlocks(source, new AbortController().signal);
+      const stream = sourceWavBlocks(source, new AbortController().signal, 'borrowed');
       if (minutes === 240) {
         await assert.rejects(stream.next(), /RIFF size/);
         assert.equal(reads, 0);

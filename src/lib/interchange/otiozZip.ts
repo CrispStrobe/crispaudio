@@ -95,6 +95,7 @@ function makeChecksum(signal: AbortSignal) {
 
 type Block = Uint8Array<ArrayBuffer>;
 type StreamMember = {name: string; size: number; blocks: AsyncIterable<Block>};
+/** Consume or copy data before resolving. WAV storage can be reused on the next pull. */
 export type OtiozSink = (kind: 'header' | 'data' | 'crc' | 'index', offset: number, bytes: Block) => Promise<void>;
 
 /** STORE requires a checksum before the payload. Fill it in once per member

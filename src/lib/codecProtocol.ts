@@ -2,6 +2,7 @@
 export type CompressedFormat = 'mp3' | 'aac' | 'opus' | 'flac';
 
 export type CodecJob =
+  | { type: 'float-block'; pcm: ArrayBuffer; channels: number }
   | { type: 'wav'; channelData: ArrayBuffer[]; sampleRate: number; bitDepth: number; mode: 'mono-float' | 'multichannel-pcm' | 'ieee-float'; dither?: boolean }
   | { type: 'encode'; pcm: ArrayBuffer; channels: number; sampleRate: number; format: CompressedFormat; bitrateKbps: number }
   | { type: 'decode'; bytes: ArrayBuffer };

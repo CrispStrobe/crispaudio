@@ -564,7 +564,11 @@ unless the user requests verified originals with LinearTimeWarp.
 - **3 · PCM encoding.** [Pull Float32 blocks](../src/lib/wavExport.ts) from
   the existing codec worker, up to 1 MiB including the first RIFF/fact
   header. Preserve stereo interleaving, headroom and the original frame
-  count. Reuse the same stream writer for browser and desktop saves.
+  count. The first block supplies the only WAV header. Later blocks pass
+  one planar buffer to the worker, which returns the same allocation with
+  interleaved samples. The worker clears its scratch space after each use.
+  The shared ZIP writer recycles borrowed PCM only after the sink finishes.
+  Other callers own each returned block by default.
 - **4 · PCM decoding.** Store only archive ranges for WAVs. Check all CRCs,
   headers, reference bounds and the aggregate 128 MiB decoded PCM budget
   before allocating audio. The second pass decodes at most 262,144 samples
@@ -604,6 +608,38 @@ on Node 24. Generate stereo 48 kHz samples on demand over 10, 30, 60 and
 120 minutes, check every sample and discard the blocks. The four-hour
 case must fail before reading audio. The peak RSS reported here covers
 Node and its worker only. This test bypasses the archive admission check.
+
+**IX-08f.6 · Browser memory**
+
+On Linux, run `python3 scripts/measure-otioz-memory.py --repeats 3` with
+the same Playwright setup. Each phase gets a fresh Chromium instance.
+The script samples proportional set size (PSS) from `/proc` for the
+browser, renderer, GPU and network processes reported by Chromium. It
+waits 10 ms between scans. For each run, subtract the reading just after
+preparing the source or selecting the input file from the highest observed
+reading. This includes worker startup. Sampling can miss brief spikes.
+
+Median increases in MiB on Linux with Chromium 158.0.8127.0 over three
+runs per cell. The [baseline](https://github.com/CrispStrobe/crispaudio/commit/7e8a9a0a8ffa98e1b48c30be6bd88b64eca2009b)
+uses the same probe before enabling block reuse.
+
+| Archive bytes | Stream before | Stream after | Download before | Download after | Import before | Import after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8,357,597 | 30.9 | 12.8 | 41.3 | 24.1 | 34.4 | 34.6 |
+| 33,523,421 | 94.5 | 13.2 | 128.4 | 49.1 | 93.8 | 92.2 |
+| 67,077,853 | 120.7 | 13.0 | 181.5 | 82.2 | 111.6 | 122.2 |
+
+The stream test discards each block after checking offsets and sizes.
+It excludes native IPC and disk writes. The download retains a Blob and
+saves the file. Import decodes that file and verifies every sample. Its
+code was unchanged. The largest import ranged from 110.4 to 123.6 MiB
+before and 109.0 to 126.1 MiB after. These overlapping ranges give no
+evidence of an import improvement.
+
+For the largest stream after reuse the browser processes already used
+225.8 MiB at the median before encoding. Their median sampled peak was
+239.1 MiB. This probe omits the full editor, other tracks, waveform UI
+and desktop runtime. Keep the existing admission limits.
 
 Run `python3 scripts/verify-otioz.py --output Archives` with the OTIO and
 Playwright test environment. Move six edits, delete their source files and

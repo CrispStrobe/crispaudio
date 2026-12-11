@@ -163,8 +163,9 @@ export async function nearLimit({phase, frames}) {
   const stats = {reads: 0, bytes: 0, largest: 0, pcmBytes: 0, largestPCM: 0};
   const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function (job, ...args) {
-    if (job?.type === 'wav') {
-      const size = job.channelData.reduce((n, channel) => n + channel.byteLength, 0);
+    if (job?.type === 'wav' || job?.type === 'float-block') {
+      const size = job.type === 'float-block' ? job.pcm.byteLength :
+        job.channelData.reduce((n, channel) => n + channel.byteLength, 0);
       if (size > 1024 * 1024) throw Error('Unbounded WAV worker transfer');
       stats.pcmBytes += size;
       stats.largestPCM = Math.max(stats.largestPCM, size);

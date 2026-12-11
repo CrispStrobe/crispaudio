@@ -56,8 +56,11 @@ stream ZIP and WAV data in blocks up to 1 MiB. Desktop saves use private
 staging and a no-replace rename. Imports decode into the final AudioBuffers.
 IX-08f.5 reads ZIP64 size and offset fields within the 64 MiB limit.
 Exports remain ZIP32. Qualify ZIP64 output and choose how to store WAVs
-beyond RIFF32 before larger deliveries. IX-08f.6 still needs whole-editor
-memory measurements with long recordings and physical desktop save tests.
+beyond RIFF32 before larger deliveries. IX-08f.6 now measures isolated
+Chromium processes with [three archive sizes](scripts/measure-otioz-memory.py).
+The streaming producer reuses its PCM allocation after each acknowledged
+write. Whole-editor memory with long recordings and physical desktop saves
+remain open.
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.
 [IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain

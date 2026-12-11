@@ -17,9 +17,14 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   vi.mocked(runCodec).mockReset().mockImplementation(async (job, transfer) => {
-    if (job.type !== 'wav') throw new Error('Unexpected codec');
-    expect(job.mode).toBe('ieee-float');
-    expect(job.channelData.reduce((n, b) => n + b.byteLength, 0) + 56).toBeLessThanOrEqual(1024 * 1024);
+    if (job.type === 'wav') {
+      expect(job.mode).toBe('ieee-float');
+      expect(job.channelData.reduce((n, b) => n + b.byteLength, 0) + 56).toBeLessThanOrEqual(1024 * 1024);
+    } else if (job.type === 'float-block') {
+      expect(transfer).toHaveLength(1);
+      expect(transfer[0]).toBe(job.pcm);
+      expect(job.pcm.byteLength).toBeLessThanOrEqual(1024 * 1024);
+    } else throw new Error('Unexpected codec');
     worker.postMessage.mockClear();
     await worker.onmessage({ data: structuredClone({ ...job, id: 1 }, { transfer }) });
     const [reply, buffers] = worker.postMessage.mock.calls[0];
@@ -101,4 +106,52 @@ it('rejects RIFF overflow and truncated channel or worker data', async () => {
   expect(runCodec).not.toHaveBeenCalled();
   vi.mocked(runCodec).mockResolvedValueOnce({ type: 'encoded', bytes: new ArrayBuffer(56) });
   await expect(sourceWavBlocks(buffer, signal).next()).rejects.toThrow('Unexpected WAV block');
+});
+
+it.each(['owned', 'borrowed'] as const)('respects %s storage across full blocks and a short tail', async ownership => {
+  const frames = (1024 * 1024 - 56) / 8;
+  const source = recording(3 * frames + 7);
+  const reference = Buffer.from(encodeAudioBufferToWav(source, 32, true));
+  const stream = sourceWavBlocks(source, new AbortController().signal, ownership);
+  const blocks: Uint8Array[] = [];
+  const saved: Buffer[] = [];
+  for await (const part of stream) {
+    blocks.push(part);
+    saved.push(Buffer.from(part));
+  }
+  expect(blocks).toHaveLength(4);
+  const calls = vi.mocked(runCodec).mock.calls;
+  expect(calls.map(([job]) => job.type)).toEqual(['wav', 'float-block', 'float-block', 'float-block']);
+  // The mock actually transfers (detaches) both ways. Only borrowed storage
+  // of exactly the right length should cross back into the worker.
+  expect(calls[2][1][0] === blocks[1].buffer).toBe(ownership === 'borrowed');
+  expect(blocks[1].byteLength).toBe(ownership === 'borrowed' ? 0 : frames * 8);
+  expect(blocks[2].byteLength).toBe(frames * 8);
+  expect(blocks[3].byteLength).toBe(56);
+  if (ownership === 'owned') expect(Buffer.concat(blocks).equals(reference)).toBe(true);
+  expect(Buffer.concat(saved).equals(reference)).toBe(true);
+});
+
+it('continues when a sink transfers a borrowed block away before the next pull', async () => {
+  const source = recording(4 * (1024 * 1024 - 56) / 8);
+  const saved: Buffer[] = [];
+  for await (const part of sourceWavBlocks(source, new AbortController().signal, 'borrowed')) {
+    saved.push(Buffer.from(structuredClone(part.buffer, {transfer: [part.buffer]})));
+  }
+  expect(Buffer.concat(saved).equals(Buffer.from(encodeAudioBufferToWav(source, 32, true)))).toBe(true);
+});
+
+it.each([[1, 0], [2, 12], [3, 12], [1, 1024 * 1024 + 4]])(
+  'rejects invalid continuation layout with %i channels and %i bytes', async (channels, size) => {
+    worker.postMessage.mockClear();
+    await worker.onmessage({data: {id: 9, type: 'float-block', channels, pcm: new ArrayBuffer(size)}});
+    expect(worker.postMessage).toHaveBeenCalledWith(
+      {id: 9, type: 'error', message: 'Invalid float PCM block'}, []);
+  });
+
+it('refuses a truncated continuation instead of writing a partial file', async () => {
+  const stream = sourceWavBlocks(recording(200000), new AbortController().signal, 'borrowed');
+  await stream.next();
+  vi.mocked(runCodec).mockResolvedValueOnce({type: 'encoded', bytes: new ArrayBuffer(4)});
+  await expect(stream.next()).rejects.toThrow('Unexpected WAV block response');
 });
