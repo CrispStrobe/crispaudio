@@ -151,6 +151,14 @@ and the [Premiere time object](https://ppro-scripting.docsforadobe.dev/other/tim
 
 ### EDL, AAF and container checks
 
+On 11 December 2026 the [Linux interchange job](https://github.com/CrispStrobe/crispaudio/actions/runs/48757499314/job/149888625967)
+at `4b63063` passed 22 Python tests and the English and German Delivery
+exercise in Chromium 151.0.7922.34. This included the CMX dissolve and
+reverse-direction example, sample-accurate linked AAF, trimmed PCM,
+FCPXML compound timing and reopening both package modes. The optional
+full-day check below adds a comparison at every minute for all ten
+rate and frame-numbering combinations.
+
 Use a Python 3.12 virtual environment and a checkout with `npm ci`. These
 commands use generated fixtures, the production TypeScript modules and
 separate adapter packages. Check the **Editorial interchange** and
@@ -161,6 +169,7 @@ python3 -m pip install opentimelineio==0.18.1 otio-cmx3600-adapter==1.0.0 pyaaf2
 python3 scripts/test-aaf-pcm.py
 python3 scripts/test-aaf-exchange.py
 python3 scripts/verify-edl-aaf.py
+node scripts/verify-edl-day.mjs
 python3 scripts/test-fcpxml-bundle.py
 python3 scripts/verify-fcpxml.py ModernXml.test_compound_trims ModernXml.test_bundle_reopen
 ```

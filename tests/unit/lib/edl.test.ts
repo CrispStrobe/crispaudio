@@ -66,7 +66,7 @@ describe('CMX 3600 picture lists', () => {
     const {document, warnings, reels} = writeEdl(source, 1);
     expect(reels.map(r => r.id)).toEqual(['CAMERA01', 'CAMER001']);
     expect(warnings.join(' ')).toMatch(/sound.*markers.*collisions/);
-    expect(document.match(/^\d{3}  BL /gm)).toHaveLength(2);
+    expect(document.match(/^\d{3} {2}BL /gm)).toHaveLength(2);
     expect(document).toContain('003  CAMERA01 V     C        01:06:42:04 01:06:42:04 00:06:42:03 00:06:42:03');
     expect(document).toContain('003  CAMER001 V     D 011');
     expect(document).not.toContain('Overlay');
