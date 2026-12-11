@@ -129,8 +129,14 @@ Use software fixtures first; external hardware and each platform need separate c
 ## 5. Session efficiency and delivery
 
 The [timeline interchange roadmap](TIMELINE_INTERCHANGE.md) extends this phase
-with IX-00–12. Start with sample-accurate OTIO and picture ordering, then exchange
-editable cuts, audio post-production sessions and selectively rendered media.
+with IX-00–12. [Delivery](DELIVERY.md#final-cut-pro-7-xml) now reviews OTIO and
+flat FCP 7 XML cuts, reports XML rounding, relinks selected media and adds
+tracks in one Undo step. The XML profile reads v4/v5 and writes v5. The
+[independent checks](TIMELINE_INTERCHANGE.md#verification-matrix) cover timing,
+layers and stereo pairing. Next, compare actual Premiere and Resolve round trips
+against a reference cut list and rendered picture and sound. Connected clips
+in modern FCPXML, AAF audio post and selectively rendered media remain separate
+milestones.
 
 - Searchable local file/region browser with cancellable audition; portable session
   templates; project snapshots/version comparison and useful navigation.

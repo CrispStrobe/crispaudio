@@ -6,8 +6,8 @@ interchange work extends session delivery and M8.
 ## Video and audio timeline interchange
 
 [Interchange roadmap, evidence and acceptance criteria](docs/TIMELINE_INTERCHANGE.md)
-covers editable cuts, sound post-production and selective rendering. Start with
-the existing reviewed OTIO exporter. Keep native CrispAudio projects authoritative.
+covers editable cuts, sound post-production and selective rendering.
+Keep native CrispAudio projects authoritative.
 Preserve frame and sample accuracy and report each unsupported mapping before Apply.
 
 | Task | Deliverable | Acceptance |
@@ -26,13 +26,19 @@ Preserve frame and sample accuracy and report each unsupported mapping before Ap
 | IX-11 | Editor integration | Qualify optional official APIs, CLI and web paths, including file-based fallback. |
 | IX-12 | External acceptance | Publish a versioned reader/writer matrix with real playback and sync results. |
 
-**First implementation, 11 December** — IX-01/02 now cover a flat
-[OTIO import and export profile](docs/DELIVERY.md#otio-cut-exchange) with
-media review, Undo, subframe audio timing and ordered picture layers. The
-[official reader check](scripts/verify-otio.py) is part of IX-00/12. Remaining
-work includes the Rust evaluation, independent editor fixtures, advanced
-mappings, external playback and rendered sync checks. Continue with both
-XML dialects, AAF and Premiere import.
+**11 December 2026** — The [OTIO profile](docs/DELIVERY.md#otio-cut-exchange)
+and [FCP 7 XML profile](docs/DELIVERY.md#final-cut-pro-7-xml) share the same
+project mapping, media review and one-step Undo. IX-03 reads flat xmeml v4/v5
+and writes v5. XML review shows rounding, including audio offsets. OTIO keeps
+subframe audio. Source and sequence clocks are independent. See the
+[verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
+for the tested subsets and reader limitations.
+
+**Next** — Verify real Premiere and Resolve returns, including linked stereo,
+tail length, muted tracks, J/L cuts and picture order. Follow with simple
+dissolves, tick-accurate audio qualification and a separate FCPXML profile.
+Rust evaluation, AAF, native Premiere import and rendered sync checks remain open.
+
 MPL-2.0 dependencies are accepted alongside MIT, BSD and Apache-2.0. Keep
 CrispAudio MIT and fulfil MPL obligations for covered files. The
 [licensing checklist](docs/TIMELINE_INTERCHANGE.md#licensing-and-provenance)
@@ -943,8 +949,8 @@ precision/tail limits remain explicit. Wider paging/codec rewrites stay deferred
 M8 delivery/interchange is implemented in local 0.9.1: per-export settings,
 solo track/bus stems, queue, media collection and reviewed cut-only OTIO export.
 See [delivery workflows and limits](docs/DELIVERY.md). Local validation passes and app/CLI 0.9.1
-are installed with recovery preserved. Queue persistence, pre-master summing stems,
-ZIP packaging and OTIO import are beyond this first interchange subset.
+are installed with recovery preserved. Later milestones add queue persistence,
+pre-master summing stems, OTIO import and FCP 7 XML. ZIP packaging is still open.
 M9 paging/codecs remains deferred by user preference; no rewrite starts implicitly.
 
 M10 foundation is implemented in local 0.9.2: saved constant tempo/signature,

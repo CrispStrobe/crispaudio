@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Review flat Final Cut Pro 7 XML edits in Delivery. Select a sequence in
+  xmeml v4/v5, relink media, keep stereo pairs together and export xmeml v5.
+  Save a JSON review report and check frame rounding before sharing.
+- Retain separate sequence and source timecodes, reel names and drop-frame
+  display metadata across project reopen and cut exchange. Use exact rates
+  behind the 23.976, 29.97 and 59.94 timeline controls.
+
 - Import flat OTIO cuts in Delivery with explicit media choices, an audio-only
   option for mixed edits and one-step Undo. Export Clip.1 or Clip.2 with correct
   picture order, subframe audio timing, timecode origin, markers and regions.
