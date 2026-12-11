@@ -535,10 +535,11 @@ stored files and the official adapter’s raw DEFLATE text members via
 `DecompressionStream`. Match contiguous local headers to directory records
 and verify all CRCs. Reject unrelated extra fields, descriptors, comments,
 ambiguous names and non-file entries.
-Cap encoded and expanded data at 64 MiB each. Check every active reference
+For resident imports cap encoded and expanded data at 64 MiB each. Check every active reference
 against the [RIFF header](../src/lib/interchange/otiozWav.ts) before
 coalescing aliases. Decoded Float32 samples require at most 128 MiB
 plus waveform data and optional speed derivatives. No paths are opened.
+Larger files use [linked import](#ix-08f22--linked-otioz-import).
 
 Apply adds new tracks and sources together. Export uses rendered copies
 unless the user requests verified originals with LinearTimeWarp.
@@ -569,7 +570,7 @@ unless the user requests verified originals with LinearTimeWarp.
   interleaved samples. The worker clears its scratch space after each use.
   The shared ZIP writer recycles borrowed PCM only after the sink finishes.
   Other callers own each returned block by default.
-- **4 · PCM decoding.** Store only archive ranges for WAVs. Check all CRCs,
+- **4 · Resident PCM decoding.** Store only archive ranges for WAVs. Check all CRCs,
   headers, reference bounds and the aggregate 128 MiB decoded PCM budget
   before allocating audio. The second pass decodes at most 262,144 samples
   per block into the final channels. Editor audio, waveforms and speed
@@ -585,7 +586,7 @@ unless the user requests verified originals with LinearTimeWarp.
   mirrored and sentinel trailers, offset-only extensions and disagreements
   above 32 and 53 bits.
 - **5–6 · Memory admission.** Browser downloads use ZIP32. They share the
-  64 MiB cap with all archive imports. See .19 below for desktop output.
+  64 MiB cap with resident imports. See .19 for desktop output and .22 for linked input.
   The [large recording checks](#ix-08f713--file-backed-recordings-and-large-output)
   cover file-backed excerpts, RF64 encoding, ZIP64 streaming and recovery.
 
@@ -829,7 +830,7 @@ They cannot establish a safe session size on a 16 GB Mac.
 
 Use [Link entire recording to timeline](DELIVERY.md#link-an-entire-recording)
 to play long recordings through the main transport. The excerpt limit
-and the archive limit still apply to their original operations.
+and the browser download limit still apply to their original operations.
 
 | Package | Implementation | Boundary |
 | --- | --- | --- |
@@ -838,7 +839,7 @@ and the archive limit still apply to their original operations.
 | .16 | [Continuous mixer graph](../src/audio/engine/TimelineEngine.ts) | Web Audio playback, excluding native inserts |
 | .17 | [Block mixdown](../src/lib/streamingMixdown.ts) for project or range | Built-in effects and routing with retained state. Native inserts excluded |
 | .18 | [Verified links](../src/lib/pcmLinks.ts) for save, reopen and recovery | User supplies missing files before the arrangement is installed |
-| .19 | Automatic RIFF or RF64 for linked stereo mixdown | Desktop WAV and OTIOZ up to 64 GiB. Downloads and archive imports keep their separate limits |
+| .19 | Automatic RIFF or RF64 for linked stereo mixdown | Desktop WAV and OTIOZ up to 64 GiB. Downloads up to 64 MiB, linked imports up to 64 GiB |
 | .20 | Reproducible engine, editor and export checks | Physical devices, long listening sessions and storage pressure remain open |
 
 **Scheduling.** Each recording uses its existing eight-page cache. The
@@ -971,6 +972,46 @@ source. No source path or link fingerprint is stored in the archive.
 Use the mix writer for processed audio. The OTIOZ timeline remains an
 editable cut list. The 512 WAV and 8 MiB timeline limits still apply.
 The in-memory importer and browser downloads retain the 64 MiB limit.
+
+### IX-08f.22 · Linked OTIOZ import
+
+[Open a packed edit](DELIVERY.md#reopen-a-packed-edit) above 64 MiB as
+links into one selected file. [The ZIP reader](../src/lib/interchange/otiozZip.ts)
+limits archive and expanded sizes separately to 64 GiB, with at most
+512 stored WAVs, an 8 MiB edit and single-disk ZIP32 or ZIP64 records.
+Text members can use raw DEFLATE. Check their compressed sizes before
+inflating. Parse WAV and RF64 headers and validate all cut bounds and
+references before scanning the recordings. The archive index is private
+to the scan until every member passes.
+
+[Staging](../src/lib/interchange/readOtioz.ts) feeds the raw PCM blocks
+to the ZIP CRC, SHA-256 identity and peak scan in one pass. Check the
+CRC over the rest of each member too, including padding and metadata.
+Each explicit file slice is at most 1 MiB. Aliases share one source.
+All linked members of an archive share eight decoded pages of 131,072
+frames each (up to 8 MiB total). At most 8,000 min/max pairs per member
+add at most 31.25 MiB for 512 overviews. These are separate budgets
+from the edit, peak persistence, temporary buffers, playback queue and
+browser overhead. No whole recording is decoded for a linked import.
+LinearTimeWarp derivatives still have a 64 MiB total output budget and
+64-clip limit. Read the source window in blocks for each 2,048 output
+frames and clamp the filter to the approved trim.
+
+[Project and recovery links](../src/lib/pcmLinks.ts) add the member key
+to the existing identity. Relinking checks the requested header first,
+then verifies the package and matches every requested key and identity
+it can supply. A selected extracted WAV must pass the same PCM check.
+Neither path stores an external archive location.
+
+[Unit and editor tests](../tests/unit/lib/linkedOtiozImport.test.ts)
+cover aliases, peak cache hits, changed payloads and metadata, page
+eviction, cancellation, speed and recovery. The [large browser check](../scripts/verify-linked-otioz.py)
+checks a 4,294,970,093-byte archive in Chromium after OpenTimelineIO
+and Python read it. Check both ends of the RF64 member and a second
+member whose offset needs ZIP64. Repeat after project and IndexedDB
+recovery, with one archive selection each. Run with `--large` for sparse
+input or add `--native` for the actual desktop queue. The admission
+ceiling is not a measurement at 64 GiB.
 
 **Identity and recovery.** Only projects containing links use version 6.
 Each link stores its label, PCM format, channel count, clock, frame count

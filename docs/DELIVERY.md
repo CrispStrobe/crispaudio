@@ -772,10 +772,10 @@ together. It supports up to 512 WAVs and 64 GiB including the timeline.
 A progress bar tracks writes. Keep the original files connected until
 the save completes. A changed recording cancels the save.
 
-**CrispAudio can reopen archives up to 64 MiB.** Above this size, check
-the receiving editor's ZIP64 and RF64 support before delivery. Keep the
-CrispAudio project and originals. Browser downloads use loaded audio
-only and have the same 64 MiB limit as imports.
+**Import** accepts archives up to 64 GiB. Above 64 MiB, CrispAudio links
+to the recordings inside the selected archive. Check the receiving
+editor's ZIP64 and RF64 support before delivery. Browser downloads
+use loaded audio only and remain limited to 64 MiB.
 
 **Every included recording is audible outside the edit.** A short cut can
 include a whole interview. Muting a clip, disabling a track or lowering
@@ -807,13 +807,24 @@ which other editors may ignore.
    rendering. For a rendered copy the effect is already in the audio.
    Choose **Add as new tracks** or **Cancel**. Undo removes the edit in
    one step. As with ordinary imports, the source pool retains audio for Redo.
-4. Save the project to keep these recordings. Even a linked project embeds
-   the imported audio because archive members have no external file paths.
-   A new OTIOZ export can carry them to a second machine.
+4. **At or below 64 MiB**, the imported WAVs are loaded into memory.
+   Saving a project embeds them, even in linked mode.
+5. **Above 64 MiB**, keep the archive with your linked project. The
+   first scan checks every recording and builds its waveform. Watch
+   the progress bar or cancel before applying. While editing, keep
+   the archive on a connected drive. Closing a project releases the
+   file access.
+6. On reopen or recovery, select the archive again. A renamed copy
+   works. CrispAudio checks all matching recordings in one selection.
+   You can also choose each exact extracted WAV or RF64 file. If the
+   audio has changed, select the original or cancel. The saved links
+   alone cannot recover missing audio.
 
 Use OTIOZ 1.0.0 with a flat audio edit and up to 512 mono or stereo WAVs
-at 8–192 kHz. On import the ZIP and expanded contents each have a 64 MiB limit.
-The timeline limit is 8 MiB. The reader accepts signed 16-, 24- and 32-bit
+at 8–192 kHz. The ZIP and its expanded contents each have a 64 GiB limit.
+The timeline limit is 8 MiB. Large archives require Web Crypto in a
+secure context. The scan can take several minutes. The desktop app
+can package these links again. The reader accepts signed 16-, 24- and 32-bit
 PCM and 32-bit float. Web Audio stores samples as Float32, so low bits of
 32-bit integer PCM may round. The recording rate stays independent of the
 project rate. Every active reference must match a WAV under `media/` by
@@ -823,7 +834,7 @@ and cut bounds must agree with the recordings.
 Use the regular OTIO dialog and separately supplied media for external
 references, picture edits or other file formats. Small archives can use
 ZIP64 headers even for short recordings. CrispAudio accepts single-volume
-ZIP64 size and offset fields within the same 64 MiB import budget.
+ZIP64 size and offset fields. Linked imports support RF64 members.
 Compressed WAVs, nested directories, data descriptors and other ZIP
 extensions remain outside this profile. See [archive limits](TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery).
 

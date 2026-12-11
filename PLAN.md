@@ -53,8 +53,8 @@ in a single operation. Choose rendered audio or verified originals with
 editable constant speed on export. Both schemas pass the stereo mix checks.
 [IX-08f.1–4](docs/TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery)
 stream ZIP and WAV data in blocks up to 1 MiB. Desktop saves use private
-staging and a no-replace rename. Imports decode into the final AudioBuffers.
-IX-08f.5 reads ZIP64 size and offset fields within the 64 MiB limit.
+staging and a no-replace rename. Small imports decode into the final AudioBuffers.
+IX-08f.5 reads ZIP64 size and offset fields.
 IX-08f.6 measures isolated Chromium processes at
 [three archive sizes](scripts/measure-otioz-memory.py).
 [IX-08f.7–13](docs/TIMELINE_INTERCHANGE.md#ix-08f713--file-backed-recordings-and-large-output)
@@ -65,7 +65,7 @@ a second export after reload. The ZIP64 writer and Rust index checks
 pass independent fixtures. The explicit RF64 encoder passes four hours
 of stereo PCM. The [built editor](scripts/verify-pcm-regions.py) can
 preview and insert the end of a four-hour file. Independent excerpts
-are limited to 32 MiB each. Browser OTIOZ downloads and all imports
+are limited to 32 MiB each. Browser OTIOZ downloads and resident imports
 retain the 64 MiB cap.
 
 [IX-08f.14–20](docs/TIMELINE_INTERCHANGE.md#ix-08f1420--linked-timeline-audio)
@@ -91,8 +91,12 @@ and recovery v5.
 - **IX-08f.21a/b** · Linked playback and bounded mixdown share a
   [band-limited reader](src/lib/bandlimited.ts). [Signal tests](tests/unit/lib/timelineResampling.test.ts)
   cover fractional trims, alias rejection, impulse timing and seeks near
-  hour four. Follow with IX-08f.22 linked OTIOZ import, IX-09d selective
-  interchange renders and IX-06f large AAF.
+  hour four.
+- **IX-08f.22** · [Reopen a packed edit](docs/DELIVERY.md#reopen-a-packed-edit)
+  above 64 MiB via verified links to WAV or RF64 members. The linked
+  reader admits ZIP32 or ZIP64 up to 64 GiB. [Check](scripts/verify-linked-otioz.py)
+  the 4 GiB boundary, two recordings, project save, relink and recovery.
+  Follow with IX-09d selective interchange renders and IX-06f large AAF.
 
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.

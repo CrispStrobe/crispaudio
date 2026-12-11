@@ -22,10 +22,11 @@
   another app, window closure and drive removal. Verify the old file,
   cleanup, retry and platform folder grants. Repeat on a second volume.
 - Confirm the packed archive lists the full recordings, including muted
-  material. A small archive can return to CrispAudio. Above 64 MiB,
-  validate it with the intended receiving editor. Real editor returns,
-  hardware limits and selective processing
-  renders remain open.
+  material. Repeat [linked archive import](TIMELINE_INTERCHANGE.md#ix-08f22--linked-otioz-import)
+  from removable storage. Rename the package and relink from one
+  selection. Cancel midway and try a changed recording. Check a second
+  drive during recovery and playback. Commercial editor returns and
+  hardware limits remain open.
 
 ### 11 December 2026 · Linked timeline audio and recovery v5
 
