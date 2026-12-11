@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import struct
+import wave
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from zipfile import ZipFile
@@ -88,6 +89,61 @@ def export(page):
         assert struct.unpack_from('<I', wav, 24)[0] == RATE
 
 
+def visible_selection(panel):
+    assert panel.locator('[data-pcm-selection]').evaluate("""marker => {
+        const rect = marker.getBoundingClientRect(), parent = marker.parentNode.getBoundingClientRect();
+        return Math.min(rect.right, parent.right) - Math.max(rect.left, parent.left) >= 1.95;
+    }""")
+
+
+def german_mono(browser, url, path):
+    # Write every frame at 16 kHz, varying the level over the four hours.
+    # The final three seconds use a distinct signal to expose timing errors.
+    rate = 16000
+    pattern = b''.join(struct.pack('<h', (i % 79 - 39) * 128) for i in range(rate))
+    quiet = b''.join(struct.pack('<h', (i % 79 - 39) * 32) for i in range(rate))
+    final = b''.join(struct.pack('<h', (i % 131 - 65) * 256) for i in range(3 * rate))
+    with wave.open(str(path), 'wb') as wav:
+        wav.setparams((1, 2, rate, 14400 * rate, 'NONE', ''))
+        for i in range(14400 - 3):
+            wav.writeframesraw(quiet if (i // 600) % 2 else pattern)
+        wav.writeframesraw(final)
+    page = browser.new_page(locale='de-DE', viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.add_init_script("""localStorage.setItem('i18nextLng', 'de');
+      window.samples = [];
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function(...args) {
+        if (this.buffer) samples.push(...this.buffer.getChannelData(0));
+        return start.apply(this, args);
+      };""")
+    page.goto(url)
+
+    def button(name):
+        return page.get_by_role('button', name=name, exact=True).first
+
+    button('Audio importieren').tap()
+    with page.expect_file_chooser() as picker:
+        button('WAV oder RF64 durchsuchen').tap()
+    picker.value.set_files(path)
+    panel = page.get_by_role('region', name='WAV oder RF64 durchsuchen')
+    panel.get_by_label('Ende (exklusiv)').fill('04:00:00')
+    panel.get_by_label('Anfang').fill('03:59:57')
+    button('Wellenform berechnen und zwischenspeichern').tap()
+    panel.get_by_role('progressbar').wait_for(state='hidden', timeout=90000)
+    assert not panel.get_by_role('alert').count()
+    assert panel.evaluate('e => e.scrollWidth <= e.clientWidth')
+    visible_selection(panel)
+    button('Auswahl vorhören').tap()
+    page.wait_for_function('samples.length === 48000')
+    assert page.evaluate('samples') == [v / 32768 for v, in struct.iter_unpack('<h', final)]
+    button('Auswahl einfügen').tap()
+    page.locator('[data-track-header][data-track-index="0"]').wait_for()
+    assert not errors, errors
+    print('PASS German 390 px selection, 4 h of dense PCM16, full scan and 48000 preview samples')
+
+
 def verify(browser, url, path, minutes, measure, recover):
     seconds = 60 * minutes
     header = fixture(path, seconds)
@@ -142,6 +198,7 @@ def verify(browser, url, path, minutes, measure, recover):
         panel.get_by_label('End (exclusive)').fill(str(seconds))
         assert button('Insert selection').is_disabled() and button('Preview selection').is_enabled()
         panel.get_by_role('textbox', name='Start', exact=True).fill(str(seconds - SECONDS))
+        visible_selection(panel)
         button('Preview selection').click()
         page.wait_for_function('voices.length >= 1')
         for _ in range(120):
@@ -203,6 +260,7 @@ if __name__ == '__main__':
                         default=[10, 30, 60, 120, 240])
     parser.add_argument('--pss', action='store_true', help='Sample Chromium memory on Linux')
     parser.add_argument('--recover', action='store_true', help='Wait for autosave and re-export after reload')
+    parser.add_argument('--german-mono', action='store_true', help='Also test a dense 440 MiB WAV on a narrow screen')
     args = parser.parse_args()
     if not (DIST / 'index.html').is_file():
         parser.error('Build the PWA first')
@@ -215,7 +273,10 @@ if __name__ == '__main__':
                 browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'),
                                              args=['--disable-gpu', '--disable-dev-shm-usage'])
                 try:
-                    verify(browser, f'http://127.0.0.1:{server.server_port}/', Path(tmp) / 'Recording.wav', minutes, args.pss, args.recover)
+                    url = f'http://127.0.0.1:{server.server_port}/'
+                    verify(browser, url, Path(tmp) / 'Recording.wav', minutes, args.pss, args.recover)
+                    if args.german_mono and minutes == args.minutes[-1]:
+                        german_mono(browser, url, Path(tmp) / 'Aufnahme.wav')
                 finally:
                     browser.close()
         finally:

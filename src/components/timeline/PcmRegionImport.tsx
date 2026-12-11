@@ -156,8 +156,10 @@ export function PcmRegionImport({file, audio, target, onClose, onBack}: Props) {
             {Array.from({length: 21}, (_, i) => <i key={i} className={i % 5 ? 'h-1 border-l border-gray-700' : 'h-3 border-l border-gray-500'}/>)}
           </div>
         </div>}
-        {selection && <div className="absolute inset-y-0 bg-indigo-400/30 border-x border-indigo-300"
-          style={{left: 100 * selection.first / wav.frames + '%', width: 100 * selection.count / wav.frames + '%'}}/>}
+        {/* A few seconds at the end of a long recording can span less than a pixel. */}
+        {selection && <div data-pcm-selection className="absolute inset-y-0 bg-indigo-400/30 border-x border-indigo-300"
+          style={{left: `min(${100 * selection.first / wav.frames}%, calc(100% - 2px))`,
+            width: `max(2px, ${100 * selection.count / wav.frames}%)`}}/>}
         <input type="range" min={0} max={wav.frames - 1} step={1} value={selection?.first ?? 0}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer focus-visible:opacity-80"
           disabled={!!busy} aria-label={t('pcmRegion.move')} aria-valuetext={format(selection?.first ?? 0)}

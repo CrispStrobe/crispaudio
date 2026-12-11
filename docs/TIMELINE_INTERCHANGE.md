@@ -767,7 +767,7 @@ cargo build --locked --manifest-path aaf/Cargo.toml --example otioz
 node scripts/verify-otioz-zip64.mjs --large --native aaf/target/debug/examples/otioz
 node scripts/verify-source-wav-blocks.mjs --ffmpeg
 python3 scripts/verify-pcm-regions.py --pss
-python3 scripts/verify-pcm-regions.py --minutes 240 --recover
+python3 scripts/verify-pcm-regions.py --minutes 240 --recover --german-mono
 for minutes in 10 30 60 120 240
 do
   python3 scripts/verify-pcm-peaks.py --minutes "$minutes"
@@ -797,6 +797,12 @@ playback and discards incomplete samples if a process exits. Each row
 has 142–149 readings, with 0–6 discarded. It excludes waveform scanning,
 download and recovery. One earlier renderer crashed during a concurrent
 run. The cause is unknown. Sampling can miss brief peaks.
+
+A second four-hour fixture contains 230,400,000 fully written mono
+PCM16 samples at 16 kHz. The German interface at 390 px scanned the
+waveform and kept the marker for the last three seconds visible at the
+right edge. All 48,000 samples sent to Web Audio matched the source.
+This is Chromium mobile emulation on Linux.
 
 The [waveform test](../scripts/verify-pcm-peaks.py) ran separately in
 Chromium 141 with real IndexedDB and sparse RF64 input, checking every
