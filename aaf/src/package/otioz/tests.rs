@@ -137,6 +137,27 @@ fn cancelled_or_truncated_transfers_leave_no_stage() {
 }
 
 #[test]
+fn navigation_revokes_pending_open_without_disturbing_the_next_save() {
+    let (zip, parts) = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edit.otioz");
+    let q = Queue::default();
+    // A blocking task dropped before it starts also releases its slot.
+    drop(q.reserve(OWNER).unwrap());
+    let pending = q.reserve(OWNER).unwrap();
+    q.close_owner("peer");
+    assert!(q.reserve("peer").is_err());
+    q.close_owner(OWNER);
+    let next = q.reserve(OWNER).unwrap();
+    assert!(pending.open(path.clone(), zip.len() as u64, false).is_err());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    let token = next.open(path.clone(), zip.len() as u64, false).unwrap();
+    send(&q, &token, &parts).unwrap();
+    q.publish(OWNER, &token).unwrap();
+    assert_eq!(fs::read(path).unwrap(), zip);
+}
+
+#[test]
 fn cancelled_in_flight_write_cannot_replace_the_next_job() {
     let (zip, parts) = fixture();
     let dir = tempfile::tempdir().unwrap();

@@ -6,7 +6,7 @@ use std::{
     fs::File,
     io::{self, ErrorKind, Result, Seek, SeekFrom, Write},
     path::PathBuf,
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 
 pub const BLOCK: usize = 1 << 20;
@@ -215,8 +215,33 @@ impl Stage {
 
 // A cancelled write can finish in the background, but cannot re-enter a new
 // session. Never hold the registry lock over a write, sync or rename.
-#[derive(Default)]
-pub struct Queue(Mutex<Option<Job>>);
+#[derive(Clone, Default)]
+pub struct Queue(Arc<Mutex<Option<Job>>>);
+
+// Claim the slot before dispatching any filesystem work. A reload or close
+// can then revoke it even while the blocking task is waiting to start.
+pub struct Reservation {
+    queue: Queue,
+    owner: String,
+    token: String,
+}
+
+impl Reservation {
+    pub fn open(mut self, output: PathBuf, size: u64, private: bool) -> Result<String> {
+        let stage = Stage::open(output, size, private);
+        self.queue.restore(&self.owner, &self.token, stage)?;
+        Ok(std::mem::take(&mut self.token))
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if !self.token.is_empty() {
+            self.queue.cancel(&self.owner, &self.token);
+        }
+    }
+}
+
 struct Job {
     owner: String,
     token: String,
@@ -229,6 +254,9 @@ impl Job {
 }
 impl Queue {
     pub fn begin(&self, owner: &str, output: PathBuf, size: u64, private: bool) -> Result<String> {
+        self.reserve(owner)?.open(output, size, private)
+    }
+    pub fn reserve(&self, owner: &str) -> Result<Reservation> {
         let token = uuid::Uuid::new_v4().to_string();
         {
             let mut slot = self.0.lock().map_err(|_| bad())?;
@@ -239,8 +267,11 @@ impl Queue {
                 stage: None,
             });
         }
-        self.restore(owner, &token, Stage::open(output, size, private))?;
-        Ok(token)
+        Ok(Reservation {
+            queue: self.clone(),
+            owner: owner.into(),
+            token,
+        })
     }
     fn restore(&self, owner: &str, token: &str, result: Result<Stage>) -> Result<()> {
         let mut slot = self.0.lock().map_err(|_| bad())?;

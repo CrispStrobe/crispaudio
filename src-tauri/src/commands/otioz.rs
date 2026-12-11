@@ -1,13 +1,13 @@
 //! Raw, acknowledged desktop transfers. The save picker grants the destination
 //! once. The webview never receives or supplies the staging filename.
 use crispaudio_aaf::package::otioz::{Queue, BLOCK};
-use std::{io, path::PathBuf, sync::Arc};
+use std::{io, path::PathBuf};
 use tauri::{
     ipc::{InvokeBody, Request},
     Manager, Runtime, State, WebviewWindow,
 };
 
-pub type Transfers = Arc<Queue>;
+pub type Transfers = Queue;
 const SAVE: &str = "otio.otiozSaveError";
 
 async fn blocking<T: Send + 'static>(
@@ -33,12 +33,11 @@ pub async fn otioz_begin<R: Runtime>(
     output: String,
     size: u64,
 ) -> Result<String, String> {
-    let jobs = transfers.inner().clone();
-    let owner = window.label().to_owned();
+    let reservation = transfers.reserve(window.label()).map_err(|_| SAVE)?;
     let token = blocking(move || {
         let output = PathBuf::from(output);
         let private = crispaudio_media::export_staging::uses_private_directory(&output);
-        jobs.begin(&owner, output, size, private)
+        reservation.open(output, size, private)
     })
     .await?;
     if window
@@ -129,7 +128,13 @@ mod tests {
             cmd: cmd.into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
-            url: "tauri://localhost".parse().unwrap(),
+            url: if cfg!(windows) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .unwrap(),
             body,
             headers: Default::default(),
             invoke_key: INVOKE_KEY.into(),
