@@ -645,6 +645,7 @@ export class TimelineEngine {
 
         const scheduleAt = Math.max(0, segment.startTime - startTime);
 
+        if (!source.buffer) throw new Error('pcmRegion.residentOnly');
         const bufSrc = offCtx.createBufferSource();
         bufSrc.buffer = source.buffer;
 

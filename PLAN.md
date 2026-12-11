@@ -64,10 +64,18 @@ shares immutable media, restores Float32 samples in blocks and verifies
 a second export after reload. The ZIP64 writer and Rust index checks
 pass independent fixtures. The explicit RF64 encoder passes four hours
 of stereo PCM. The [built editor](scripts/verify-pcm-regions.py) can
-preview and insert the end of a four-hour file. Inserted clips are
-resident and limited to 32 MiB each. Keep ZIP32 production output and
-the 64 MiB archive cap. Full-length file-backed timeline playback,
-large native publication and device-specific admission remain open.
+preview and insert the end of a four-hour file. Independent excerpts
+are limited to 32 MiB each. Keep ZIP32 production output and the 64 MiB
+archive cap.
+
+[IX-08f.14–20](docs/TIMELINE_INTERCHANGE.md#ix-08f1420--linked-timeline-audio)
+adds [full recordings on the timeline](docs/DELIVERY.md#link-an-entire-recording),
+frame-based lookahead and seeks, the Web Audio mixer, direct stereo WAV
+or RF64 export for plain tracks, project v6 links and recovery v5.
+Keep native ZIP64 publication, stateful offline DSP, sustained playback
+and device-specific admission open. A simulated clock or a generated
+four-hour file alone cannot qualify a physical machine.
+
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.
 [IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain

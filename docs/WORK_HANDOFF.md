@@ -1,12 +1,27 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · Linked timeline audio and recovery v5
+
+- Start with the [linked playback checks](TIMELINE_INTERCHANGE.md#ix-08f1420--linked-timeline-audio).
+  Repeat the real-time comparison after changes to clip scheduling, graph
+  ownership, automation or fades. Listen for discontinuities during long
+  sessions and check hidden tabs, loops, seeks and unplugged storage.
+- Open a project with one linked recording and one independent excerpt.
+  Try a renamed copy, a changed middle block and cancellation. Restore
+  the same edit through recovery. Keep support for pre-link documents.
+- Measure four independent four-hour recordings on actual target systems.
+  Record dropouts, memory, device rate, storage type and disk pressure.
+  Check free space before real exports beyond 4 GiB. Qualify native
+  publication separately from browser writes and generated test sinks.
+- Future work includes native ZIP64 delivery, a bounded stateful render
+  for effects and routing, background playback and device admission.
+
 ### 11 December 2026 · Long recordings, waveform cache and recovery v4
 
 - Start with the [duration checks](TIMELINE_INTERCHANGE.md#ix-08f713--file-backed-recordings-and-large-output).
   The 32 MiB insert limit applies to one excerpt. A four-hour RF64 source
-  remains on disk during preview. Timeline clips still use resident audio.
-  Next integrate the region reader with timeline scheduling, seeks,
-  effects, mixdown, relinking and reopen. Keep missing media visible.
+  remains on disk during preview. That original profile inserts resident
+  excerpts. The linked option above keeps the whole source on disk.
 - On macOS test **Import Audio → Browse WAV or RF64**, cancel playback,
   scan a file on a removable drive, eject it and verify failure before
   insertion. Repeat on Linux, Windows and mobile. Measure sustained

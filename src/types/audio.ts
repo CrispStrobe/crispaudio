@@ -180,10 +180,9 @@ interface AudioSourceMetadata {
 
 // Each source has exactly one PCM owner. Never use a tiny placeholder
 // AudioBuffer for a long recording. Its duration would lie to every consumer.
-export type AudioSource = AudioSourceMetadata & (
-  | {buffer: AudioBuffer; regions?: never}
-  | {regions: import('../lib/pcmRegions').PcmRegions; buffer?: never}
-);
+export type ResidentAudioSource = AudioSourceMetadata & {buffer: AudioBuffer; regions?: never};
+export type LinkedAudioSource = AudioSourceMetadata & {regions: import('../lib/pcmRegions').PcmRegions; buffer?: never};
+export type AudioSource = ResidentAudioSource | LinkedAudioSource;
 
 export interface TimelineSelection {
   /** Explicit header selection also represents empty tracks. */

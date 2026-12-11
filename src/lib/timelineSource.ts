@@ -1,7 +1,7 @@
-import type {AudioSource, TimelineProject} from '../types/audio';
+import type {AudioSource, LinkedAudioSource, TimelineProject} from '../types/audio';
 import {regionBytes, type PcmRegions} from './pcmRegions';
 
-export function fileAudioSource(name: string, regions: PcmRegions, peaks: AudioSource['peaks']): AudioSource {
+export function fileAudioSource(name: string, regions: PcmRegions, peaks: AudioSource['peaks']): LinkedAudioSource {
   const {frames, channels, sampleRate} = regions.wav;
   return {id: crypto.randomUUID(), name, regions, peaks, sampleRate, channels, duration: frames / sampleRate};
 }

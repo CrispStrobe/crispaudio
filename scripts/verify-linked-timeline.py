@@ -161,7 +161,12 @@ def editor(browser, url, path, minutes):
     page.evaluate('reads.length = blocks.length = 0')
     button('Play').click()
     page.wait_for_function('blocks.length >= 3')
-    slider.fill(str(seconds - 4))
+    # Use the native range setter so React observes the change while the
+    # animation loop is updating the playhead.
+    slider.evaluate("""(el, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+      el.dispatchEvent(new Event('input', {bubbles: true}));
+    }""", seconds - 4)
     page.wait_for_function('blocks.some(b => b[3] === -125/256)')
     page.wait_for_function('blocks.length >= 7')
     button('Pause').click()

@@ -682,6 +682,49 @@ carry only the imported samples for this source. Other project recordings
 may still include their unused audio. The selection name includes the
 filename and time range. Check names before sharing a project.
 
+### Link an entire recording
+
+In **Import Audio**, choose a destination and **Browse WAV or RF64**.
+Choose **Link entire recording to timeline**. The start and end fields
+only apply to a preview or an excerpt. The full clip starts at the
+playhead. For several microphone recordings, create a new track for each
+and return the playhead to the same starting time before you add it.
+
+The first scan reads the entire recording in small blocks to build an
+overview and verify the audio. It can take a while on a slow drive. You
+can cancel before insertion. A secure browser context with Web Crypto is
+required. Keep the original file available while editing.
+
+Use the regular transport, range playback, trimming, splitting, track
+controls and built-in playback effects. The overview shows the source
+signal. Zoom in and pause to load more detail. If the drive stops
+responding or playback falls behind, check the recording and restart
+from the desired position. For sample editing, freezing, native plug-ins
+or recording against the mix, work with independent excerpts.
+
+**Save project** keeps a reference for each linked recording. Back up
+the recordings alongside the project. The project alone cannot restore
+them. Opening a saved project or recovering the arrangement asks you to
+locate each distinct recording. A renamed copy is fine if the audio and
+format still match. CrispAudio checks the whole recording. Choose again
+after a mismatch or cancel to keep the current project.
+
+#### Export a linked mix
+
+Choose the regular mix or range export command in a browser with a
+direct file save picker. Check the proposed size and select a new
+filename. The export writes stereo 32-bit float WAV at the project
+sample rate and switches to RF64 when the RIFF length would overflow.
+The dialog shows this format even if another format is selected in
+settings. Check free space and RF64 support in the receiving application.
+
+The mix includes clip and track gain, fades, mute, solo, pan, gain and
+pan automation, and master level. Use separate tracks for mono and
+stereo clips. Route tracks directly to the master. Enabled effects,
+buses, sends, ducking and limiting prevent this export. Bypassing an
+effect changes the sound. Keep an original project copy before changing
+the mix for export. OTIOZ packaging still requires resident audio.
+
 ### Single-file OTIOZ audio
 
 For a short audio-only edit, choose **Review cut exchange** and select

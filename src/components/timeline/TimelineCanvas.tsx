@@ -1,3 +1,4 @@
+import {fadeValue} from '../../lib/audioEnvelope';
 import {flushSync} from 'react-dom';
 import {timelineCommands} from '../../lib/timelineCommandCatalog';
 import {projectSelection,linkedIds} from '../../lib/projectEdits';
@@ -271,7 +272,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
           ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.moveTo(segLeft, segBottom);
-          drawFadeCurveSegment(ctx, seg.fadeInCurve, segLeft, segTop, clampedFadeInEnd, segBottom, 'in');
+          drawFadeCurveSegment(ctx, seg.fadeInCurve, segLeft, segBottom, clampedFadeInEnd, segTop, 'in');
           ctx.stroke();
         }
       }
@@ -926,43 +927,21 @@ function drawFadeCurveSegment(
   ctx: CanvasRenderingContext2D,
   curve: 'linear' | 'exponential' | 'scurve',
   x1: number,
-  y1: number,
+  bottom: number,
   x2: number,
-  y2: number,
+  top: number,
   direction: 'in' | 'out',
 ): void {
+  // A zoomed-in, multi-hour fade can span millions of offscreen pixels.
+  // Sample the same normalized curve as the mixer with bounded path size.
   const w = x2 - x1;
-  const steps = Math.max(4, Math.round(w / 4));
-
+  const steps = Math.min(1024, Math.max(4, Math.round(w / 4)));
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    let gain: number;
-
-    switch (curve) {
-      case 'linear':
-        gain = direction === 'in' ? t : 1 - t;
-        break;
-      case 'exponential':
-        gain = direction === 'in'
-          ? Math.pow(Math.max(0, t), 2)
-          : Math.pow(Math.max(0, 1 - t), 2);
-        break;
-      case 'scurve':
-        gain = direction === 'in'
-          ? t * t * (3 - 2 * t)
-          : 1 - t * t * (3 - 2 * t);
-        break;
-    }
-
+    const gain = fadeValue(direction === 'in' ? t : 1 - t, curve);
     const x = x1 + t * w;
-    // y1 is bottom (amplitude=1 at end of fade-in, amplitude=0 at start)
-    // y2 is top
-    const y = y1 + (y2 - y1) * gain;
-
-    if (i === 0) {
-      ctx.moveTo(x, y);
-    } else {
-      ctx.lineTo(x, y);
-    }
+    const y = bottom + (top - bottom) * gain;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
   }
 }

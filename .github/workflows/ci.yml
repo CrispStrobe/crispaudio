@@ -59,6 +59,7 @@ jobs:
       - run: python3 scripts/verify-pcm-regions.py --minutes 10
       - run: python3 scripts/verify-pcm-peaks.py --minutes 10
       - run: python3 scripts/verify-fade-curves.py
+      - run: node scripts/verify-linked-playback.mjs
       - run: python3 scripts/verify-linked-timeline.py
       - run: python3 scripts/verify-streaming-mixdown.py
         if: ${{ !cancelled() }}

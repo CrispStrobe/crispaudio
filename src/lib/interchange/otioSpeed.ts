@@ -1,4 +1,4 @@
-import type {AudioSegment, AudioSource, Retime, TimelineProject} from '../../types/audio';
+import type {AudioSegment, AudioSource, ResidentAudioSource, Retime, TimelineProject} from '../../types/audio';
 import type {CutItem, CutTimeline} from './model';
 
 export const maxSpeedClips = 64;
@@ -69,7 +69,7 @@ function interpolator(input: Float32Array, outputFrames: number) {
 }
 
 type Window = ReturnType<typeof speedWindow>;
-type Job = Window & {source: AudioSource; clip: CutItem};
+type Job = Window & {source: ResidentAudioSource; clip: CutItem};
 export type PreparedSpeed = {sourceId: string; retime: Retime};
 
 // A loaded project can have replaced media. A native OTIO export requires
@@ -78,7 +78,7 @@ const verified = new WeakMap<AudioBuffer, Window & {
   original: AudioBuffer; sourceId: string; speed: number;
 }>();
 
-function checkSource(source: AudioSource | undefined, hz: number, span: Window): asserts source is AudioSource {
+function checkSource(source: AudioSource | undefined, hz: number, span: Window): asserts source is ResidentAudioSource {
   requireSpeed(source?.buffer && source.sampleRate === hz && source.buffer.sampleRate === hz &&
     (source.channels === 1 || source.channels === 2) && source.buffer.numberOfChannels === source.channels &&
     span.offset + span.input <= source.buffer.length, 'otio.speedMedia');
