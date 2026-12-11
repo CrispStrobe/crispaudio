@@ -1,6 +1,16 @@
 # Engineering checkpoint and remaining work
 
-Timeline exchange checkpoint, 11 December 2026. See the
+Timeline exchange checkpoint, 11 December 2026. IX-05a adds
+[CMX picture EDL review](DELIVERY.md#cmx-3600-picture-edls). IX-06a is a
+[separate linked AAF tool](DELIVERY.md#linked-pcm-aaf) through OTIO.
+IX-04b flattens a bounded subset of same-rate containers. Use the
+[interchange checks](TIMELINE_INTERCHANGE.md#edl-aaf-and-container-checks)
+to reproduce the synthetic cases. The next acceptance work is a real
+Premiere or Resolve picture return and a linked AAF session in a DAW.
+Keep copies of source material private. Test full-file and trimmed
+delivery separately and measure how much unused audio is accessible.
+
+Earlier XML checkpoint, 11 December 2026. See the
 [IX verification matrix](TIMELINE_INTERCHANGE.md#verification-matrix)
 and [Delivery workflow](DELIVERY.md#modern-final-cut-pro-xml). IX-03b/c
 add selected dissolves and precise audio trims to FCP 7 XML. IX-04a

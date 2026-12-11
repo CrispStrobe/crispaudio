@@ -117,17 +117,25 @@ def read_pcm(path: Path) -> Pcm:
         return Pcm(path, rate, channels, bits, frames, kind, summary, offset, identity)
 
 
-def trim_pcm(pcm: Pcm, destination: Path, start: int, length: int, handles: int):
-    """Copy the clamped interval only. Omit unused audio and ancillary chunks."""
+def sample_window(pcm: Pcm, start: int, length: int, handles: int):
+    """Return source bounds and the exact byte count of the consolidated WAV."""
     _require(all(type(x) is int for x in (start, length, handles)) and handles in (0, 1, 2, 5, 10)
              and start >= 0 and length > 0 and start + length <= pcm.frames, 'Invalid PCM cut or handle length')
     first = max(0, start - handles * pcm.rate)
     stop = min(pcm.frames, start + length + handles * pcm.rate)
+    payload = (stop - first) * pcm.block_align
+    total = payload + payload % 2 + 44
+    _require(total - 8 <= 0xffffffff, 'Consolidated WAV exceeds the RIFF size limit')
+    return first, stop, total
+
+
+def trim_pcm(pcm: Pcm, destination: Path, start: int, length: int, handles: int):
+    """Copy the clamped interval only. Omit unused audio and ancillary chunks."""
+    first, stop, total = sample_window(pcm, start, length, handles)
     stride = pcm.block_align
     remaining = (stop - first) * stride
     pad = remaining % 2
-    _require(remaining + pad + 36 <= 0xffffffff, 'Consolidated WAV exceeds the RIFF size limit')
-    header = struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF', remaining + pad + 36, b'WAVE', b'fmt ',
+    header = struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF', total - 8, b'WAVE', b'fmt ',
                          16, 1, pcm.channels, pcm.rate, pcm.rate * stride, stride, pcm.bits, b'data', remaining)
     destination = Path(destination)
     with pcm.path.open('rb') as src:

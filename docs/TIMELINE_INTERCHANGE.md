@@ -79,13 +79,22 @@ NTSC labels but set 24000/1001, 30000/1001 or 60000/1001. The DF flag affects
 frame numbering only. It clears when the user changes to an incompatible rate.
 
 **IX-03b/c and IX-04a** — [Dissolve mapping](../src/lib/interchange/dissolves.ts)
-uses actual overlaps in the native project. The xmeml path alone recombines
-supported picture dissolves and linear sound crossfades. The
+uses actual overlaps in the native project. The xmeml path recombines
+supported picture dissolves and linear sound crossfades. The CMX profile
+recombines supported picture dissolves. The
 [Premiere clock](../src/lib/interchange/premiereTime.ts) compares the two
 source tick endpoints with integer arithmetic. Record timing stays on
 the frame grid. [Modern Final Cut XML](DELIVERY.md#modern-final-cut-pro-xml)
 has its own [reader](../src/lib/interchange/readFcpxml.ts) and
 [writer](../src/lib/interchange/writeFcpxml.ts). No new runtime dependency.
+
+**IX-04b, IX-05a and IX-06a** — Delivery now reviews same-rate FCPXML
+containers and [CMX picture lists](DELIVERY.md#cmx-3600-picture-edls).
+The [bundle writer](DELIVERY.md#package-a-reviewed-export) and
+[linked PCM AAF converter](DELIVERY.md#linked-pcm-aaf) are separate,
+user-invoked tools. Neither adds a Python runtime to the PWA or desktop app.
+Their [checks](#edl-aaf-and-container-checks) are distinct from commercial
+application acceptance.
 
 ## Verification matrix
 
@@ -139,6 +148,30 @@ not distributed with CrispAudio. References include Apple's
 [DTD](https://developer.apple.com/documentation/professional-video-applications/document-type-definition),
 [reel metadata](https://developer.apple.com/documentation/professional-video-applications/metadata-keys-and-sources)
 and the [Premiere time object](https://ppro-scripting.docsforadobe.dev/other/time/).
+
+### EDL, AAF and container checks
+
+Use a Python 3.12 virtual environment and a checkout with `npm ci`. These
+commands use generated fixtures, the production TypeScript modules and
+separate adapter packages. Check the **Editorial interchange** and
+**Frontend lint & test** jobs on the exact revision for pass/fail results.
+
+```sh
+python3 -m pip install opentimelineio==0.18.1 otio-cmx3600-adapter==1.0.0 pyaaf2==1.7.1 otio-aaf-adapter==2.0.0
+python3 scripts/test-aaf-pcm.py
+python3 scripts/test-aaf-exchange.py
+python3 scripts/verify-edl-aaf.py
+python3 scripts/test-fcpxml-bundle.py
+python3 scripts/verify-fcpxml.py ModernXml.test_compound_trims ModernXml.test_bundle_reopen
+```
+
+| Path | What the checks compare | Remaining acceptance |
+| --- | --- | --- |
+| CMX 3600 ↔ Delivery | [EDL tests](../tests/unit/lib/edl.test.ts) cover minute, tenth-minute and hour crossings, collisions, gaps, aliases, file clocks, invalid pairs and frame loss. [OTIO adapter comparison](../scripts/verify-edl-aaf.py) exercises separate writing, a 25 fps dissolve and independently formatted DF addresses. | Reopen in Premiere and Resolve. Check reel relinking, DF mode, first and last black, and the outgoing handle. |
+| FCPXML containers | [Container tests](../tests/unit/lib/fcpxmlContainers.test.ts) and Python fraction checks cover primary wrappers, secondary spines, outer trims, repeated references, channel selection and rejection of cycles. [Bundle tests](../scripts/test-fcpxml-bundle.py) cover references, explicit copies, refusals and cleanup. | Compare against actual Final Cut and Resolve imports, including moved packages. DTD tests need the local files described above. |
+| PCM and consolidation | [PCM checks](../scripts/test-aaf-pcm.py) inspect integer width, byte order, stereo interleaving, padding, clamped trims, changed sources and overwrite refusal. | Measure storage and cancellation with long originals on each filesystem. |
+| Linked AAF ↔ OTIO | [Converter tests](../scripts/test-aaf-exchange.py) include DF and source clocks, one-sample edits, silence, clamped handles, dry runs and a separately constructed PCM descriptor. [Cross-reader checks](../scripts/verify-edl-aaf.py) compare the OTIO AAF translation and reopen returned OTIO in the TypeScript reader. Both AAF translations use pyaaf2 underneath. | Qualify a second binary reader and actual editable slots in Pro Tools or Media Composer. No Edit Protocol conformance or DAW playback claim. |
+| English and German review | [Component tests](../tests/unit/components/CutExchangeControls.test.tsx) use mocked desktop video selection. [Browser checks](../scripts/verify-exchange-browser.py) choose a DF rate, correct source timecode and inspect the report without opening a camera file. | Physical desktop relinking and accessibility review. |
 
 ### Editor return exercise
 
@@ -270,10 +303,12 @@ stable. Run IX-12 for each format as it becomes available.
   include gaps, one level of connected clips, roles, enabled states, markers
   and synchronized split A/V trims. Validate those edits in Final Cut and
   Resolve with nonzero origins and one-sample audio displacements.
-- **IX-04b · Containers and delivery** remains open. Map generic clip
-  wrappers, compound references and nested spines with bounded recursion.
-  Test repeated references, cycles, speed changes and package write/reopen
-  with approved media. Block unsupported timing before Apply.
+- **IX-04b · Containers and delivery** flattens selected `clip` wrappers,
+  nested spines and repeated `ref-clip` sequences with a maximum traversal
+  depth of 16, 10,000 story items and a 200,000-visit expansion budget.
+  The [bundle tool](../scripts/fcpxml_bundle.py) writes a linked package or
+  copies explicitly supplied originals. Rebuilding the original hierarchy,
+  mixed-rate compounds, multicam and split trims on wrappers remain open.
 
 ### IX-05 — EDL and ALE
 
@@ -284,6 +319,17 @@ stable. Run IX-12 for each format as it becomes available.
 - **Done when** drop/non-drop minute, tenth-minute and hour boundaries, long
   filenames and reel round trips pass. Keep ALE distinct from edit decisions.
 
+- **IX-05a · CMX 3600** — [Read](../src/lib/interchange/readEdl.ts) and
+  [write](../src/lib/interchange/writeEdl.ts) one picture lane. Use the
+  first record address as origin, explicit black for gaps, absolute source
+  addresses, source clock correction and collision-safe eight-character IDs.
+  A standard D event begins at the start of the overlap. The alignment hint
+  is a CrispAudio comment. Validate other editors' interpretation separately.
+- **IX-05b · ALE** remains open. Round-trip scene, take, tape, filename,
+  source in/out, frame rate and explicitly mapped custom columns in a
+  separate logging view. Validate with an independent ALE reader, Unicode
+  filenames and duplicate reel labels. Import must create no timeline clips.
+
 ### IX-06 — AAF and OMF sound exchange
 
 - Start with linked PCM WAV/AIFF and AAF Edit Protocol cut lists. Follow with
@@ -293,6 +339,19 @@ stable. Run IX-12 for each format as it becomes available.
 - **Done when** independent readers and actual Pro Tools or Media Composer
   sessions confirm editable tracks, correct handles and sample offsets. Test
   Premiere and Resolve exports separately, including large media and cancellation.
+
+- **IX-06a · Linked PCM** — [Offline conversion](../scripts/aaf_exchange.py)
+  uses pyaaf2 1.7.1 and Delivery OTIO. Cuts use sample-rate sound slots,
+  filler and linked master/file source references. The profile supports
+  whole recordings or trimmed WAVs with clamped handles. Read back the
+  generated composition before publication. Require an explicit media
+  selection for writing. Treat incoming locators as data only.
+- **IX-06b · DAW return** remains open. Compare a second binary implementation
+  and record editor version, file placement, actual left/right samples,
+  clock, track order, editability and handle limits for both delivery modes.
+  Include 44.1 and 48 kHz, a one-sample slip and a moved package. Test
+  embedded essence, split channels, processing, OMF and Edit Protocol
+  compliance separately.
 
 ### IX-07 — Premiere project import
 

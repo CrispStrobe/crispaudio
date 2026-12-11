@@ -190,7 +190,8 @@ Import accepts a two-sided Cross Dissolve or a linear Cross Fade (0 dB)
 with adjacent transition boundaries and full source handles. Unsupported
 transitions, speed changes, nested edits and incomplete channel splits block
 this profile. The mix, routing and effect omissions described under OTIO
-still apply. Other formats currently export these overlaps on separate lanes.
+still apply. CMX exports supported picture dissolves. OTIO and modern
+FCPXML put overlapping cuts on separate lanes.
 
 The XML reader accepts at most 8 MiB, 64 levels, 200,000 elements and 128
 sequences. A selected edit is limited to 128 physical tracks, 10,000 physical
@@ -210,14 +211,19 @@ is read. You can also select that file directly. The picker accepts at most
 same project selection, media review, audio-only option, report and Undo
 as for FCP 7 XML. For video with embedded sound, confirm both components.
 
-The reader resolves original media, the primary storyline, gaps and one
-level of connected audio and picture. It maps roles to track names,
-retains disabled lanes and computes connected positions relative to each
-trimmed parent. An audio clip can extend across several picture edits.
-Proxies and missing originals require manual relinking. Unsupported timing,
-nested storylines, generic clip containers, compound or multicam references,
-auditions, transitions and partial channel routing block the selected project.
-Use a simplified export for those edits.
+The reader resolves the primary storyline, gaps, original media and
+connected picture and audio. Roles become track names. Disabled lanes
+stay disabled. A connected edit is positioned in its parent's source
+clock and can outlast the parent.
+
+Selected generic `clip` wrappers, secondary storylines and repeated
+`ref-clip` references to same-rate sequences become ordinary editable
+cuts. This flattens the hierarchy. Editing one instance will no longer
+change the others. Review the trims, layer order, roles, markers and
+compositing. Use explicit durations and one primary element per wrapper.
+Cycles, excessive nesting, speed changes, unsupported split trims,
+multicam, auditions, transitions and partial channel routing can block
+the selected project. Simplify these in the source editor first.
 
 For export, choose **Review cut exchange → Final Cut Pro · FCPXML 1.10**.
 A visible bottom picture layer forms the primary storyline. Audio-only sessions and hidden backgrounds use a
@@ -233,6 +239,115 @@ on return. Offline placeholders require relinking. Check paths, roles,
 marker ranges spanning cuts, dimensions and warnings before sharing.
 The [editor return exercise](TIMELINE_INTERCHANGE.md#editor-return-exercise)
 describes what still needs testing in an editor.
+
+### Package a reviewed export
+
+The optional Python 3.12 utility packages a flat CrispAudio 1.10 export
+with one root `Info.fcpxml`. Choose a **new** folder. The first command
+keeps the original links without opening the files. The second copies
+every selected original in full, including unused takes, and rewrites
+the references. Repeat `--media` once per distinct source. Check available
+space and permission to share the entire recordings first.
+
+```sh
+python3 scripts/fcpxml_bundle.py edit.fcpxml linked.fcpxmld --linked
+python3 scripts/fcpxml_bundle.py edit.fcpxml copy.fcpxmld --media camera.mov --media mic.wav
+```
+
+Use absolute local media links and supported media extensions. The copy
+mode requires exact matches and regular files. It generates fresh media
+names. Open the new folder in Delivery and verify the references. The
+manifest uses absolute paths so moving a copy can require relinking.
+Test the receiving editor with a small project before a production handoff.
+
+## CMX 3600 picture EDLs
+
+In **File → Delivery → Timeline exchange**, choose **Import CMX 3600 EDL**.
+Select the actual frame rate used by the editor. FCM specifies how frames
+are numbered and cannot identify the rate by itself. A new rate selection
+starts a fresh review. CrispAudio checks its own rate comment when present.
+The first record timecode sets the sequence origin. An initial black event
+preserves a leading gap.
+
+**Check the timecode of the first frame of the file** for every reel.
+If the EDL starts a shot at `02:00:02:00` and the file starts at
+`02:00:00:00`, enter the second value. Playback then starts two seconds
+into the file. An external EDL without a file origin assumes zero until
+you edit this field. Changing it updates every use of that reference and
+keeps the cuts fixed. If it moves past a source in point, correct the
+field before applying. Choose media as for XML. Only the desktop picker
+can attach new picture files. **Add as new tracks** is one Undo step.
+
+For export, choose **Review cut exchange → CMX 3600 · EDL**. Choose one
+picture track if the project contains several. Separate overlapping lanes
+are separate choices. Review the reel map and rounding notices, then save
+the report and **Save EDL**. Both files can expose paths. The report keeps
+the original name, reel and URL behind each eight-character alias. The
+document includes conventional source and record columns, clip and path
+comments, plus optional CrispAudio comments for unshortened names, source
+origin, rate and dissolve alignment. Keep the report when another editor
+discards comments. Check the source clocks and path assignments on return.
+
+- Use one picture rate of 23.976, 24, 25, 29.97, 30, 50, 59.94 or 60 fps.
+  The fractional labels use exact ratios. Only 29.97 and 59.94 support DF.
+- Supported transitions have a zero-length outgoing cut and an incoming
+  dissolve of 1–999 frames. Keep the complete handles and whole-frame
+  boundaries. Ordinary cuts report rounding. Lost gaps, collapsed clips,
+  overlapping events without a supported dissolve, mixed rates, speed
+  changes, wipes and midnight wrap block this profile.
+- Only the picture transfers. Combined events lose sound with a warning.
+  Use a picture-only list for separate sound events. Use XML or OTIO for
+  multiple tracks, sound, links and markers.
+- Limits include 8 MiB, 999 events including black, 512 references and
+  24-hour addresses. Hidden layers become visible if exported.
+
+## Linked PCM AAF
+
+This experimental route uses a separate local Python utility. The app
+opens and saves OTIO. It never starts the converter. Use a Python 3.12
+virtual environment in the checkout and install `pyaaf2==1.7.1`.
+Use trusted exchange files. The compound-file parser runs in that process.
+
+1. Link the original PCM WAV or AIFF files in the desktop project. Choose
+   **Review cut exchange → OTIO · Clip.2** and save the cut list. A web
+   upload with no path needs a linked source first. Review the mix and
+   mute decisions. The AAF contains dry edits on enabled audio tracks.
+2. Pass each distinct active recording with its own `--media` option.
+   The selected file must match its exact local file URL. The converter
+   never opens paths from the document on its own. Use new output names.
+3. On return, convert a supported linked AAF into OTIO. In Delivery choose
+   **Import OTIO cuts**, confirm channel counts and relink the recordings.
+   Check the sequence clock and source offsets before adding tracks.
+
+```sh
+python3 -m pip install pyaaf2==1.7.1
+python3 scripts/aaf_exchange.py export cut.otio linked.aaf --media mic.wav --media room.aiff
+python3 scripts/aaf_exchange.py export cut.otio short.aaf --media mic.wav --media room.aiff --handles 2
+python3 scripts/aaf_exchange.py import short.aaf return.otio
+```
+
+**Privacy and handles.** The linked export references entire originals,
+including discarded passages. The consolidated export writes one new integer PCM WAV
+per cut in `short.media/`, with up to two seconds before and after it.
+Allowed handle lengths are 0, 1, 2, 5 and 10 seconds. Zero copies only the
+used interval. The JSON result reports the actual head, tail and duration
+in sample frames. Append `--dry-run` to either export command to preview
+the paths, available audio and total bytes of new WAVs without writing
+files. The byte count excludes the AAF. Check those files and paths before sending them. Provide
+the adjacent media with the AAF. Locators are absolute, so a moved package
+may need relinking. The destination filesystem must support hard links
+for publication without overwrites.
+
+**Scope.** The converter accepts a flat composition, cuts and silence,
+one linked interleaved mono or stereo source slot per file and sample-based
+audio edits. Use 16-, 24- or 32-bit integer PCM with one sample rate per
+track. Use frame-aligned sequence timecode. Subframe file origins round
+down in the timecode slot and retain the remainder in a CrispAudio tag.
+Other applications may ignore the tag. Picture, muted tracks, link groups,
+markers, processing and mix automation are omitted. Split channels, embedded
+audio, fades, effects, arbitrary mob chains and OMF are outside this profile.
+The limits are 64 MiB AAF, 8 MiB OTIO, 128 tracks, 10,000 items and 512
+sources or consolidated clips. DAW compatibility remains to be tested.
 
 ## Regions, naming and summing stems (local 0.11.0)
 

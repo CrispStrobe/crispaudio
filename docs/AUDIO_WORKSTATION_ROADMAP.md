@@ -135,8 +135,14 @@ selected media and adds tracks in one Undo step. The
 [independent checks](TIMELINE_INTERCHANGE.md#verification-matrix) cover
 basic xmeml dissolves, Premiere source ticks, FCPXML connected lanes and
 sample-level timing. Compare real editor returns against the generated
-slate and stereo reference. AAF, compound storylines and selective
-rendering remain open.
+slate and stereo reference.
+
+[CMX 3600](DELIVERY.md#cmx-3600-picture-edls) adds explicit EDL frame
+rates, reel mapping and a single picture lane. Selected nested FCPXML
+containers flatten to cuts. [Linked PCM AAF](DELIVERY.md#linked-pcm-aaf)
+uses an optional offline converter through OTIO, including a separate
+consolidated WAV per edit on request. Keep DAW returns, ALE logging,
+embedded AAF, OMF 2 and selective rendering open.
 
 - Searchable local file/region browser with cancellable audition; portable session
   templates; project snapshots/version comparison and useful navigation.

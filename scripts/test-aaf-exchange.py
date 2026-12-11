@@ -162,6 +162,18 @@ class AafExchange(unittest.TestCase):
         self.doc = timeline(track('Studio', audio))
         self.assertEqual(self.export()['media'][0]['url'], self.stereo.as_uri())
 
+    def test_dry_run_matches_published_media_without_writing(self):
+        self.otio.write_text(json.dumps(self.doc), encoding='utf-8')
+        args = argparse.Namespace(action='export', input=self.otio, output=self.aaf,
+                                  media=[self.stereo, self.mono], handles=0, dry_run=True)
+        before = set(self.root.iterdir())
+        plan = convert(args)
+        self.assertTrue(plan.pop('dryRun'))
+        self.assertEqual(set(self.root.iterdir()), before)
+        self.assertEqual(self.export(0), plan)
+        self.assertEqual(plan['copiedWavBytes'], sum(p.stat().st_size for p in self.package.iterdir()))
+        self.assertTrue(all(m['head'] == m['tail'] == 0 for m in plan['media']))
+
     def test_no_overwrite(self):
         self.package.mkdir()
         with self.assertRaises(ValueError):

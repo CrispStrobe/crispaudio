@@ -7,6 +7,8 @@ containing the original FCPXMLv1_9.dtd, FCPXMLv1_10.dtd and FCPXMLv1_11.dtd.
 Neither external media nor DTDs are fetched here or by the application.
 """
 import copy
+import tempfile
+import wave
 from fractions import Fraction
 import os
 from pathlib import Path
@@ -16,6 +18,7 @@ from xml.etree import ElementTree as ET
 import opentimelineio as otio
 
 from exchange_bridge import crisp
+from fcpxml_bundle import package
 
 DTD_DIR = os.getenv('FCPXML_DTD_DIR')
 VERSIONS = ('1.9', '1.10', '1.11')
@@ -115,6 +118,36 @@ class ModernXml(unittest.TestCase):
             self.assertEqual(round(audio['startTime'] * 48000), 48001)
             self.assertEqual(round(audio['sourceOffset'] * 48000), 1)
             self.assertEqual(audio['duration'], 5)
+
+    def test_bundle_reopen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            mic = root / 'Room (A).wav'
+            with wave.open(str(mic), 'wb') as audio:
+                audio.setparams((1, 2, 48000, 0, 'NONE', 'NONE'))
+                audio.writeframes(bytes(96000))
+            cuts = dict(name='Room', frameRate=25, globalStart=3600, sampleRate=48000, duration=1,
+                        warnings=[], markers=[dict(name='Cue', start=0.25, duration=0)],
+                        media=[dict(kind='Audio', key='mic', name='Mic', url=mic.as_uri(), duration=1,
+                                    sourceStart=7200, reel='R1', sampleRate=48000, channels=1)],
+                        tracks=[dict(kind='Audio', name='Speech', enabled=True, clips=[
+                            dict(name='Sentence', mediaKey='mic', startTime=0.25, duration=0.5, sourceOffset=1/48000)])])
+            out, = crisp([dict(cuts=cuts)], 'Fcpxml')
+            source = root / 'cut.fcpxml'
+            source.write_bytes(out['text'].encode('utf-8'))
+            bundle = root / 'Copy.fcpxmld'
+            linked = package(source, root / 'Linked.fcpxmld')
+            copied = package(source, bundle, [mic])
+            results = crisp([dict(xml=p.read_text(encoding='utf-8'), index=0) for p in (linked, copied)], 'Fcpxml')
+            for result, path in zip(results, (mic, bundle / 'Media' / 'original-0001.wav'), strict=True):
+                edit = result['cuts']
+                media, = edit['media']
+                self.assertEqual((media['url'], media['sourceStart'], media['reel']), (path.as_uri(), 7200, 'R1'))
+                clip, = edit['tracks'][0]['clips']
+                self.assertEqual((clip['startTime'], clip['duration']), (0.25, 0.5))
+                self.assertAlmostEqual(clip['sourceOffset'], 1/48000, delta=1e-9)
+                self.assertEqual(edit['markers'], cuts['markers'])
+                self.assertEqual(path.read_bytes(), mic.read_bytes())
 
     def test_compound_trims(self):
         inputs = [containers(v) for v in VERSIONS]

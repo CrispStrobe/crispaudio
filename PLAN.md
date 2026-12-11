@@ -32,12 +32,19 @@ Preserve frame and sample accuracy and report each unsupported mapping before Ap
 reports and one-step Undo. IX-03 now includes two-clip picture dissolves,
 linear sound crossfades and qualified Premiere source ticks. IX-04a reads
 1.9–1.11 documents and bundle manifests and writes 1.10 documents with
-connected lanes. See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
+connected lanes. IX-04b flattens selected containers on import.
+[IX-05a](docs/DELIVERY.md#cmx-3600-picture-edls) adds picture EDL
+review, reel and file clock correction, a lane selector and CMX export.
+[IX-06a](docs/DELIVERY.md#linked-pcm-aaf) uses Delivery OTIO and a separate
+offline converter for linked PCM AAF and optional consolidated handles.
+See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 for exact coverage and omissions.
 
 **Next** — Run the [slate and stereo return exercise](docs/TIMELINE_INTERCHANGE.md#editor-return-exercise)
 in Premiere, Resolve and Final Cut. Check real dissolves and ticks independently.
-Follow with FCPXML container handling, CMX 3600 and linked PCM AAF. Rust evaluation,
+Open the linked and consolidated AAF fixtures in actual DAWs. Check both
+channels, slip by one sample and measure the available handles. Follow with
+ALE media logs, independent AAF binary validation and OMF 2. Rust evaluation,
 native Premiere projects and full rendered sync qualification remain open.
 
 MPL-2.0 dependencies are accepted alongside MIT, BSD and Apache-2.0. Keep

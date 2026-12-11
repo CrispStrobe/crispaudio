@@ -16,12 +16,13 @@ import sys
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
+from shutil import disk_usage
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 import aaf2
 
-from aaf_pcm import parse_summary, read_pcm, trim_pcm
+from aaf_pcm import parse_summary, read_pcm, sample_window, trim_pcm
 
 
 MAX_OTIO = 8 << 20
@@ -493,23 +494,25 @@ def audio_cuts(edit):
     return [c for track in edit.tracks for c in track.items if c.source]
 
 
-def consolidate(edit, approved, scratch, media_dir, handles, warnings):
+def plan_copies(edit, approved, media_dir, handles, warnings):
+    """Redirect only this in-memory edit. Dry runs and copies share one plan."""
     cuts = audio_cuts(edit)
     require(len(cuts) <= MAX_SOURCES, 'Too many individual clips for consolidation')
-    summaries = {}
+    copies = []
     for index, cut in enumerate(cuts, 1):
         src = cut.source
+        pcm = approved[src.url]
+        first, stop, size = sample_window(pcm, cut.offset, cut.length, handles)
         name = f'{index:04}.wav'
-        new, offset = trim_pcm(approved[src.url], scratch / name, cut.offset, cut.length, handles)
-        url = (media_dir / name).as_uri()
-        summaries[url] = new.summary
+        url = file_url((media_dir / name).as_uri())
+        copies.append((pcm, cut.offset, cut.length, name, url, size))
         clock = src.clock
         if clock:
-            clock = replace(clock, start=clock.start + Fraction(cut.offset - offset, src.rate)).check()
-        cut.source = replace(src, name=name, url=url, frames=new.frames, clock=clock)
-        cut.offset = offset
-    warnings.add('The new media directory contains cut audio plus the actual head and tail samples reported.')
-    return summaries
+            clock = replace(clock, start=clock.start + Fraction(first, src.rate)).check()
+        cut.source = replace(src, name=name, url=url, frames=stop - first, clock=clock)
+        cut.offset -= first
+    warnings.add('Consolidated WAVs include cut audio plus the actual head and tail samples reported.')
+    return copies
 
 
 def describe(cut):
@@ -524,30 +527,45 @@ def convert(args):
     require(not os.path.lexists(target), 'Output already exists')
     media_dir = target.with_suffix('.media')
     warnings = set()
+    copies = []
+    if args.action == 'export':
+        require(len(args.media) <= MAX_SOURCES, 'Too many selected files')
+        approved = {}
+        for path in args.media:
+            url = file_url(path.absolute().as_uri())
+            require(url not in approved, 'Duplicate --media')
+            approved[url] = read_pcm(path)
+        edit = read_otio(args.input, approved, warnings)
+        if args.handles is not None:
+            require(not os.path.lexists(media_dir), 'Output media directory already exists')
+            require(media_dir != target, 'Choose an .aaf output name')
+            copies = plan_copies(edit, approved, media_dir, args.handles, warnings)
+        else:
+            warnings.add('Absolute links expose paths and can make entire original recordings accessible.')
+        if any(c.source.clock and (c.source.clock.start * c.source.clock.fps) % 1 for c in audio_cuts(edit)):
+            warnings.add('Source timecode rounded down to frames. A CrispAudio subframe tag retains the remainder.')
+    else:
+        edit = read_aaf(args.input, warnings)
+
+    cuts = audio_cuts(edit)
+    byte_count = sum(entry[-1] for entry in copies)
+    report = dict(output=str(target), tracks=len(edit.tracks), clips=len(cuts), handles=args.handles,
+                  media=[describe(c) for c in cuts], warnings=sorted(warnings), copiedWavBytes=byte_count)
+    if getattr(args, 'dry_run', False):
+        return dict(report, dryRun=True)
     with TemporaryDirectory(prefix='.aaf-', dir=target.parent) as directory:
         work = Path(directory)
         converted = work / 'edit'
         if args.action == 'export':
-            require(len(args.media) <= MAX_SOURCES, 'Too many selected files')
-            approved = {}
-            for path in args.media:
-                url = file_url(path.absolute().as_uri())
-                require(url not in approved, 'Duplicate --media')
-                require(path.is_file(), 'Expected a regular media file')
-                approved[url] = read_pcm(path)
-            edit = read_otio(args.input, approved, warnings)
-            if args.handles is not None:
-                require(not os.path.lexists(media_dir), 'Output media directory already exists')
-                summaries = consolidate(edit, approved, work, media_dir, args.handles, warnings)
-            else:
-                warnings.add('Absolute links expose paths and can make entire original recordings accessible.')
-                summaries = {url: pcm.summary for url, pcm in approved.items()}
-            if any(c.source.clock and (c.source.clock.start * c.source.clock.fps) % 1 for c in audio_cuts(edit)):
-                warnings.add('Source timecode rounded down to frames. A CrispAudio subframe tag retains the remainder.')
+            require(byte_count < disk_usage(work).free, 'Insufficient space for consolidated WAVs')
+            summaries = {url: pcm.summary for url, pcm in approved.items()}
+            for pcm, start, length, name, url, size in copies:
+                new, _ = trim_pcm(pcm, work / name, start, length, args.handles)
+                require(new.path.stat().st_size == size, 'Consolidated WAV size differs from plan')
+                summaries[url] = new.summary
             write_aaf(converted, edit, summaries)
             require(read_aaf(converted, set()) == edit, 'AAF readback failed')
         else:
-            edit = read_aaf(args.input, warnings)
             write_otio(converted, edit)
         # Publish closed files without replacing any existing entry. An
         # interrupted media copy can never leave a partially linked AAF.
@@ -568,9 +586,7 @@ def convert(args):
         else:
             os.link(converted, target)
 
-    cuts = audio_cuts(edit)
-    return dict(output=str(target), tracks=len(edit.tracks), clips=len(cuts), handles=args.handles,
-                media=[describe(c) for c in cuts], warnings=sorted(warnings))
+    return report
 
 
 def main():
@@ -584,6 +600,8 @@ def main():
         command.add_argument('output', type=Path)
     export.add_argument('--media', action='append', required=True, type=Path,
                         help='exact source file, repeat for each distinct active URL')
+    export.add_argument('--dry-run', action='store_true',
+                        help='review paths, included audio and new WAV bytes without creating files')
     export.add_argument('--handles', type=int, choices=HANDLES,
                         help='consolidate to new WAVs with up to this many seconds each side')
     args = parser.parse_args()
