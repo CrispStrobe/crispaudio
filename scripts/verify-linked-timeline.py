@@ -13,14 +13,14 @@ import runpy
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 support = runpy.run_path(str(Path(__file__).with_name('verify-pcm-regions.py')))
 vite = runpy.run_path(str(Path(__file__).with_name('verify-level-renders.py')))['vite']
 
 # Check every frame against an independent resident graph. This includes
 # a stateful delay across block seams, overlapping tracks and an early seek.
-COMPARE = r"""async () => {
+COMPARE = r"""async (repeatSample = false) => {
   const {TimelineEngine} = await import('/src/audio/engine/TimelineEngine.ts');
   const {fileAudioSource} = await import('/src/lib/timelineSource.ts');
   const {inspectPcmWav} = await import('/src/lib/pcmWav.ts');
@@ -39,23 +39,36 @@ COMPARE = r"""async () => {
         this.count = options.processorOptions.count;
         this.pcm = [new Float32Array(this.count), new Float32Array(this.count)];
         this.copied = 0;
+        this.stale = 0;
+        this.late = false;
       }
-      process([input], [[output]]) {
-        // Include silent quanta. Omitting an empty input here would shift
-        // all later samples and turn silence into a false clock failure.
+      process([input, counter], [[output]]) {
         const width = output.length, at = currentFrame - this.origin;
-        if (at + width <= 0) return true;
-        if (Math.max(0, at) !== this.copied) {
+        if (!this.copied && at + width <= 0 && !counter[0]?.[0]) return true;
+        // Chromium occasionally repeats the previous currentFrame near
+        // a graph update. Accept a single late timestamp only if the
+        // independent counter advances exactly and the next timestamp recovers.
+        const late = this.copied > 0 && at === this.copied - width;
+        const n = Math.min(width, this.count - this.copied);
+        if (at !== this.copied && (!late || this.late || this.copied + n === this.count)) {
           this.port.postMessage({error: 'Clock discontinuity at ' + at + ', expected ' + this.copied});
           return false;
         }
-        const first = Math.max(0, -at), n = Math.min(width - first, this.count - this.copied);
+        this.late = late;
+        if (late) this.stale++;
+        for (let i = 0; i < n; i++) {
+          if (counter[0]?.[i] * 1048576 !== this.copied + i + 1) {
+            this.port.postMessage({error: 'Reference sample discontinuity at ' + (this.copied + i)});
+            return false;
+          }
+        }
+        // Include silent quanta so the comparison cannot skip missing audio.
         for (let ch = 0; ch < 2; ch++) {
-          if (input[ch]) this.pcm[ch].set(input[ch].subarray(first, first + n), this.copied);
+          if (input[ch]) this.pcm[ch].set(input[ch].subarray(0, n), this.copied);
         }
         this.copied += n;
         if (this.copied < this.count) return true;
-        this.port.postMessage({pcm: this.pcm}, this.pcm.map(plane => plane.buffer));
+        this.port.postMessage({pcm: this.pcm, stale: this.stale}, this.pcm.map(plane => plane.buffer));
         return false;
       }
     });
@@ -93,21 +106,30 @@ COMPARE = r"""async () => {
     const failure = new Promise((_, reject) => { fault = reject; });
     await engine.playStreaming(project, start, end, fault);
     const origin = engine.playbackAnchor().frame;
-    const capture = new AudioWorkletNode(ctx, 'capture', {channelCount:2, channelCountMode:'explicit',
+    const capture = new AudioWorkletNode(ctx, 'capture', {numberOfInputs:2, channelCount:2, channelCountMode:'explicit',
       processorOptions:{origin, count}});
     capture.connect(ctx.destination);
     output.connect(capture);
+    // An uninterrupted, exactly representable frame counter bypasses
+    // the mixer on port 1. It cannot enter the audio under test on port 0.
+    const clock = ctx.createBufferSource();
+    clock.buffer = ctx.createBuffer(2, count, rate);
+    const frames = clock.buffer.getChannelData(0);
+    for (let i = 0; i < count; i++) frames[i] = (i + 1) / 1048576;
+    if (repeatSample) frames[rate] = frames[rate - 1];
+    clock.connect(capture, 0, 1);
+    clock.start(origin / rate);
     const received = new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(Error('Incomplete audio at ' + ctx.currentTime)), 15000);
       capture.onprocessorerror = () => reject(Error('Capture processor failed'));
       capture.port.onmessage = ({data}) => {
         clearTimeout(timeout);
         if (data.error) reject(Error(data.error));
-        else resolve(data.pcm);
+        else resolve(data);
       };
     });
     await ctx.resume();
-    const actual = await Promise.race([received, failure]);
+    const {pcm: actual, stale} = await Promise.race([received, failure]);
     const copied = actual[0].length;
     engine.stop();
     const offline = new OfflineAudioContext(2, origin + count, rate);
@@ -125,7 +147,7 @@ COMPARE = r"""async () => {
         amplitude = Math.max(amplitude, Math.abs(actual[ch][i]));
       }
     }
-    return {peak, worst, amplitude, copied};
+    return {peak, worst, amplitude, copied, stale};
   } finally {
     URL.revokeObjectURL(module);
     await ctx.close();
@@ -219,6 +241,14 @@ def run():
                 result = page.evaluate(COMPARE)
                 print('Real-time Web Audio vs resident', result, flush=True)
                 assert result['copied'] == 228000 and result['amplitude'] > .05 and result['peak'] < 1e-5, result
+                try:
+                    page.evaluate(COMPARE, True)
+                except PlaywrightError as error:
+                    if 'Reference sample discontinuity at 48000' not in str(error):
+                        raise
+                    print('PASS detected repeated reference sample at 48000', flush=True)
+                else:
+                    raise AssertionError('Repeated reference sample went undetected')
                 page.close()
         finally:
             browser.close()

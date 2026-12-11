@@ -96,6 +96,34 @@ describe('common PCM reads', () => {
 });
 
 describe('rolling timeline graph', () => {
+  it('signals a silent range end once and ignores old boundaries after seeks and stops', async () => {
+    const {source} = recording();
+    const {engine, wake, fault} = harness(source);
+    const p = project();
+    p.tracks[0].segments[0].duration = .25;
+    const finished = vi.fn();
+    await engine.playStreaming(p, 0, 2, fault, finished);
+    const stale = wake().onended!;
+    await engine.playStreaming(p, 1, 5, fault, finished);
+    const origin = engine.playbackAnchor()!.frame;
+    const boundary = wake();
+    expect(boundary.start).toHaveBeenCalledWith((origin + 4 * rate) / rate);
+    stale();
+    expect(engine.playbackAnchor()?.frame).toBe(origin);
+    expect(finished).not.toHaveBeenCalled();
+    const current = boundary.onended!;
+    current();
+    current();
+    expect(finished).toHaveBeenCalledOnce();
+    expect(engine.playbackAnchor()).toBeUndefined();
+    await engine.playStreaming(p, 1, 4, fault, finished);
+    const stopped = wake().onended!;
+    engine.stop();
+    stopped();
+    expect(finished).toHaveBeenCalledOnce();
+    expect(fault).not.toHaveBeenCalled();
+  });
+
   it('primes four independent four-hour sources and reuses the clip inputs across refills', async () => {
     const files = ['A', 'B', 'C', 'D'].map(id => recording(id));
     const p = project(files.map(f => f.source.id));

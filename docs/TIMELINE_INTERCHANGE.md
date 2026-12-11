@@ -834,7 +834,7 @@ and the archive limit still apply to their original operations.
 | Package | Implementation | Boundary |
 | --- | --- | --- |
 | .14 | [Frame reads](../src/lib/timelineSource.ts) for resident or file PCM | Mono or stereo WAV and RF64 for links |
-| .15 | [Rolling queue](../src/audio/engine/TimelineStream.ts) with seek cancellation | No gapless loop guarantee |
+| .15 | [Rolling queue](../src/audio/engine/TimelineStream.ts) with seek cancellation | Each loop buffers again before restarting |
 | .16 | [Continuous mixer graph](../src/audio/engine/TimelineEngine.ts) | Web Audio playback, excluding native inserts |
 | .17 | [Block mixdown](../src/lib/streamingMixdown.ts) for project or range | Built-in effects and routing with retained state. Native inserts excluded |
 | .18 | [Verified links](../src/lib/pcmLinks.ts) for save, reopen and recovery | User supplies missing files before the arrangement is installed |
@@ -851,6 +851,15 @@ voice disconnects and leaves the queue. One-frame silent wakeups drive
 refills from the audio clock and skip long gaps. A missed deadline or a
 read error stops the graph. A new generation invalidates outstanding
 reads, including reads that finish after a stop.
+
+**.20b · Range endings and loops.** A one-frame silent source marks the
+end of the transport range on the audio clock, including any trailing
+silence. The transport ignores events from superseded graphs. Display
+refresh only updates the cursor. The current loop switch determines
+whether the boundary stops playback or primes a fresh graph from the
+range start. This preserves the opening samples when a display update
+arrives late. Repeated passes have a gap for priming and scheduling.
+The browser can still suspend audio, file access or event delivery.
 
 The source offset and absolute output frame determine every read. Linear
 interpolation supports unequal rates and fractional offsets without a
@@ -943,9 +952,12 @@ npm run build
 npm test -- TimelineStream useTimelineTransport PcmRegionImport pcmDetail pcmLinks recovery streamingMixdown
 node scripts/verify-linked-playback.mjs
 python3 scripts/verify-linked-timeline.py
+python3 scripts/verify-linked-transport.py
 python3 scripts/verify-streaming-effects.py
 node scripts/measure-streaming-effects.mjs
 cargo build --locked --release --manifest-path aaf/Cargo.toml --example otioz
+# Linux process file-size limits
+python3 scripts/verify-native-pressure.py aaf/target/release/examples/otioz
 python3 scripts/verify-streaming-mixdown.py --native aaf/target/release/examples/otioz
 python3 scripts/verify-linked-otioz.py --native aaf/target/release/examples/otioz
 # Large native writes need more than 4 GiB free per run. Run sequentially.
@@ -965,9 +977,35 @@ six positions per channel per block. The expected 57,600 blocks contain
 queues together use at most 4,608,000 bytes of scheduled output. This
 excludes source caches and browser overhead.
 
+The [transport check](../scripts/verify-linked-transport.py) runs the
+React hook in Chromium with display callbacks suppressed. It checks
+7,201-frame range passes, switching loop off and ending a single pass.
+It then issues 25 pairs of competing seeks across four sparse four-hour
+RF64 files and verifies 100 stereo starts on a shared clock. Deleting
+one file after priming must stop the graph on a subsequent read. This
+simulates a missing file. Drive ejection, operating-system suspension
+and sustained recording still need a physical test.
+
+**.20c · Partial writes.** The [Linux check](../scripts/verify-native-pressure.py)
+sets a file-size limit in a child process running the native writer.
+It requires a file-too-large error at zero bytes, inside the header,
+halfway through the output and one byte from completion. For RIFF, RF64
+and OTIOZ it checks that each failure removes the stage, retry succeeds
+byte for byte and a second publication cannot overwrite the first.
+These tests leave disk exhaustion, sync failures and drive ejection
+for physical acceptance.
+
 The Chromium playback test captures 228,000 stereo frames from a real-time
 AudioWorklet and compares them with a resident graph, including a delay
-across refills. It also drives the built editor through linking, save,
+across refills. A second input bypasses the mixer and carries an exact
+sample counter. Chromium can report the previous quantum's `currentFrame`
+near a graph update while both audio inputs continue. The check logs
+these events and requires the next timestamp to recover. Every counter
+sample must be consecutive and both audio channels must match the
+resident reference within the same tolerance. A separate run must
+detect a deliberate repeat at frame 48,000.
+
+The test also drives the built editor through linking, save,
 Undo, Redo and a seek near EOF. The export comparison reopens actual
 browser-private files at 44.1, 48 and 96 kHz. On Linux with Chromium 158
 the direct mix differed from Web Audio by at most 1.08 × 10⁻⁶ of full

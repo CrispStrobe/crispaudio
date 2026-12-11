@@ -90,7 +90,18 @@ export function useTimelineTransport(engineRef: RefObject<TimelineEngine | null>
           useProjectStore.getState().setIsPlaying(false);
           window.dispatchEvent(new CustomEvent('crispaudio-edit-error', {detail: i18n.t(key)}));
         };
-        void engine.playStreaming(state.project, time, end, fault).then(started => {
+        const finished = () => {
+          const current = useProjectStore.getState();
+          if (cancelled || token !== request || !current.isPlaying) return;
+          // The range gate has already closed. Re-prime from the first frame
+          // even if the end event arrived late while the tab was hidden.
+          internalPosition = true;
+          current.setPlayheadPosition(current.loopEnabled ? start : end);
+          internalPosition = false;
+          if (current.loopEnabled) reschedule(start);
+          else current.setIsPlaying(false);
+        };
+        void engine.playStreaming(state.project, time, end, fault, finished).then(started => {
           if (cancelled || token !== request || !started) return;
           const current = useProjectStore.getState();
           if (!current.isPlaying) { engine.stop(); return; }
@@ -113,7 +124,11 @@ export function useTimelineTransport(engineRef: RefObject<TimelineEngine | null>
       if (priming) { frame = requestAnimationFrame(tick); return; }
       const state = useProjectStore.getState();
       let position = native?engine.automationClock()?.time??timelineStart+ctx.currentTime-clockStart:timelineStart + Math.max(0, ctx.currentTime - clockStart);
-      if (end > start && position >= end) {
+      if (streaming) {
+        // Only the audio-clock callback owns completion. Display ticks can
+        // arrive before it, after it, or be suspended for the whole pass.
+        position = Math.min(end, position);
+      } else if (end > start && position >= end) {
         if (state.loopEnabled) {
           position = start + (position-start) % (end-start);
           reschedule(position);
