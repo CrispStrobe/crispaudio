@@ -1,5 +1,5 @@
 import {crc32} from 'node:zlib';
-import {expect, it} from 'vitest';
+import {expect, it, vi} from 'vitest';
 import {otiozSize, otiozZip} from '../../../src/lib/interchange/otiozZip';
 
 const encode = (s: string) => new Uint8Array(new TextEncoder().encode(s));
@@ -90,4 +90,18 @@ it('checksums an immutable snapshot across yields', async () => {
   const local = sizes.slice(0, 2).reduce((p, m) => p + 30 + m.name.length + m.size, 0);
   expect(view.getUint32(local + 14, true)).toBe(crc);
   expect(view.getUint8(local + 30 + sizes[2].name.length + bytes.length - 1)).toBe(41);
+});
+
+it('accepts immutable WAV Blobs with bounded reads and identical ZIP bytes', async () => {
+  const bytes = new Uint8Array(2 * 1024 * 1024 + 7).fill(73);
+  bytes[bytes.length - 1] = 11;
+  const wav = new Blob([bytes]);
+  const whole = vi.spyOn(wav, 'arrayBuffer').mockRejectedValue(new Error('whole WAV read'));
+  const slice = vi.spyOn(wav, 'slice');
+  const prefix = files.slice(0, 2), name = 'media/0001.wav';
+  const expected = await otiozZip([...prefix, {name, bytes}], signal);
+  const actual = await otiozZip([...prefix, {name, bytes: wav}], signal);
+  expect(new Uint8Array(await actual.arrayBuffer())).toEqual(new Uint8Array(await expected.arrayBuffer()));
+  expect(whole).not.toHaveBeenCalled();
+  expect(slice.mock.calls.every(([start, end]) => end! - start! <= 1024 * 1024)).toBe(true);
 });
