@@ -36,7 +36,9 @@ function identity(entry: Entry) {
   if (!link || entry.path !== undefined || entry.wav !== undefined || entry.mediaId !== undefined ||
       entry.frames !== undefined || typeof id !== 'string' || !id || typeof name !== 'string' || !name ||
       !Number.isSafeInteger(link.frames) || link.frames <= 0 ||
-      entry.duration !== link.frames / sampleRate ||
+      // Native JSON round trips may move the displayed seconds by an ULP.
+      // Integer frame count remains authoritative and is checked against PCM.
+      typeof entry.duration !== 'number' || Math.round(entry.duration * sampleRate) !== link.frames ||
       !Number.isSafeInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000 ||
       ![1, 2].includes(channels) ||
       !(link.codec === 1 && [16, 24, 32].includes(link.bits) || link.codec === 3 && link.bits === 32) ||

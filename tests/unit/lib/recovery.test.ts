@@ -159,8 +159,15 @@ it.each([1, 2, 3, 4])('migrates v%i, reads only bounded slices and preserves the
   const original = recording(262145);
   const {project} = session(['old', original]);
   await write((audio, snapshot) => {
-    audio.put(encode(original), 'old');
-    snapshot.put({project, sources: [{id: 'old', name: 'Original', sampleRate: 44100, channels: 2}]}, 'latest');
+    const entry = {id: 'old', name: 'Original', sampleRate: 44100, channels: 2};
+    if (version === 4) {
+      const shared = {...entry, mediaId: 'one-wav', frames: original.length};
+      audio.put(encode(original), shared.mediaId);
+      snapshot.put({project, sources: [shared, {...shared, id: 'alias'}]}, 'latest');
+    } else {
+      audio.put(encode(original), 'old');
+      snapshot.put({project, sources: [entry]}, 'latest');
+    }
   }, version);
   const calls = vi.spyOn(Blob.prototype, 'arrayBuffer');
   const loaded = await loadRecovery(context());
@@ -168,6 +175,7 @@ it.each([1, 2, 3, 4])('migrates v%i, reads only bounded slices and preserves the
   expect(Math.max(...sizes)).toBe(1024 * 1024);
   expect(sizes.slice(-3)).toEqual([1024 * 1024, 1024 * 1024, 8]);
   expect(loaded.sources.get('old')!.buffer.getChannelData(1).at(-1)).toBe(-1.875);
+  if (version === 4) expect(loaded.sources.get('alias')!.buffer).toBe(loaded.sources.get('old')!.buffer);
   expect((await persisted()).version).toBe(5);
   await expect(wait(indexedDB.open(dbName, 4))).rejects.toMatchObject({name: 'VersionError'});
 });

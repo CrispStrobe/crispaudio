@@ -1,0 +1,206 @@
+"""Exercise the built editor plus real Web Audio scheduling across page boundaries.
+
+Run after npm run build with Playwright Chromium. --minutes 240 also scans and
+seeks in a sparse RF64 recording larger than 4 GiB. No user files are needed.
+"""
+import argparse
+from functools import partial
+from http.server import ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import runpy
+from tempfile import TemporaryDirectory
+from threading import Thread
+
+from playwright.sync_api import sync_playwright
+
+support = runpy.run_path(str(Path(__file__).with_name('verify-pcm-regions.py')))
+vite = runpy.run_path(str(Path(__file__).with_name('verify-level-renders.py')))['vite']
+
+# Check every frame against an independent resident graph. This includes
+# a stateful delay across block seams, overlapping tracks and an early seek.
+COMPARE = r"""async () => {
+  const {TimelineEngine} = await import('/src/audio/engine/TimelineEngine.ts');
+  const {fileAudioSource} = await import('/src/lib/timelineSource.ts');
+  const {inspectPcmWav} = await import('/src/lib/pcmWav.ts');
+  const {pcmRegions} = await import('/src/lib/pcmRegions.ts');
+  const {encodeAudioBufferToWav} = await import('/src/audio/utils/audioBufferUtils.ts');
+  const rate = 48000, start = 0.25, end = 5, count = (end - start) * rate;
+  const ctx = new AudioContext({sampleRate: rate});
+  const module = URL.createObjectURL(new Blob([`
+    registerProcessor('capture', class extends AudioWorkletProcessor {
+      process([input]) {
+        if (input.length) this.port.postMessage({frame: currentFrame, input});
+        return true;
+      }
+    });
+  `], {type:'text/javascript'}));
+  try {
+    await ctx.audioWorklet.addModule(module);
+    const capture = new AudioWorkletNode(ctx, 'capture', {channelCount:2, channelCountMode:'explicit'});
+    capture.connect(ctx.destination);
+    const output = ctx.createGain();
+    output.connect(capture);
+    const resident = new Map(), streaming = new Map(), tracks = [];
+    for (let k = 0; k < 4; k++) {
+      const id = String(k), buffer = ctx.createBuffer(2, 6 * rate, rate);
+      for (const ch of [0,1]) {
+        const data = buffer.getChannelData(ch);
+        for (let i = 0; i < data.length; i++) data[i] = ((i * (7 + k + ch) % 173) - 86) / 256;
+      }
+      const file = new File([encodeAudioBufferToWav(buffer, 32, true)], id + '.wav');
+      const regions = pcmRegions(await inspectPcmWav(file, new AbortController().signal));
+      const source = {id, name:id, buffer, sampleRate:rate, duration:6, channels:2};
+      resident.set(id, source);
+      streaming.set(id, k === 3 ? source : {...fileAudioSource(file.name, regions, {}), id});
+      const at = k * .125;
+      tracks.push({id, muted:k === 2, solo:false, volume:.6, pan:(k - 1) * .25,
+        automation:[{time:0,value:.2},{time:3,value:1},{time:5,value:.65}],
+        panAutomation:k ? undefined : [{time:0,value:-.4},{time:4,value:.25}],
+        fadeInDuration:.5, fadeOutDuration:.25, segments:[{
+          id:'c'+id, trackId:id, sourceId:id, startTime:at, duration:5-at,
+          sourceOffset:.5, gain:.75, fadeInDuration:1.5, fadeOutDuration:2,
+          fadeInCurve:'scurve', fadeOutCurve:'exponential',
+          effects:k ? [] : [{type:'delay', enabled:true, params:{time:.125,feedback:.3,mix:.4}}],
+        }]});
+    }
+    const project = {id:'p', name:'linked', tracks, sampleRate:rate, duration:5, masterVolume:.8, masterEffects:[]};
+    const engine = new TimelineEngine(ctx, output);
+    engine.setSources(streaming);
+    await ctx.resume();
+    let origin;
+    const actual = [new Float32Array(count), new Float32Array(count)];
+    let copied = 0, fault;
+    const received = new Promise((resolve, reject) => {
+      fault = reject;
+      const timeout = setTimeout(() => reject(Error('Incomplete audio ' + copied)), 15000);
+      capture.port.onmessage = ({data:{frame,input}}) => {
+        if (origin === undefined || frame < origin) return;
+        if (frame - origin !== copied) { reject(Error('Dropped render quantum')); return; }
+        const n = Math.min(input[0].length, count - copied);
+        for (const ch of [0,1]) actual[ch].set(input[ch].subarray(0, n), copied);
+        copied += n;
+        if (copied === count) {
+          capture.port.onmessage = null;
+          clearTimeout(timeout);
+          resolve();
+        }
+      };
+    });
+    await engine.playStreaming(project, start, end, fault);
+    origin = engine.playbackAnchor().frame;
+    await received;
+    engine.stop();
+    const offline = new OfflineAudioContext(2, origin + count, rate);
+    const reference = new TimelineEngine(offline);
+    reference.setSources(resident);
+    reference.play(project, start, end, origin / rate);
+    const result = await offline.startRendering();
+    let peak = 0, worst = 0, amplitude = 0;
+    for (const ch of [0,1]) {
+      const expected = result.getChannelData(ch);
+      for (let i = 0; i < count; i++) {
+        const delta = Math.abs(expected[i + origin] - actual[ch][i]);
+        if (!Number.isFinite(delta)) throw Error('Non-finite audio');
+        if (delta > peak) { peak = delta; worst = i; }
+        amplitude = Math.max(amplitude, Math.abs(actual[ch][i]));
+      }
+    }
+    return {peak, worst, amplitude, copied};
+  } finally {
+    URL.revokeObjectURL(module);
+    await ctx.close();
+  }
+}"""
+
+
+def editor(browser, url, path, minutes):
+    seconds = minutes * 60
+    support['fixture'](path, seconds)
+    page = browser.new_page(locale='en-US', viewport={'width': 1320, 'height': 920})
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.add_init_script("""localStorage.setItem('i18nextLng','en');
+      window.blocks = []; window.reads = [];
+      const slice = File.prototype.slice, start = AudioBufferSourceNode.prototype.start;
+      File.prototype.slice = function(a,b,...args) {
+        reads.push([a,b]);
+        return slice.call(this,a,b,...args);
+      };
+      AudioBufferSourceNode.prototype.start = function(at,...args) {
+        const b = this.buffer;
+        if (b && b.length > 1) blocks.push([at, b.length, b.sampleRate, b.getChannelData(0)[0]]);
+        return start.call(this,at,...args);
+      };""")
+    page.goto(url)
+
+    def button(name):
+        return page.get_by_role('button', name=name, exact=True).first
+
+    button('Import Audio').click()
+    with page.expect_file_chooser() as picker:
+        button('Browse WAV or RF64').click()
+    picker.value.set_files(path)
+    button('Link entire recording to timeline').click()
+    header = page.locator('[data-track-header][data-track-index="0"]')
+    header.wait_for(timeout=180000)
+    slider = page.get_by_role('slider', name='Seek in project')
+    assert float(slider.get_attribute('max')) == seconds
+    assert page.evaluate('Math.max(...reads.map(([a,b])=>b-a))') <= 1048576
+    with page.expect_download() as download:
+        button('Save project').click()
+    project = json.loads(download.value.path().read_text())
+    assert project['version'] == 6 and len(project['sources']) == 1
+    source = project['sources'][0]
+    assert source['pcmLink']['frames'] == seconds * 48000 and 'wav' not in source and 'path' not in source
+    button('Undo').click()
+    header.wait_for(state='hidden')
+    button('Redo').click()
+    header.wait_for()
+    page.evaluate('reads.length = blocks.length = 0')
+    button('Play').click()
+    page.wait_for_function('blocks.length >= 3')
+    slider.fill(str(seconds - 4))
+    page.wait_for_function('blocks.some(b => b[3] === -125/256)')
+    page.wait_for_function('blocks.length >= 7')
+    button('Pause').click()
+    blocks = page.evaluate('blocks')
+    assert all(n <= rate for _, n, rate, _ in blocks)
+    reads = page.evaluate('reads')
+    assert max(b-a for a,b in reads) <= 1048576
+    assert sum(b-a for a,b in reads) <= 8 * 1048576, reads
+    assert max(b for _, b in reads) == path.stat().st_size
+    assert not errors, errors
+    print('PASS linked editor, save, undo, redo, seek and refill', minutes, 'minutes,',
+          len(blocks), 'blocks,', sum(b-a for a,b in reads), 'playback bytes', flush=True)
+    page.close()
+
+
+def run():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--minutes', type=int, choices=[10, 30, 60, 120, 240], default=10)
+    args = parser.parse_args()
+    with TemporaryDirectory() as temp, sync_playwright() as pw, ThreadingHTTPServer(
+        ('127.0.0.1', 0), partial(support['Quiet'], directory=str(support['DIST']))
+    ) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'),
+                                     args=['--autoplay-policy=no-user-gesture-required'])
+        try:
+            with vite() as url:
+                page = browser.new_page()
+                page.route(url, lambda route: route.fulfill(content_type='text/html', body='<!doctype html>'))
+                page.goto(url)
+                result = page.evaluate(COMPARE)
+                print('Real-time Web Audio vs resident', result, flush=True)
+                assert result['copied'] == 228000 and result['amplitude'] > .05 and result['peak'] < 1e-5, result
+                page.close()
+            editor(browser, f'http://127.0.0.1:{server.server_port}/', Path(temp) / 'Interview.wav', args.minutes)
+        finally:
+            browser.close()
+            server.shutdown()
+
+
+if __name__ == '__main__':
+    run()
