@@ -53,7 +53,82 @@ with tempfile.TemporaryDirectory(prefix='crispaudio-video-edit-') as folder:
     mix=root/'mix.wav';run('ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=2','-c:a','pcm_s24le',mix)
     section=export([clip(0,0,3),clip(2,3,3,'fade',1)],'section',['--start','2.25','--end','4.25','--mix',str(mix),'--mix-is-trimmed'])
     assert abs(duration(section)-2)<.04;assert rgb(section,1.5)[2]>220
+
+    # A flat imported project still declares its one picture lane and canvas.
+    # The second angle starts one second into a portrait recording. Green in
+    # the output means that the switch reset that camera's source clock.
+    portrait = root/'portrait.mp4'
+    run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=green:s=180x320:r=25:d=1',
+        '-f', 'lavfi', '-i', 'color=blue:s=180x320:r=25:d=1',
+        '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0', '-c:v', 'libx264', '-threads', '2', portrait)
+    lane = dict(id='picture', name='V1', visible=True, locked=False, rippleEnabled=True)
+    cuts = [dict(clip(0, 0, 1), videoTrackId='picture'),
+            dict(clip(1, 1, 1), videoTrackId='picture', sourceId='b')]
+    video = dict(path=str(source), sources=[dict(id='b', path=str(portrait), duration=2)],
+                 tracks=[lane], width=192, height=192, clips=cuts, duration=6, session={})
+    segment = dict(id='take', trackId='t', sourceId='s', name='Recorder', color='red',
+                   startTime=0, sourceOffset=0, duration=2, gain=1, effects=[],
+                   fadeInDuration=0, fadeOutDuration=0, fadeInCurve='linear', fadeOutCurve='linear')
+    track = dict(id='t', name='Dialogue', volume=1, pan=0, muted=False, solo=False, segments=[segment])
+    project = dict(id='p', name='Angles', frameRate=25, sampleRate=48000, duration=2,
+                   video=video, tracks=[track], masterEffects=[])
+    recording = dict(id='s', name='Recorder', path=str(mix), duration=2, sampleRate=48000, channels=1)
+    linked = root/'angles.crispaudio'
+    linked.write_text(json.dumps(dict(format='crispaudio-project', version=3, project=project, sources=[recording])))
+    movie = root/'angles.mov'
+    run(CLI, 'render-project', '--backend', 'ffmpeg', '--input', linked, '--video', '--video-format', 'mov',
+        '--output', movie)
+    streams = json.loads(run('ffprobe', '-v', 'error', '-count_frames', '-show_entries',
+                             'stream=codec_type,width,height,avg_frame_rate,nb_read_frames,sample_rate,duration',
+                             '-of', 'json', movie))['streams']
+    picture, = [s for s in streams if s['codec_type'] == 'video']
+    sound, = [s for s in streams if s['codec_type'] == 'audio']
+    assert (picture['width'], picture['height'], picture['avg_frame_rate'], picture['nb_read_frames']) == (
+        192, 192, '25/1', '50'), picture
+    assert sound['sample_rate'] == '48000' and abs(float(sound['duration']) - 2) < .025, sound
+    tone = run('ffmpeg', '-v', 'error', '-i', movie, '-vn', '-ac', '1', '-f', 'u8', '-')
+    for second in (0, 1):
+        window = tone[second*48000+12000:second*48000+36000]
+        assert max(window) > 132 and min(window) < 124, second
+    raw = run('ffmpeg', '-v', 'error', '-i', movie, '-an', '-fps_mode', 'passthrough',
+              '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-')
+    assert len(raw) == 50 * 192 * 192 * 3
+    # Centered 192 x 108 and 108 x 192 content with 42 px bars on either side.
+    for i in range(50):
+        for x, y in [(96, 37), (96, 47), (96, 144), (96, 154), (4, 96), (187, 96)]:
+            if i >= 25:
+                x, y = y, x
+            pos = ((i * 192 + y) * 192 + x) * 3
+            pixel = raw[pos:pos+3]
+            inside = 42 <= (y if i < 25 else x) < 150
+            if inside:
+                assert pixel[0 if i < 25 else 2] > 220, (i, x, y, pixel)
+            else:
+                assert max(pixel) < 12, (i, x, y, pixel)
+
+    # Match the editor's per-axis canvas defaults on short direct edits.
+    for axis, expected in [('width', (320, 1080)), ('height', (1920, 180))]:
+        direct = export([dict(cuts[0], duration=2/25)], axis+'-only', ['--backend', 'ffmpeg'],
+                        tracks=[lane], frameRate=25, **{axis: 320 if axis == 'width' else 180})
+        actual = json.loads(run('ffprobe', '-v', 'error', '-count_frames', '-select_streams', 'v:0',
+                                '-show_entries', 'stream=width,height,nb_read_frames', '-of', 'json', direct))
+        assert actual['streams'] == [dict(width=expected[0], height=expected[1], nb_read_frames='2')], actual
+    composition = dict(x=0, y=0, scale=.5, rotation=0, opacity=1,
+                       crop=dict(left=0, top=0, right=0, bottom=0))
+    for name, changes in [
+        ('hidden', dict(tracks=[dict(lane, visible=False)])),
+        ('layers', dict(tracks=[lane, dict(lane, id='upper')])),
+        ('odd-width', dict(width=193, height=192)), ('odd-height', dict(width=192, height=193)),
+        ('composition', dict(clips=[dict(cuts[0], composition=composition)])),
+    ]:
+        edl, output = root/(name+'.json'), root/(name+'.mp4')
+        edl.write_text(json.dumps(dict(path=str(source), clips=cuts[:1], tracks=[lane]) | changes))
+        result = subprocess.run([CLI, 'edit-video', '--backend', 'ffmpeg', '--edit', edl, '--output', output],
+                                capture_output=True)
+        assert result.returncode != 0 and not output.exists(), (name, result.stderr)
+
     bad=root/'invalid.json';bad.write_text(json.dumps(dict(path=str(source),clips=[clip(0,0,3),clip(2,3,3)])))
     rejected=subprocess.run([CLI,'edit-video','--edit',str(bad),'--output',str(root/'invalid.mp4')],capture_output=True)
     assert rejected.returncode!=0 and not (root/'invalid.mp4').exists()
-    print('Video edits passed for single-frame cuts, fractional gaps, fades, 17 transitions, section + mix, and invalid overlap.')
+    print('Video edits passed for single-frame cuts, fractional gaps, fades, 17 transitions, section + mix, '
+          'a linked two-camera project, aspect fit, unsupported layers and invalid overlap.')
