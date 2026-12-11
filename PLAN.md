@@ -54,9 +54,10 @@ editable constant speed on export. Both schemas pass the stereo mix checks.
 [IX-08f.1–4](docs/TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery)
 stream ZIP and WAV data in blocks up to 1 MiB. Desktop saves use private
 staging and a no-replace rename. Imports decode into the final AudioBuffers.
-Keep the 64 MiB limit. IX-08f.5 needs ZIP64 fixtures and a strategy for WAVs
-beyond RIFF32. IX-08f.6 still needs whole-editor memory measurements with
-long recordings and physical desktop save tests.
+IX-08f.5 reads ZIP64 size and offset fields within the 64 MiB limit.
+Exports remain ZIP32. Qualify ZIP64 output and choose how to store WAVs
+beyond RIFF32 before larger deliveries. IX-08f.6 still needs whole-editor
+memory measurements with long recordings and physical desktop save tests.
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.
 [IX-07a](docs/DELIVERY.md#inspect-a-premiere-project) inventories plain

@@ -9,8 +9,9 @@
   written. Confirm the conflicting file survives and staging disappears.
 - On sandboxed macOS try the startup volume and a removable disk. Check
   the folder grant and the final no-replace rename. Repeat on Linux and
-  Windows. Keep admission unchanged until decoded editor memory, ZIP64
-  and large individual WAVs have been qualified.
+  Windows. The four small Python ZIP64 fixtures cover input compatibility.
+  Keep admission unchanged until decoded editor memory, large ZIP64 output
+  and individual WAVs beyond RIFF32 have been qualified.
 
 ### 11 December 2026 · Short and overlapping fades
 

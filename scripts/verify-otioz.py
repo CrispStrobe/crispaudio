@@ -3,8 +3,9 @@
 
 Check every decoded sample including unused handles, stereo headroom, a muted
 mono source and a rendered slow clip. Import the official writer's 24-bit
-recording at a different project rate. --output NEW_DIRECTORY retains the
-original bundles, the app's re-exports and independent reader extractions.
+recording and Python ZIP64 variants at a different project rate.
+--output NEW_DIRECTORY retains the original bundles, the app's re-exports
+and independent reader extractions.
 --near-limit adds a disk-backed browser round trip just under 64 MiB.
 Measure explicit Blob reads, worker messages and sink transfers separately.
 Add --native aaf/target/debug/examples/otioz to replay the verified writes
@@ -20,6 +21,7 @@ import runpy
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import wave
 import zipfile
 import zlib
@@ -174,6 +176,48 @@ def reopen(page, bundle, schema, hz, names, expected, output_prefix=''):
     return outputs
 
 
+def zip64_variant(bundle, wav, full):
+    # Repack the small official fixture without changing any member bytes.
+    # force_zip64 leaves the central sizes classic. A reduced writer limit
+    # also promotes the WAV's directory offset and generates ZIP64 trailers.
+    output = bundle.with_name(('Zip64Full-' if full else 'Zip64Local-') + bundle.name)
+    with zipfile.ZipFile(bundle) as source:
+        members = {name: source.read(name) for name in source.namelist()}
+    with patch.object(zipfile, 'ZIP64_LIMIT', 256 if full else zipfile.ZIP64_LIMIT):
+        with zipfile.ZipFile(output, 'x') as archive:
+            for name in ('version.txt', 'content.otio'):
+                archive.writestr(name, members[name], compress_type=zipfile.ZIP_DEFLATED)
+            if full:
+                archive.writestr(wav, members[wav])
+            else:
+                with archive.open(wav, 'w', force_zip64=True) as member:
+                    member.write(members[wav])
+
+    with zipfile.ZipFile(output) as archive:
+        assert {name: archive.read(name) for name in archive.namelist()} == members
+        info = archive.getinfo(wav)
+    raw = output.read_bytes()
+    at, size, length = info.header_offset, len(members[wav]), len(wav.encode())
+    sentinel = 0xffffffff
+    assert raw[at:at + 4] == b'PK\x03\x04' and raw[-22:-18] == b'PK\x05\x06'
+    assert struct.unpack_from('<IIHH', raw, at + 18) == (sentinel, sentinel, length, 20)
+    assert struct.unpack_from('<HHQQ', raw, at + 30 + length) == (1, 16, size, size)
+    # The WAV is last. Locate its central entry independently from the trailer.
+    end = len(raw) - 22
+    if full:
+        end -= 76
+        assert struct.unpack_from('<4sQ', raw, end) == (b'PK\x06\x06', 44)
+        assert struct.unpack_from('<4sIQI', raw, end + 56) == (b'PK\x06\x07', 0, end, 1)
+        assert info.extra == struct.pack('<HHQQQ', 1, 24, size, size, at)
+    else:
+        assert not info.extra
+    central = end - 46 - length - len(info.extra)
+    assert raw[central:central + 4] == b'PK\x01\x02'
+    assert struct.unpack_from('<II', raw, central + 20) == ((sentinel, sentinel) if full else (size, size))
+    assert struct.unpack_from('<I', raw, central + 42)[0] == (sentinel if full else at)
+    return output
+
+
 def official_bundle(page, moved, hz):
     # Deliberately use all 24 bits, positive and negative extrema and an
     # adjacent pair of cuts ending at the last sample of a stereo recording.
@@ -214,7 +258,14 @@ def official_bundle(page, moved, hz):
     # precisely the same derivative, without applying a second time warp.
     again = reopen(page, outputs['Editable'][0], schema, hz, FILES[:1], [(2, expected)], 'Second-')
     assert set(again) == set(outputs)
-    for mode, (returned, review) in [*outputs.items(), *again.items()]:
+    results = [*outputs.items(), *again.items()]
+    if hz in (44100, 48000):
+        for full in (False, True):
+            variant = zip64_variant(bundle, 'media/' + path.name, full)
+            extra = reopen(page, variant, schema, hz, ['media/' + path.name], [(2, expected)])
+            assert set(extra) == set(outputs)
+            results.extend(extra.items())
+    for mode, (returned, review) in results:
         editable = mode == 'Editable'
         names = FILES[:1] if editable else FILES[:2]
         assert [f['name'] for f in review['files']] == names

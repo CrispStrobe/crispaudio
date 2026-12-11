@@ -712,9 +712,11 @@ exact name and every WAV must be used. Declared lengths, rates, channels
 and cut bounds must agree with the recordings.
 
 Use the regular OTIO dialog and separately supplied media for external
-references, picture edits or other file formats. ZIP64, compressed WAV
-members, nested directories and general-purpose ZIP layouts are outside
-this profile. See [archive limits](TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery).
+references, picture edits or other file formats. Small archives can use
+ZIP64 headers even for short recordings. CrispAudio accepts single-volume
+ZIP64 size and offset fields within the same 64 MiB budget and writes
+ZIP32. Compressed WAVs, nested directories, data descriptors and other
+ZIP extensions remain outside this profile. See [archive limits](TIMELINE_INTERCHANGE.md#ix-08--portable-and-consolidated-delivery).
 
 ### Trimmed AAF packages
 

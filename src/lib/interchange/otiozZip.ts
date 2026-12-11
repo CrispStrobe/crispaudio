@@ -1,6 +1,6 @@
 import {OTIO_MAX_BYTES} from './readOtio';
 
-// ZIP32 only. No extras, descriptors, split archives or comments.
+// Write ZIP32. Read single-disk ZIP32 and ZIP64 without descriptors or comments.
 const maxBytes = 64 * 1024 * 1024;
 const localHeader = 30, directoryHeader = 46, endRecord = 22;
 const crcTable = Uint32Array.from({length: 256}, (_, i) => {
@@ -207,20 +207,65 @@ function valid(ok: boolean) {
   if (!ok) throw new Error('otio.otiozInvalid');
 }
 
-async function zipMembers(blob: Blob, signal: AbortSignal) {
-  const end = blob.size - endRecord;
-  valid(end >= 0);
+const sentinel = 0xffffffff;
+
+// No accepted size, offset or count can exceed the archive admission cap.
+// Narrow to Number only after the exact unsigned 64-bit comparison.
+function bounded64(view: DataView, at: number) {
+  const value = view.getBigUint64(at, true);
+  check(value <= BigInt(maxBytes));
+  return Number(value);
+}
+
+async function directoryInfo(blob: Blob, signal: AbortSignal) {
+  let end = blob.size - endRecord;
   const trailer = await range(blob, end, endRecord, signal);
   const e = new DataView(trailer.buffer);
   valid(e.getUint32(0, true) === 0x06054b50 && e.getUint32(4, true) === 0 && e.getUint16(20, true) === 0);
-  const count = e.getUint16(10, true), directory = e.getUint32(16, true);
-  const directorySize = e.getUint32(12, true);
-  check(count <= 514);
-  valid(count >= 3 && count === e.getUint16(8, true) &&
-    directory + directorySize === end && directorySize >= count * directoryHeader);
-  check(directorySize <= count * (directoryHeader + 1024));
+  let count = e.getUint16(10, true), directory = e.getUint32(16, true), directorySize = e.getUint32(12, true);
+  valid(e.getUint16(8, true) === count);
 
-  // Read only the bounded directory and each corresponding local header.
+  // ZIP64 v1 ends in a 56-byte record and 20-byte locator. Python may
+  // mirror all the values in the classic trailer instead of using sentinels.
+  if (directory + directorySize !== end || count === 0xffff) {
+    end -= 76;
+    const tail = new DataView((await range(blob, end, 76, signal)).buffer);
+    valid(tail.getUint32(56, true) === 0x07064b50 && tail.getUint32(60, true) === 0 &&
+      bounded64(tail, 64) === end && tail.getUint32(72, true) === 1);
+    valid(tail.getUint32(0, true) === 0x06064b50 && tail.getBigUint64(4, true) === 44n &&
+      tail.getUint16(14, true) === 45 && tail.getBigUint64(16, true) === 0n);
+    const total = bounded64(tail, 32), size = bounded64(tail, 40), start = bounded64(tail, 48);
+    valid(bounded64(tail, 24) === total && (count === 0xffff || count === total) &&
+      (directorySize === sentinel || directorySize === size) && (directory === sentinel || directory === start));
+    count = total;
+    directorySize = size;
+    directory = start;
+  }
+  check(count <= 514);
+  valid(count >= 3 && directory + directorySize === end && directorySize >= count * directoryHeader);
+  check(directorySize <= count * (directoryHeader + 1024 + 28));
+  return {count, directory, directorySize};
+}
+
+// Accept exactly one ZIP64 field, containing only the missing values in
+// APPNOTE order. No unaccounted bytes, disk numbers or unrelated extras.
+function dimensions(view: DataView, at: number, extra: number, size: number, packed: number, offset = 0) {
+  const missing = Number(size === sentinel) + Number(packed === sentinel) + Number(offset === sentinel);
+  if (!missing) {
+    valid(extra === 0);
+  } else {
+    valid(extra === 4 + missing * 8 && view.getUint16(at, true) === 1 &&
+      view.getUint16(at + 2, true) === extra - 4);
+    at += 4;
+    if (size === sentinel) { size = bounded64(view, at); at += 8; }
+    if (packed === sentinel) { packed = bounded64(view, at); at += 8; }
+    if (offset === sentinel) offset = bounded64(view, at);
+  }
+  return {size, packed, offset};
+}
+
+async function zipMembers(blob: Blob, signal: AbortSignal) {
+  const {count, directory, directorySize} = await directoryInfo(blob, signal);
   const table = await range(blob, directory, directorySize, signal);
   const view = new DataView(table.buffer);
   const u16 = (p: number) => view.getUint16(p, true);
@@ -231,21 +276,41 @@ async function zipMembers(blob: Blob, signal: AbortSignal) {
   let local = 0, central = 0, expanded = 0;
   for (let i = 0; i < count; i++) {
     valid(central + directoryHeader <= table.length && u32(central) === 0x02014b50 &&
-      local + localHeader <= directory && u32(central + 42) === local);
+      local + localHeader <= directory);
     const flags = u16(central + 8), method = u16(central + 10), attributes = u32(central + 38);
-    const packed = u32(central + 20), size = u32(central + 24), length = u16(central + 28);
-    valid([10, 20].includes(u16(central + 6)) && (flags === 0 || flags === 0x800) &&
-      u32(central + 30) === 0 && u16(central + 34) === 0 && (attributes & 0x18) === 0 &&
-      [0, 8].includes(attributes >>> 28));
-    const start = local + localHeader + length;
-    const next = central + directoryHeader + length;
+    const version = u16(central + 6), length = u16(central + 28), extra = u16(central + 30);
+    valid((flags === 0 || flags === 0x800) && u32(central + 32) === 0 &&
+      (attributes & 0x18) === 0 && [0, 8].includes(attributes >>> 28));
     check(length <= 1024);
-    valid(next <= table.length && start + packed <= directory && packed > 0 && size > 0);
-    const filename = table.subarray(central + directoryHeader, next);
+    const field = central + directoryHeader + length;
+    const next = field + extra;
+    valid(next <= table.length && local + localHeader + length <= directory);
+    const {size, packed, offset} = dimensions(view, field, extra, u32(central + 24),
+      u32(central + 20), u32(central + 42));
+    valid(offset === local && packed > 0 && size > 0);
+    const filename = table.subarray(central + directoryHeader, field);
     const header = await range(blob, local, localHeader + length, signal);
-    valid(new DataView(header.buffer).getUint32(0, true) === 0x04034b50 &&
-      header.subarray(4, localHeader).every((byte, j) => byte === table[central + 6 + j]) &&
+    const h = new DataView(header.buffer);
+    const localVersion = h.getUint16(4, true), localExtra = h.getUint16(28, true);
+    // Flags, compression, timestamp and CRC must still match byte for byte.
+    valid(h.getUint32(0, true) === 0x04034b50 && h.getUint16(26, true) === length &&
+      header.subarray(6, 18).every((byte, j) => byte === table[central + 8 + j]) &&
       filename.every((byte, j) => byte === header[localHeader + j] && (byte < 128 || flags === 0x800)));
+    const start = local + header.length + localExtra;
+    valid(start + packed <= directory && (localExtra === 0 || localExtra === 20));
+    if (localExtra) {
+      // A forced ZIP64 local header can have ordinary central sizes.
+      valid(localVersion === 45 && version === 45);
+      const extended = await range(blob, start - localExtra, localExtra, signal);
+      const lengths = dimensions(new DataView(extended.buffer), 0, localExtra,
+        h.getUint32(22, true), h.getUint32(18, true));
+      valid(lengths.size === size && lengths.packed === packed);
+    } else {
+      // Only the directory knows whether the local offset requires 64 bits.
+      valid([10, 20].includes(localVersion) &&
+        (extra ? version === 45 && extra === 12 && u32(central + 42) === sentinel : version === localVersion) &&
+        h.getUint32(18, true) === packed && h.getUint32(22, true) === size);
+    }
     const name = decoder.decode(filename);
     const key = name.normalize('NFC').toLowerCase();
     valid(!names.has(key));

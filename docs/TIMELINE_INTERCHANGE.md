@@ -530,10 +530,11 @@ immutable blocks and ZIP headers. The desktop path streams directly into
 a temporary file.
 
 **IX-08e · [OTIOZ return](../src/lib/interchange/readOtioz.ts)** checks
-ZIP32 using bounded Blob ranges. Accept stored files and the official adapter’s
-raw DEFLATE text members via `DecompressionStream`. Match contiguous
-local headers to directory records and verify all CRCs. Reject extra
-fields, descriptors, comments, ambiguous names and non-file entries.
+ZIP32 and the ZIP64 input profile below using bounded Blob ranges. Accept
+stored files and the official adapter’s raw DEFLATE text members via
+`DecompressionStream`. Match contiguous local headers to directory records
+and verify all CRCs. Reject unrelated extra fields, descriptors, comments,
+ambiguous names and non-file entries.
 Cap encoded and expanded data at 64 MiB each. Check every active reference
 against the [RIFF header](../src/lib/interchange/otiozWav.ts) before
 coalescing aliases. Decoded Float32 samples require at most 128 MiB
@@ -567,11 +568,21 @@ unless the user requests verified originals with LinearTimeWarp.
   before allocating audio. The second pass decodes at most 262,144 samples
   per block into the final channels. Editor audio, waveforms and speed
   derivatives still occupy memory.
-- **5–6 · Remaining work.** Keep the 64 MiB limit. Qualify ZIP64 offsets,
-  counts and sizes with independent readers. Choose RF64 or split recordings
-  before crossing the RIFF32 boundary. Measure memory for complete editor
-  sessions, including retained audio and waveform generation, before
-  increasing admission limits.
+- **5 · ZIP64 input.** Read single-disk ZIP64 v1 records within the existing
+  cap. A local header can carry both sizes even if the directory uses
+  ordinary fields. Central entries carry only the sizes or offset marked
+  as missing. Require one exact ZIP64 extra field when needed. Compare
+  64-bit values as unsigned integers against the admission limit before
+  converting them to JavaScript numbers. The optional ZIP64 end record
+  and locator must agree with the classic trailer and directory bounds.
+  [Independent record tests](../tests/unit/lib/otiozZip64.test.ts) include
+  mirrored and sentinel trailers, offset-only extensions and disagreements
+  above 32 and 53 bits.
+- **5–6 · Remaining work.** Keep the 64 MiB limit and ZIP32 output. Qualify
+  ZIP64 publication and real offsets beyond 4 GiB. Choose RF64 or split
+  recordings before crossing the RIFF32 boundary. Measure memory for
+  complete editor sessions, including retained audio and waveform generation,
+  before increasing admission limits.
 
 Run the near-limit check with the same browser dependencies as CI.
 
@@ -597,7 +608,10 @@ Playwright test environment. Move six edits, delete their source files and
 check three more from the official adapter with 24-bit stereo and a
 two-hour origin plus half a sample. Reopen the projects before returning
 both forms of the speed edit. Reimport the editable form and check a
-second generation. Compare every WAV sample, the final trim, mute, gain,
+second generation. At 44.1 and 48 kHz, also repackage the official media
+with Python's forced ZIP64 local header and with extended directory records.
+These four small inputs exercise both rendered and editable returns.
+Compare every WAV sample, the final trim, mute, gain,
 fades, automation and shared recordings. The production UI test covers
 both languages, reports, damaged audio, Apply and renewed approval.
 The [mix check](../scripts/verify-level-renders.py) compares the two
