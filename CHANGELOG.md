@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Import OTIO freeze frames on desktop with FFmpeg. Trim or split the
+  hold without changing the camera frame or the sound. Export the silent
+  MP4 or return an editable freeze in Clip.1 or Clip.2 after verification.
+
 - Keep new OTIO picture speed effects editable after a desktop project
   reopen. Check both files and the original render settings before
   referencing a camera. Retain rendered export when verification fails.

@@ -1,5 +1,17 @@
 # Engineering checkpoint and remaining work
 
+### 12 December 2026 · OTIO freeze frames
+
+- Repeat the [picture checks](OTIO_PICTURE_SPEED.md#repeat-the-synchronization-check).
+  On desktop, import the last camera frame held for eight frames.
+  Trim three frames from the left and two from the right. Split on
+  the next frame, save and reopen. Compare the default MP4 return and
+  both editable OTIO schemas in a receiving editor. Check that both cuts
+  still show the last camera frame and the microphone pulse stays put.
+  Record the editor version and whether it accepted the hold at EOF.
+  In a separate copy, use **Review original timing** on one half and
+  confirm it restores exactly one frame. Repeat at 29.97 and 59.94 fps.
+
 ### 12 December 2026 · Editable OTIO after reopening
 
 - Import a speed edit and save the project. Restart the desktop app,

@@ -16,6 +16,9 @@ CLOCKS = (Fraction(24000, 1001), Fraction(30000, 1001), Fraction(60000, 1001),
 WINDOWS = ((900, 3600), (3600, 900), (3599, 3557), (1, 4), (1, 1))
 LIMIT, BITS, HEIGHT = 3600, 12, 16
 WIDTH = BITS * 8
+# Hold a frame in the middle and the very last frame, including both
+# duration limits. The interior hold must not advance into the next slate.
+HOLDS = ((0, 1), (1782, 11), (LIMIT - 1, LIMIT))
 
 
 def slate(n):
@@ -23,13 +26,16 @@ def slate(n):
     return b''.join(bytes([240 if n & (1 << k) else 12]) * 8 for k in range(BITS)) * HEIGHT
 
 
-def render(cli, source, clock, offset, consumed, length, reject=False):
+def render(cli, source, clock, offset, consumed, length, *, reject=False, freeze=False):
     fps = float(clock)
     settings = dict(frameRate=fps, offset=offset / fps, duration=consumed / fps, rate=consumed / length,
                     reverse=False, semitones=0, preservePitch=False, video=True, otioPicture=True)
+    if freeze:
+        settings.update(rate=0, freezeFrames=length)
     opts = source.with_suffix('.json')
     opts.write_text(json.dumps(settings), encoding='utf-8')
-    out = source.parent / f'{source.stem}-{consumed}-{length}{"-wrong" if reject else ""}.mp4'
+    kind = 'hold' if freeze else str(consumed)
+    out = source.parent / f'{source.stem}-{kind}-{length}{"-wrong" if reject else ""}.mp4'
     result = subprocess.run([cli, '--backend', 'ffmpeg', 'retime-media', '--input', source,
                              '--output', out, '--settings', opts], stderr=subprocess.PIPE)
     if result.returncode and not reject:
@@ -71,6 +77,9 @@ def check(folder, cli, clock, raw):
         offset = LIMIT - consumed
         movie = render(cli, source, clock, offset, consumed, length)
         verify(movie, clock, offset, consumed, length)
+    for offset, length in HOLDS:
+        movie = render(cli, source, clock, offset, 1, length, freeze=True)
+        verify(movie, clock, offset, 1, length)
 
     # With one frame PTS zero matches every rate. Its duration must also match.
     single = folder / 'single.mp4'
@@ -79,7 +88,8 @@ def check(folder, cli, clock, raw):
     render(cli, single, clock, 0, 1, 4)
     other = Fraction(60000, 1001) if clock == 60 else Fraction(60)
     render(cli, single, other, 0, 1, 4, reject=True)
-    print(f'PASS {clock} fps: {len(WINDOWS)} boundary renders, {sum(n for _, n in WINDOWS)} decoded frames, '
+    print(f'PASS {clock} fps: {len(WINDOWS)} speed and {len(HOLDS)} freeze renders, '
+          f'{sum(n for _, n in WINDOWS + HOLDS)} decoded frames, '
           'single-frame camera accepted and wrong clock refused')
 
 

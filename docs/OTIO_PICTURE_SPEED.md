@@ -1,8 +1,9 @@
-# Constant picture speed in OTIO
+# Picture speed and freeze frames in OTIO
 
-The picture profile (IX-09g.1–4) accepts one enabled
-`LinearTimeWarp.1` per independent picture clip in loose OTIO Clip.1 and
-Clip.2 documents. Use the desktop app with the optional FFmpeg backend.
+The picture profile (IX-09g.1–5) accepts one enabled effect per
+independent picture clip in loose OTIO Clip.1 and Clip.2 documents.
+Use `LinearTimeWarp.1` for constant speed or `FreezeFrame.1` for a hold.
+These effects require the desktop app with the optional FFmpeg backend.
 On macOS, launch CrispAudio with `CRISPAUDIO_MEDIA_BACKEND=ffmpeg` and
 make sure the app can run `ffmpeg` and `ffprobe`. The video export
 selector applies only to exports. Apple-only mode, browser and iOS
@@ -72,6 +73,27 @@ OTIO with the intended camera. A failed check never regenerates or
 replaces media. These checks establish file consistency at review time.
 They cannot detect subsequent changes or establish who created a file.
 
+## Freeze a camera frame
+
+In an OTIO picture clip, set the start of the source range to the
+camera frame to hold. Set the duration to the number of frames it
+should stay on screen. Use `FreezeFrame.1` with `time_scalar` set to
+zero. A zero-rate `LinearTimeWarp.1` is rejected. The camera needs
+only the selected frame, so you can hold its last frame.
+
+For example, in a 100-frame recording with a zero start, set the start
+to 99 and the duration to 8. Review shows **Freeze frame**, source
+frame 99 and **1 → 8 frames**. Enable **Render freeze frames and speed
+changes when adding tracks**. The silent MP4 shows frame 99 eight times.
+Remove three frames at the left and two at the right. An editable return
+now holds frame 99 for three frames. Splitting the hold keeps frame 99
+on both sides. Audio retains its own timing throughout.
+
+**Speed / Pitch → Review original timing** restores a single camera
+frame even after a trim. To keep the hold, leave its rendered clip
+on the timeline. Check the first and last displayed frames and the
+sound in the receiving editor.
+
 ## Trim or split a speed clip
 
 The MP4 repeats or skips camera frames. It uses the frame active at the
@@ -94,11 +116,12 @@ play it twice and shift the rest of the cut.
 
 ## Boundaries
 
-- Use a constant speed from 0.25× through 4×. Supply an external reference
-  with an available range. Use whole frames for source trim, record
-  position and output length. The speed must equal the camera frame count
-  divided by the output frame count. Sequence and source timecode origins
-  remain independent.
+- Supply an external reference with an available range. Use whole frames
+  for source trim, record position and output length. For motion, use a
+  constant speed from 0.25× through 4× equal to the camera frame count
+  divided by the output frame count. A freeze holds one camera frame for
+  1 to 3,600 output frames. Sequence and source timecode origins remain
+  independent.
 - Start the first video stream at zero and use constant frame timestamps.
   FFmpeg checks timestamps from frame zero through the end boundary of
   each camera range. At the end of a file the last frame must have a
@@ -109,8 +132,8 @@ play it twice and shift the rest of the cut.
 - For each cut, count the larger of the checked camera prefix and the
   output length. These counts may total up to 14,400 frames per edit,
   including repeated use. The frame size limit is 16,384,000 pixels.
-  The 64 speed clips per document include both audio and picture.
-- Links, stacked effects, transitions, reverse, freeze, variable speed
+  The 64 speed clips per document include audio, picture and freezes.
+- Links, stacked effects, transitions, reverse, audio freezes, variable speed
   and mixed frame rates are outside this profile. Apply a separate audio
   effect to retime sound. The picture job never extracts camera audio.
 
@@ -138,8 +161,9 @@ H.264 encoding, checks each timestamp, compares the PCM peaks and silent
 gaps and rejects a camera with the wrong clock. It exercises all eight
 rates and each of the five possible sample positions relative to a
 frame boundary at 29.97 and 59.94 fps. It reopens each schema
-before and after a two-sided 1.5× trim and a quarter-speed trim to a
-single camera frame at the end of the file. The measured channel must
+before and after trimming three clips. These include a 1.5× cut,
+a two-sided trim of a freeze on the last camera frame and a quarter-speed
+trim to a single camera frame at the end of the file. The measured channel must
 match byte for byte across all returns. The test uses a simulated desktop
 bridge and the compiled CLI. Native file access, physical
 playback and commercial editor returns still need separate checks.
@@ -148,6 +172,7 @@ The separate [limit test](../scripts/verify-otio-picture-limits.py)
 needs only the CLI, Python, FFmpeg and FFprobe. It uses 3,600 numbered
 frames for each of the five additional rates. Check both extremes of
 the speed range, a 3,599-to-3,557 frame conversion and the last camera
-frame alone. A second fixture contains a single H.264 frame starting
+frame alone. Hold frames 0, 1,782 and 3,599 for 1, 11 and 3,600 output
+frames respectively. A second fixture contains a single H.264 frame starting
 at zero. Its duration must distinguish the correct rate from a wrong
 one, even without a second timestamp.

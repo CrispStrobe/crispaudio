@@ -360,8 +360,8 @@ project. See the [AAF guide](aaf/README.md) for limits and tests.
 For OMF 2, the [workstation test files](docs/OMF_QUALIFICATION.md) are
 available to developers. CrispAudio cannot yet import or export OMF.
 
-**Picture speed in OTIO.** With FFmpeg on desktop, import slow motion
-and faster picture from **0.25× to 4×** at **23.976, 24, 25, 29.97, 30,
+**Picture speed and freeze frames in OTIO.** With FFmpeg on desktop,
+import freeze frames and **0.25× to 4×** speed changes at **23.976, 24, 25, 29.97, 30,
 50, 59.94 or 60 fps**. Match the project rate to the camera and the edit.
 CrispAudio uses the exact fractional rates behind the three decimal labels.
 The default export references silent MP4 copies. Sound follows its own track.
@@ -369,7 +369,8 @@ To [return editable speed effects](docs/OTIO_PICTURE_SPEED.md) after
 reopening a project, keep the original camera file and its CrispAudio
 MP4 in place. Desktop checks both files before referencing the original.
 Trim on whole frames in both versions. At half speed, trim in steps of
-two output frames.
+two output frames. You can trim a freeze by a single output frame or
+split it anywhere on the frame grid. Both halves hold the same image.
 
 **Editable captions.** When a Final Cut sequence has several subtitle
 languages, select one **Caption role** or skip captions. Edit the selected

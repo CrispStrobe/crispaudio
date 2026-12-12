@@ -3,11 +3,14 @@ import type {AudioSegment,VideoClip,TimelineProject,Retime,AudioSource} from '..
 import {projectClips,linkedIds,mapClips} from './projectEdits';
 import {clipSource,validateVideoClips} from './videoEditing';
 import {pictureLocked} from './pictureComposition';
+import {isOtioPictureRate} from './interchange/projectClock';
 import {timelineDuration} from './timelineView';
 export type RetimeOptions=Pick<Retime,'rate'|'reverse'|'preservePitch'|'semitones'>;
 export interface RetimePlan {clip:AudioSegment|VideoClip;original:Retime['original'];settings:RetimeOptions;duration:number}
 export function originalWindow(clip:AudioSegment|VideoClip):Retime['original']{
  const r=clip.retime;if(!r)return {sourceId:clip.sourceId,offset:clip.sourceOffset,duration:clip.duration};
+ // A trim changes how long we hold the frame, never which frame we restore.
+ if(r.rate===0 && !('trackId' in clip))return {...r.original};
  const rate=r.original.duration/(r.renderDuration??r.original.duration/r.rate);
  return {...r.original,offset:r.original.offset+(r.reverse?r.original.duration-(clip.sourceOffset+clip.duration)*rate:clip.sourceOffset*rate),duration:clip.duration*rate};
 }
@@ -45,6 +48,30 @@ export function applyRetime(project:TimelineProject,plans:RetimePlan[],derived:M
  if(next.video&&validateVideoClips(next.video.clips??[],next.video.duration,next.video.sources))throw new Error('retime.overlap');
  return {...next,duration:timelineDuration(next)};
 }
-export function validRetime(project:TimelineProject,sourceIds:Set<string>):boolean{
- return projectClips(project).every(c=>{const r=c.retime;if(!r)return true;return [r.rate,r.semitones,r.original?.offset,r.original?.duration].every(Number.isFinite)&&r.rate>=.25&&r.rate<=4&&Math.abs(r.semitones)<=24&&typeof r.reverse==='boolean'&&typeof r.preservePitch==='boolean'&&r.original.offset>=0&&r.original.duration>0&&(r.renderDuration===undefined||Number.isFinite(r.renderDuration)&&r.renderDuration>0)&&('trackId' in c?!!r.original.sourceId&&sourceIds.has(r.original.sourceId):!r.original.sourceId||!!project.video?.sources?.some(s=>s.id===r.original.sourceId));});
+function validFreeze(project: TimelineProject, clip: VideoClip, r: Retime) {
+  const fps = clip.sourceClock?.sourceRate ?? project.frameRate ?? 25;
+  const copy = project.video?.sources?.find(s => s.id === clip.sourceId);
+  if (!isOtioPictureRate(fps) || r.preservePitch || r.reverse || r.semitones !== 0 ||
+      r.original.duration !== 1 / fps || !r.renderDuration || !copy || copy.id === r.original.sourceId ||
+      copy.duration !== r.renderDuration || copy.frameRate !== fps) return false;
+  const first = r.original.offset * fps;
+  const count = r.renderDuration * fps;
+  return Math.abs(first - Math.round(first)) <= 1e-7 && Math.round(first) < 3600 &&
+    Math.abs(count - Math.round(count)) <= 1e-7 && Math.round(count) >= 1 && Math.round(count) <= 3600;
+}
+
+export function validRetime(project: TimelineProject, sourceIds: Set<string>): boolean {
+  return projectClips(project).every(c => {
+    const r = c.retime;
+    if (!r) return true;
+    if (![r.rate, r.semitones, r.original?.offset, r.original?.duration].every(Number.isFinite) ||
+        Math.abs(r.semitones) > 24 || typeof r.reverse !== 'boolean' || typeof r.preservePitch !== 'boolean' ||
+        r.original.offset < 0 || r.original.duration <= 0 ||
+        (r.renderDuration !== undefined && (!Number.isFinite(r.renderDuration) || r.renderDuration <= 0))) return false;
+    if (r.rate === 0) {
+      if ('trackId' in c || !validFreeze(project, c, r)) return false;
+    } else if (r.rate < .25 || r.rate > 4) return false;
+    return 'trackId' in c ? !!r.original.sourceId && sourceIds.has(r.original.sourceId)
+      : !r.original.sourceId || !!project.video?.sources?.some(s => s.id === r.original.sourceId);
+  });
 }

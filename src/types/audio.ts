@@ -93,6 +93,7 @@ export interface TimelineTrack {
 export interface AudioSend { id: string; target: string; gain: number; preFader: boolean }
 export interface DuckingConfig { source: string; threshold: number; ratio: number; attack: number; release: number; maximum: number }
 
+/** A picture freeze has rate 0 and a one-frame original. renderDuration spans the entire derived MP4. */
 export interface Retime {renderDuration?:number;rate:number;reverse:boolean;preservePitch:boolean;semitones:number;original:{sourceId?:string;path?:string;offset:number;duration:number}}
 
 export interface PluginRecipe {id:string;name:string;parameters:Record<string,number>;state:string;latency:number}

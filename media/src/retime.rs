@@ -19,6 +19,10 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub otio_picture: bool,
     pub frame_rate: f64,
+    /// OTIO FreezeFrame holds one source frame for this many output frames.
+    /// Omit on all other jobs so their serialized render identities stay unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freeze_frames: Option<u32>,
 }
 impl Settings {
     pub fn validate(&self) -> Result<()> {
@@ -33,7 +37,8 @@ impl Settings {
         .all(|n| n.is_finite())
             || self.offset < 0.0
             || self.duration <= 0.0
-            || !(0.25..=4.0).contains(&self.rate)
+            || (!self.otio_picture
+                && (self.freeze_frames.is_some() || !(0.25..=4.0).contains(&self.rate)))
             || !(-24.0..=24.0).contains(&self.semitones)
             || !(1.0..=120.0).contains(&self.frame_rate)
         {
@@ -49,14 +54,20 @@ impl Settings {
         let fps = self.frame_rate;
         let offset = self.offset * fps;
         let input = self.duration * fps;
-        let output = (input.round() / self.rate).round();
+        let output = match self.freeze_frames {
+            Some(frames) if self.otio_picture && self.rate == 0.0 && input.round() == 1.0 => {
+                f64::from(frames)
+            }
+            None if (0.25..=4.0).contains(&self.rate) => (input.round() / self.rate).round(),
+            _ => return Err("Invalid OTIO picture speed or freeze frame".into()),
+        };
         if !self.video
             || self.reverse
             || self.preserve_pitch
             || self.semitones != 0.0
             || picture_rate(fps).is_none()
             || !(1.0..=3600.0).contains(&output)
-            || self.rate != input.round() / output
+            || (self.freeze_frames.is_none() && self.rate != input.round() / output)
             || (offset - offset.round()).abs() > 1e-7
             || (input - input.round()).abs() > 1e-7
             || input.round() < 1.0
@@ -74,7 +85,7 @@ impl Settings {
 
 /// JSON carries one number. Recover the exact supported clock, never a
 /// rounded display rate such as 29.97 or a nearest integer approximation.
-fn picture_rate(fps: f64) -> Option<(u32, u32)> {
+pub(crate) fn picture_rate(fps: f64) -> Option<(u32, u32)> {
     [
         (24000, 1001),
         (24, 1),
@@ -204,7 +215,8 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
     // Keep this ratio exact until the fps filter. Rounding starts up makes
     // frame j show floor(j * input / output), even on a coarse AVI clock.
     // One extra timestamp closes the last hold at EOF, including a single
-    // input frame. The encoder stops before that sentinel can be displayed.
+    // input frame. For a freeze that frame fills the entire output window.
+    // The encoder stops before the sentinel can be displayed.
     // Set one second to num * input ticks. Adjacent source frames
     // are then output_frames * den ticks apart, even for NTSC rates.
     let ticks = num as usize * input;
@@ -351,6 +363,9 @@ fn stretch(input: &[[f32; 2]], length: usize) -> Result<Vec<[f32; 2]>> {
 }
 pub fn process(input: &[[f32; 2]], settings: &Settings) -> Result<Vec<[f32; 2]>> {
     settings.validate()?;
+    if settings.freeze_frames.is_some() {
+        return Err("Cannot freeze audio".into());
+    }
     if input.is_empty() {
         return Err("Empty retime input".into());
     }
@@ -543,6 +558,7 @@ mod tests {
             video: false,
             otio_picture: false,
             frame_rate: 25.0,
+            freeze_frames: None,
         }
     }
     #[test]
@@ -591,6 +607,56 @@ mod tests {
     }
 
     #[test]
+    fn freeze_holds_exactly_one_camera_frame_with_a_bounded_count() {
+        let fps = 30000.0 / 1001.0;
+        let hold = Settings {
+            video: true,
+            otio_picture: true,
+            preserve_pitch: false,
+            frame_rate: fps,
+            rate: 0.0,
+            offset: 3599.0 / fps,
+            duration: 1.0 / fps,
+            freeze_frames: Some(3600),
+            ..settings()
+        };
+        let mut value = serde_json::to_value(&hold).unwrap();
+        assert_eq!(value["freezeFrames"], 3600);
+        let parsed: Settings = serde_json::from_value(value.clone()).unwrap();
+        parsed.validate().unwrap();
+        assert_eq!(parsed.picture_window().unwrap(), (3599, 1, 3600));
+        assert!(process(&[[0.0, 0.0]], &parsed).is_err());
+        value["freezeFrames"] = serde_json::json!(1.5);
+        assert!(serde_json::from_value::<Settings>(value).is_err());
+        let mut invalid = hold.clone();
+        for count in [None, Some(0), Some(3601)] {
+            invalid.freeze_frames = count;
+            assert!(invalid.validate().is_err());
+        }
+        invalid = hold.clone();
+        invalid.offset = 0.0;
+        for duration in [0.5, 1.5, 2.0] {
+            invalid.duration = duration / fps;
+            assert!(invalid.validate().is_err());
+        }
+        for (video, otio_picture, rate) in [
+            (false, true, 0.0),
+            (true, false, 0.0),
+            (true, false, 1.0),
+            (true, true, 0.25),
+        ] {
+            let invalid = Settings {
+                video,
+                otio_picture,
+                rate,
+                freeze_frames: Some(4),
+                ..hold.clone()
+            };
+            assert!(invalid.validate().is_err());
+        }
+    }
+
+    #[test]
     fn exact_picture_clocks_survive_settings_json() {
         for (num, den) in [
             (24000, 1001),
@@ -614,6 +680,7 @@ mod tests {
                 ..settings()
             };
             let text = serde_json::to_string(&s).unwrap();
+            assert!(!text.contains("freezeFrames"));
             let parsed: Settings = serde_json::from_str(&text).unwrap();
             assert_eq!(picture_rate(parsed.frame_rate), Some((num, den)));
             assert_eq!(parsed.picture_window().unwrap(), (3576, 24, 16));

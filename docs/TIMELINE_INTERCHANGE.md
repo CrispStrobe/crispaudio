@@ -1503,7 +1503,7 @@ both file formats with [range delivery](../tests/unit/lib/delivery.test.ts)
 and [caption replacement](../tests/unit/components/GraphicControls.test.tsx).
 Use WebVTT to preserve literal markup, including from a speech transcript.
 
-**IX-09g.1–4 · [Constant picture speed in OTIO](OTIO_PICTURE_SPEED.md)**
+**IX-09g.1–5 · [Picture speed and freeze frames in OTIO](OTIO_PICTURE_SPEED.md)**
 
 One independent picture clip can consume a whole number of camera frames
 at a constant speed from 0.25× through 4×. A trim or split can restart
@@ -1514,12 +1514,23 @@ The original camera path, source clock, reel and full render settings are
 part of that check. Reopening alone cannot authorize an editable return.
 The default rendered export remains independent of the check.
 
+IX-09g.5 accepts `FreezeFrame.1` with scalar zero for picture only.
+The start of the source range identifies one complete camera frame.
+The duration specifies the hold on the timeline. A trim changes this
+duration and leaves the frame index intact. The original render request
+records the effect and the full output count, even when a one-frame
+slow-motion source would produce identical pixels. The reader checks
+the freeze count as well as the total number of picture effects when
+those counts are present in the returned document.
+
 The [synchronization test](../scripts/verify-otio-picture-speed.py)
-checked 704 decoded H.264 frames, their timestamps and 80 independent
+checked 792 decoded H.264 frames, their timestamps and 88 independent
 48 kHz pulse positions across 24, 25, 30, 50, 60, 24000/1001, 30000/1001
-and 60000/1001 fps. It exercised ten speeds per frame rate and varied
-the gaps to cover each possible fractional sample position at the last
-two rates. OpenTimelineIO 0.18.1 read all 32 returns across Clip.1
+and 60000/1001 fps. It exercised ten speeds and one freeze per frame
+rate, with gaps covering each possible fractional sample position at
+the last two rates. The last camera frame remained visible throughout
+an eight-frame hold and its three-frame trim. A separate microphone
+clip continued at normal speed. OpenTimelineIO 0.18.1 read all 32 returns across Clip.1
 and Clip.2 before and after trimming. The measured Web Audio channel
 matched byte for byte. Each trial rejected a mismatched camera clock.
 The local run used a compiled media CLI with FFmpeg 7.1.6, Chromium
@@ -1527,15 +1538,17 @@ The local run used a compiled media CLI with FFmpeg 7.1.6, Chromium
 editors.
 
 The [native limit test](../scripts/verify-otio-picture-limits.py)
-compared 40,310 decoded frame numbers and timestamps from 25 renders
-ending on camera frame 3,599. Five more one-frame sources passed at
+compared 58,370 decoded frame numbers and timestamps across 40 renders.
+These included 25 moving cuts ending on camera frame 3,599 and 15 holds
+on the first, an interior and the last camera frame. The longest hold
+lasted 3,600 frames. Five more one-frame sources passed at
 their own rate. The CLI refused all five mismatches without creating
 an output file. Both checks run in the Media CLI job.
 
 **Further mappings**
 
-- Add transitions, automation, opacity, transforms, speed ramps, reverse, freeze
-  frames, parallel caption tracks, styling, titles, multicam choices and nested
+- Add transitions, automation, opacity, transforms, speed ramps, reverse,
+  parallel caption tracks, styling, titles, multicam choices and nested
   sequences by format. Preserve editable parameters where possible. Offer
   selective rendering and audio stems for other features.
 - **Done when** rendered frames and audio agree with references at boundaries.
