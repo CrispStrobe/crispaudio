@@ -2,6 +2,7 @@ import {maxPictureFrames, pictureFrameCost, pictureWindow} from './interchange/o
 import {maxSpeedClips, speedWindow} from './interchange/otioSpeed';
 import type { AudioSource, TimelineProject } from '../types/audio';
 import type { CutItem, CutMix, CutTimeline } from './interchange/model';
+import {sourceSpan} from './interchange/model';
 import { validCutAudio, validCutMix } from './interchange/audioLevels';
 import { projectCuts } from './interchange/projectCuts';
 import { OTIO_MAX_GAIN_POINTS, otioAudioWarnings } from './interchange/readOtio';
@@ -24,7 +25,7 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
   const message = (en: string, de: string) => language === 'de' ? de : en;
   const fps = cuts.frameRate!, hz = cuts.sampleRate!;
   const media = new Map(cuts.media.map(m => [m.key, m]));
-  let audioClips = 0, mixTracks = 0, gainPoints = 0, speeds = 0, pictures = 0, pictureFrames = 0;
+  let audioClips = 0, mixTracks = 0, gainPoints = 0, speeds = 0, pictures = 0, freezes = 0, pictureFrames = 0;
   function limit(): never {
     throw new Error(message('This edit exceeds OTIO import limits. Count gaps as items and each offline clip as a reference.',
       'Der Schnitt überschreitet die OTIO-Importgrenzen. Pausen zählen als Elemente und Offline-Clips jeweils als eigene Referenz.'));
@@ -98,9 +99,10 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
         pictureFrames += pictureFrameCost(span);
         if (!target || pictureFrames > maxPictureFrames) throw new Error('otio.pictureSpeedLimit');
         pictures++;
+        if (cut.speed === 0) freezes++;
       }
       if (pictures + speeds > maxSpeedClips) throw new Error('otio.speedChanged');
-      if (source.duration !== undefined && cut.sourceOffset + cut.duration * cut.speed > source.duration + 1e-9) {
+      if (source.duration !== undefined && cut.sourceOffset + sourceSpan(duration, cut.speed, clock) > source.duration + 1e-9) {
         throw new Error('otio.speedMedia');
       }
     }
@@ -110,10 +112,11 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
       // multi-hour clock. Add the verified trim in whole source samples.
       sourceRange.start_time.value = available.start_time.value + Math.round(cut.sourceOffset * clock);
     }
+    const effect = cut.speed === 0 ? 'FreezeFrame' : 'LinearTimeWarp';
     return {
       ...common(), OTIO_SCHEMA: schema, name: cut.name,
       ...(cut.speed !== undefined && {effects: [{
-        OTIO_SCHEMA: 'LinearTimeWarp.1', enabled: true, name: '', effect_name: 'LinearTimeWarp', metadata: {},
+        OTIO_SCHEMA: effect + '.1', enabled: true, name: '', effect_name: effect, metadata: {},
         time_scalar: cut.speed,
       }]}),
       metadata: audio || linkGroup ? {crispaudio: {
@@ -185,7 +188,7 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
       metadata: {crispaudio: {
         cut_only: !hasAudioSettings && !speeds && !pictures, warnings: notices, drop_frame: cuts.dropFrame,
         ...(speeds && {audio_speed_clips: speeds}),
-        ...(pictures && {picture_speed_clips: pictures}),
+        ...(pictures && {picture_speed_clips: pictures, picture_freeze_clips: freezes}),
         ...(hasAudioSettings && {audio_settings: {version: 1, clips: audioClips, tracks: mixTracks, points: gainPoints}}),
       }},
       global_start_time: time(cuts.globalStart, fps),

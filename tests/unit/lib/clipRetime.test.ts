@@ -64,3 +64,39 @@ it('rejects locks, missing originals, invalid rates and picture overlaps without
 it('cache sample rounding stays within source bounds and restores the exact original interval',()=>{
  const p=fixture(),plans=planRetime(p,['a'],settings,sources),rounded=2-1/48000,next=applyRetime(p,plans,new Map([['a',{id:'da',duration:rounded}],['v',{id:'dv',path:'d.mp4',duration:2}]]));expect(next.tracks[0].segments[0].duration).toBe(rounded);expect(originalWindow(next.tracks[0].segments[0]).duration).toBeCloseTo(4,12);const restored=applyRetime(next,planRetime(next,['a'],settings,sources),new Map(),true);expect(restored.tracks[0].segments[0].duration).toBeCloseTo(4,12);
 });
+
+it('restores a whole camera frame after trimming a hold and rejects invalid saved freezes', async () => {
+  const fps = 30000/1001;
+  const project = fixture();
+  project.frameRate = fps;
+  project.tracks = [];
+  const video = project.video!;
+  video.sources = [{id: 'copy', name: 'Hold', path: 'hold.mp4', frameRate: fps, duration: 8/fps}];
+  const held = video.clips![0];
+  delete held.linkGroup;
+  delete held.composition;
+  const original = {path: video.path, offset: 120/fps, duration: 1/fps};
+  const freeze = {rate: 0, reverse: false, preservePitch: false, semitones: 0, original, renderDuration: 8/fps};
+  Object.assign(held, {sourceId: 'copy', sourceOffset: 3/fps, duration: 2/fps, fadeIn: 0, fadeOut: 0,
+    sourceClock: {sourceId: 'legacy-video', sourceRate: fps}, retime: freeze});
+  // A project clock change cannot redefine the original camera frame.
+  project.frameRate = 25;
+  const loaded = await deserializeProject(serializeProject(project, new Map()), {} as AudioContext);
+  const plans = planRetime(loaded.project, ['v'], {...settings, rate: 1}, loaded.sources);
+  expect(plans[0].original).toEqual(original);
+  const restored = applyRetime(loaded.project, plans, new Map(), true);
+  expect(restored.video!.clips![0]).toMatchObject({
+    sourceId: undefined, sourceOffset: 120/fps, duration: 1/fps, retime: undefined,
+  });
+
+  for (const change of [
+    {original: {...original, duration: 2/fps}}, {original: {...original, offset: 4.5/fps}},
+    {renderDuration: undefined}, {renderDuration: 7/fps}, {reverse: true}, {preservePitch: true}, {semitones: 1},
+  ]) {
+    held.retime = {...freeze, ...change};
+    expect(validRetime(project, new Set())).toBe(false);
+  }
+  const audio = fixture();
+  audio.tracks[0].segments[0].retime = {...freeze, original: {...original, sourceId: 'sound'}};
+  expect(validRetime(audio, new Set(['sound']))).toBe(false);
+});

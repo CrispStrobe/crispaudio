@@ -139,8 +139,13 @@ and recovery v5.
   cover both loose OTIO schemas before and after aligned trims and all
   five 48 kHz sample phases at 29.97 and 59.94 fps. IX-09g.4 checks the
   camera, rendered MP4 and source clock again on editable review after
-  reopening. Longer trims, reverse, freeze frames and receiving editor
-  playback remain open.
+  reopening.
+- **IX-09g.5** · [Freeze frames](docs/OTIO_PICTURE_SPEED.md#freeze-a-camera-frame)
+  keep a single camera frame through whole-frame trims, splits and
+  editable Clip.1 and Clip.2 returns. Compare the first, interior and
+  last camera frames in the [native checks](scripts/verify-otio-picture-limits.py).
+  Verify both versions in receiving editors. Longer camera ranges and
+  reverse playback remain open.
 - **IX-06g.1** · [OMF 2 writer checks](docs/OMF_QUALIFICATION.md) cover
   eight linked and embedded fixtures with an independent Python reader.
   Check both modes in a workstation before adding application support.
@@ -183,7 +188,7 @@ faders, combined envelopes or dry cuts. Check the reader-specific losses
 in the [AAF matrix](docs/AAF_LIBRARY_EVALUATION.md#editable-gain).
 [IX-09c](docs/DELIVERY.md#constant-speed-otio-audio) supports independent
 OTIO audio at constant speed. Return rendered WAVs or verify originals
-for editable Clip.1 and Clip.2 effects. For picture see IX-09g.1–4 above. Speed ramps remain open.
+for editable Clip.1 and Clip.2 effects. For picture see IX-09g.1–5 above. Speed ramps remain open.
 See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 for exact coverage and omissions.
 

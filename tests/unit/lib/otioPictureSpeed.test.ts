@@ -30,6 +30,10 @@ function clip(speed = 2) {
     media_reference: {OTIO_SCHEMA: 'ExternalReference.1', target_url: 'file:///unselected.avi',
       available_range: range(origin, 100)}};
 }
+const freezeEffect = {OTIO_SCHEMA: 'FreezeFrame.1', name: '', effect_name: 'FreezeFrame',
+  metadata: {}, enabled: true, time_scalar: 0};
+const freeze = (offset = 99, length = 9) =>
+  ({...clip(), source_range: range(origin + offset, length), effects: [freezeEffect]});
 function read(body: unknown[] = [clip()], rate = fps) {
   return readOtio(JSON.stringify({OTIO_SCHEMA: 'Timeline.1', global_start_time: rt(3600 * rate, rate),
     tracks: {OTIO_SCHEMA: 'Stack.1', children: [
@@ -178,6 +182,78 @@ it.each([.25, .75, 1.5, 2])('maps split halves at %d× back to the same camera f
       {startTime: 8/fps, offset: 5 + speed*4, input: speed*4, output: 4, speed},
     ]);
   }
+});
+
+it('keeps the final camera frame through trim, split, reopen and both editable returns', async () => {
+  const input = review(read([freeze()]));
+  expect(pictureSpeedReport(input.cuts)).toMatchObject([{offset: 99, input: 1, output: 9, speed: 0}]);
+  expect(() => assembleCutImport(input, false)).toThrow('otio.pictureSpeedMedia');
+  const {project, sources} = await apply(input);
+  const requests = invoke.mock.calls[0][1].requests;
+  expect(requests).toMatchObject([{path: '/chosen.avi', sourceStart: 7200,
+    settings: {otioPicture: true, video: true, frameRate: fps, offset: 99/fps, duration: 1/fps,
+      rate: 0, freezeFrames: 9, reverse: false, preservePitch: false, semitones: 0}}]);
+  const item = project.video!.clips![0];
+  expect(item.retime).toMatchObject({rate: 0, renderDuration: 9/fps,
+    original: {offset: 99/fps, duration: 1/fps}});
+  const trimmed = trimClips(project, [item.id], 'left', 2/fps, sources);
+  const split = splitClips(trimmed, [item.id], 9/fps);
+  const loaded = await deserializeProject(serializeProject(split, sources), {} as AudioContext);
+  const edit = loaded.project;
+  expect(() => cutInterchange(edit, loaded.sources, 'Clip.2', 'en', true)).toThrow('otio.pictureSpeedChanged');
+  const flat = JSON.stringify(cutInterchange(edit, loaded.sources).document);
+  expect(flat).not.toMatch(/FreezeFrame|LinearTimeWarp|chosen\.avi/);
+  expect(readOtio(flat).media[0].url).toBe('file:///render.mp4');
+  await verifySpeedExport(edit, loaded.sources, new AbortController().signal);
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(invoke.mock.calls[1][1]).toMatchObject({requests, existing: ['/render.mp4']});
+  for (const schema of ['Clip.1', 'Clip.2'] as const) {
+    const {document} = cutInterchange(edit, loaded.sources, schema, 'en', true);
+    const returned = readOtio(JSON.stringify(document));
+    expect(returned.media[0]).toMatchObject({sourceStart: 7200, url: 'file:///chosen.avi'});
+    expect(pictureSpeedReport(returned)).toMatchObject([
+      {speed: 0, offset: 99, input: 1, output: 3, startTime: 6/fps},
+      {speed: 0, offset: 99, input: 1, output: 4, startTime: 9/fps},
+    ]);
+  }
+});
+
+it('distinguishes a one-frame freeze from the same picture at normal speed', async () => {
+  const {project, sources} = await apply(review(read([freeze(5, 1), clip(1)])));
+  const out = JSON.parse(JSON.stringify(cutInterchange(project, sources, 'Clip.2', 'en', true).document));
+  expect(out.metadata.crispaudio).toMatchObject({picture_speed_clips: 2, picture_freeze_clips: 1});
+  const [, held, moving] = out.tracks.children[0].children;
+  expect(held.effects).toEqual([freezeEffect]);
+  expect(moving.effects[0].OTIO_SCHEMA).toBe('LinearTimeWarp.1');
+  expect(pictureSpeedReport(readOtio(JSON.stringify(out)))).toMatchObject([
+    {speed: 0, input: 1, output: 1}, {speed: 1, input: 8, output: 8},
+  ]);
+  held.effects = moving.effects;
+  expect(() => readOtio(JSON.stringify(out))).toThrow(/freeze/i);
+  // Identical frame counts do not authorize changing an existing render's recipe.
+  project.video!.clips![0].retime!.rate = 1;
+  expect(() => cutInterchange(project, sources, 'Clip.2', 'en', true)).toThrow('otio.pictureSpeedChanged');
+});
+
+it('requires a single explicit picture freeze and one complete source frame within budget', async () => {
+  for (const change of [
+    {enabled: false}, {time_scalar: undefined}, {time_scalar: '0'}, {time_scalar: 1},
+    {effect_name: 'LinearTimeWarp'}, {OTIO_SCHEMA: 'LinearTimeWarp.1', effect_name: 'LinearTimeWarp'},
+    {metadata: {speed_map: [0, 1]}}, {keyframes: [1, 2]},
+  ]) expect(() => read([{...freeze(), effects: [{...freezeEffect, ...change}]}])).toThrow();
+  for (const item of [
+    {...freeze(), effects: [freezeEffect, clip().effects[0]]},
+    {...freeze(), metadata: {crispaudio: {link_group: 'av'}}},
+    {...freeze(), source_range: null}, freeze(100), freeze(4.5), freeze(0, 1.5), freeze(0, 3601),
+  ]) expect(() => read([item])).toThrow();
+  const longest = freeze(0, 3600);
+  expect(pictureSpeedReport(read(Array(4).fill(longest)))).toHaveLength(4);
+  expect(() => read(Array(5).fill(longest))).toThrow(/import limits/);
+  const input = review(read([freeze()]));
+  input.staged.set('media-0', {kind: 'Video', info: {path: '/short.avi', has_video: true,
+    channels: 0, sample_rate: 0, duration: 99/fps}});
+  await expect(apply(input)).rejects.toThrow('otio.pictureSpeedMedia');
+  expect(invoke).not.toHaveBeenCalled();
 });
 
 it('permits a true one-third ratio and a matching trim without approximating the source edge', async () => {

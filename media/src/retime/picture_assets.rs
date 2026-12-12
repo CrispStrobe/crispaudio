@@ -53,7 +53,8 @@ fn digest(path: &Path) -> Result<[u8; 32]> {
     while remaining != 0 {
         check_cancel()?;
         let n = remaining.min(buffer.len() as u64) as usize;
-        file.read_exact(&mut buffer[..n]).map_err(|e| e.to_string())?;
+        file.read_exact(&mut buffer[..n])
+            .map_err(|e| e.to_string())?;
         hash.update(&buffer[..n]);
         remaining -= n as u64;
     }
@@ -69,7 +70,9 @@ fn prefix(job: &Request) -> Result<String> {
 }
 
 fn name(prefix: &str, camera: &[u8; 32], copy: &Path) -> Result<String> {
-    let hash = Sha256::new().chain_update(camera).chain_update(digest(copy)?);
+    let hash = Sha256::new()
+        .chain_update(camera)
+        .chain_update(digest(copy)?);
     Ok(format!("{prefix}{:x}.mp4", hash.finalize()))
 }
 
@@ -212,12 +215,39 @@ mod tests {
                 semitones: 0.0,
                 otio_picture: true,
                 video: true,
+                freeze_frames: None,
             },
             camera_duration: 1.0,
             source_start: Some(7200.0),
             source_drop_frame: None,
             reel: Some("A1".to_owned()),
         }
+    }
+
+    #[test]
+    fn freeze_identity_binds_the_frame_count_and_effect() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let camera = root.join("camera.mov");
+        let stage = root.join("stage.mp4");
+        fs::write(&camera, b"camera").unwrap();
+        fs::write(&stage, b"hold").unwrap();
+        let mut job = request(&camera);
+        job.settings.offset = 24.0 / 25.0;
+        job.settings.duration = 1.0 / 25.0;
+        job.settings.rate = 0.0;
+        job.settings.freeze_frames = Some(4);
+        let key = prefix(&job).unwrap();
+        let copy = publish(root, &key, &digest(&camera).unwrap(), &stage).unwrap();
+        let paths = vec![copy.to_str().unwrap().to_owned()];
+        let check = |job: &Request| process(root, std::slice::from_ref(job), Some(&paths));
+        assert_eq!(check(&job).unwrap(), paths);
+        job.settings.freeze_frames = Some(5);
+        assert!(check(&job).is_err());
+        // A one-frame 0.25× cut has the same pixels but a different effect.
+        job.settings.freeze_frames = None;
+        job.settings.rate = 0.25;
+        assert!(check(&job).is_err());
     }
 
     #[test]
@@ -278,7 +308,7 @@ mod tests {
     // The Linux media integration job installs FFmpeg before running cargo test.
     #[cfg(target_os = "linux")]
     #[test]
-    fn reopen_a_real_silent_copy_when_ffmpeg_is_installed() {
+    fn reopen_silent_motion_and_freeze_copies_when_ffmpeg_is_installed() {
         use std::process::Command;
         if Command::new("ffmpeg").arg("-version").output().is_err() {
             return;
@@ -287,16 +317,37 @@ mod tests {
         let camera = temp.path().join("camera.avi");
         let root = temp.path().join("derived-media");
         assert!(Command::new("ffmpeg")
-            .args(["-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=25",
-                   "-frames:v", "25", "-c:v", "ffv1"])
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=size=64x64:rate=25",
+                "-frames:v",
+                "25",
+                "-c:v",
+                "ffv1"
+            ])
             .arg(&camera)
-            .status().unwrap().success());
+            .status()
+            .unwrap()
+            .success());
         let job = request(&camera);
-        let paths = process(&root, &[job.clone(), job.clone()], None).unwrap();
+        let mut hold = job.clone();
+        hold.settings.offset = 24.0 / 25.0;
+        hold.settings.duration = 1.0 / 25.0;
+        hold.settings.rate = 0.0;
+        hold.settings.freeze_frames = Some(8);
+        let requests = [job.clone(), job, hold.clone(), hold];
+        let paths = process(&root, &requests, None).unwrap();
         assert_eq!(paths[0], paths[1]);
-        let reopened: Request = serde_json::from_str(&serde_json::to_string(&job).unwrap()).unwrap();
-        assert_eq!(process(&root, &[reopened], Some(&paths[..1])).unwrap(), paths[..1]);
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        assert_eq!(paths[2], paths[3]);
+        assert_ne!(paths[0], paths[2]);
+        let reopened: Vec<Request> =
+            serde_json::from_str(&serde_json::to_string(&requests).unwrap()).unwrap();
+        assert_eq!(process(&root, &reopened, Some(&paths)).unwrap(), paths);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
     }
 
     #[test]
@@ -316,6 +367,12 @@ mod tests {
         job.settings.otio_picture = false;
         assert!(process(&root, std::slice::from_ref(&job), None).is_err());
         job.settings.otio_picture = true;
+        let mut hold = job.clone();
+        hold.settings.duration = 1.0 / 25.0;
+        hold.settings.rate = 0.0;
+        hold.settings.freeze_frames = Some(3600);
+        let error = process(&root, &vec![hold; 5], None).unwrap_err();
+        assert_eq!(error, "Invalid OTIO picture request");
         job.settings.duration = 900.0 / 25.0;
         job.settings.rate = 0.25;
         job.camera_duration = job.settings.duration;

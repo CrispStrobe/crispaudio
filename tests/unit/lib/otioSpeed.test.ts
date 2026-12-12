@@ -64,6 +64,7 @@ it('rejects ambiguous effects, video, links and fractional sample boundaries bef
     {effects: [{OTIO_SCHEMA: 'Effect.1', name: 'Reverse'}]},
     {effects: [{OTIO_SCHEMA: 'TimeEffect.1'}]},
     {effects: [{OTIO_SCHEMA: 'FreezeFrame.1'}]},
+    {effects: [{...speedEffect(0), OTIO_SCHEMA: 'FreezeFrame.1', effect_name: 'FreezeFrame'}]},
     {metadata: {crispaudio: {link_group: 'video'}}},
     {source_range: null},
     {source_range: range(origin + .125, frames)},

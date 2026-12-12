@@ -5,6 +5,7 @@ import type {AudioSegment, AudioSource, TimelineProject, VideoClip} from '../../
 import {videoClips, videoSources} from '../videoEditing';
 import {pictureTrackId, pictureTracks} from '../pictureComposition';
 import type {CutAudio, CutItem, CutKind, CutMedia, CutMix, CutTimeline, CutTrack} from './model';
+import {sourceSpan} from './model';
 import {validCutAudio, validCutMix} from './audioLevels';
 import {fitsDissolve, nativeDissolve} from './dissolves';
 
@@ -64,8 +65,8 @@ export function projectCuts(
     if (profile !== 'flat') throw new Error('otio.speedChanged');
     warnings.clear();
     warnings.add(message(
-      'OTIO references the original recordings with LinearTimeWarp effects. Verify speed and pitch in the receiving editor. Other effects, routing, master processing, picture composition, titles, captions and transcripts are omitted.',
-      'OTIO verweist mit LinearTimeWarp auf die Originalaufnahmen. Tempo und Tonhöhe im Zielprogramm prüfen. Andere Effekte, Signalwege, Master-Bearbeitung, Bildkomposition, Titel, Untertitel und Transkripte entfallen.',
+      'OTIO references the original recordings with editable timing effects. Verify speed and pitch in the receiving editor. Other effects, routing, master processing, picture composition, titles, captions and transcripts are omitted.',
+      'OTIO verweist mit bearbeitbaren Zeiteffekten auf die Originalaufnahmen. Tempo und Tonhöhe im Zielprogramm prüfen. Andere Effekte, Signalwege, Master-Bearbeitung, Bildkomposition, Titel, Untertitel und Transkripte entfallen.',
     ));
   } else if (profile !== 'edl' && project.tracks.some(t => t.segments.some(c => c.retime))) {
     warnings.add(message(
@@ -183,7 +184,7 @@ export function projectCuts(
       const cut = item(clip, kind, enabled);
       if (![cut.startTime, cut.duration, cut.sourceOffset].every(Number.isFinite) ||
           cut.startTime < 0 || cut.duration < 1e-9 || cut.sourceOffset < 0 ||
-          cut.startTime + cut.duration > maxSeconds || cut.sourceOffset + cut.duration * (cut.speed ?? 1) > maxSeconds) {
+          cut.startTime + cut.duration > maxSeconds || cut.sourceOffset + sourceSpan(cut.duration, cut.speed, fps) > maxSeconds) {
         throw new Error(message('Invalid interchange cut', 'Ungültige Schnittzeiten für den Austausch'));
       }
       // Neither end of a two-clip transition may be covered by a third clip.
@@ -244,6 +245,10 @@ export function projectCuts(
   const video = project.video;
   if (video) {
     const clips = videoClips(video);
+    if (originalSpeed && clips.some(c => c.retime?.rate === 0)) warn(message(
+      'Check that each FreezeFrame holds the selected camera frame for the full clip.',
+      'Prüfen, ob jeder FreezeFrame-Effekt das gewählte Kamerabild für die gesamte Clipdauer hält.',
+    ));
     if (clips.some(c => c.retime) && profile === 'flat') warn(originalSpeed ? message(
       'Picture speed references the camera originals. Check the files, frame selection and sound sync in the receiving editor.',
       'Bildtempo verweist auf die Kameraoriginale. Dateien, Bildauswahl und Tonsynchronität im Zielprogramm prüfen.',

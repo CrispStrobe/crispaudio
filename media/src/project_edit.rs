@@ -769,7 +769,29 @@ fn retime_project(doc: &Value, selected: &HashSet<String>, op: &Value) -> Result
         } else {
             json!({"sourceId":c["sourceId"],"offset":c["sourceOffset"],"duration":c["duration"]})
         };
-        if c["retime"].is_object() {
+        if c["retime"]["rate"].as_f64() == Some(0.0) {
+            // Every trim of a freeze points to the same complete camera frame.
+            // Scaling by the fraction of the MP4 left would shift its start.
+            let fps = c["sourceClock"]["sourceRate"]
+                .as_f64()
+                .or_else(|| doc["project"]["frameRate"].as_f64())
+                .unwrap_or(25.0);
+            let first = number(&original, "offset")? * fps;
+            let count = number(&c["retime"], "renderDuration")? * fps;
+            if audio
+                || crate::retime::picture_rate(fps).is_none()
+                || c["retime"]["reverse"] != false
+                || c["retime"]["preservePitch"] != false
+                || c["retime"]["semitones"].as_f64() != Some(0.0)
+                || number(&original, "duration")? != 1.0 / fps
+                || (first - first.round()).abs() > 1e-7
+                || !(0.0..3600.0).contains(&first.round())
+                || (count - count.round()).abs() > 1e-7
+                || !(1.0..=3600.0).contains(&count.round())
+            {
+                return Err("Invalid frozen picture source".into());
+            }
+        } else if c["retime"].is_object() {
             let rate = if let Some(render_duration) = c["retime"]["renderDuration"].as_f64() {
                 number(&original, "duration")? / render_duration
             } else {
@@ -817,6 +839,7 @@ fn retime_project(doc: &Value, selected: &HashSet<String>, op: &Value) -> Result
             video: !audio,
             otio_picture: false,
             frame_rate: doc["project"]["frameRate"].as_f64().unwrap_or(25.0),
+            freeze_frames: None,
         };
         settings.validate()?;
         let mut next = c.clone();
@@ -1872,6 +1895,38 @@ mod tests {
     }
 
     use super::*;
+    #[test]
+    fn trimmed_freeze_restores_the_whole_camera_frame() {
+        let fps = 30000.0 / 1001.0;
+        let mut d = json!({
+            "format":"crispaudio-project", "version":6, "sources":[],
+            "project":{"frameRate":fps, "tracks":[], "video":{
+                "duration":1.0, "sources":[
+                    {"id":"camera", "duration":25.0/fps},
+                    {"id":"hold", "duration":8.0/fps}
+                ],
+                "clips":[{
+                    "id":"v", "sourceId":"hold", "startTime":0.0,
+                    "sourceOffset":3.0/fps, "duration":4.0/fps,
+                    "sourceClock":{"sourceId":"camera", "sourceRate":fps},
+                    "retime":{"rate":0, "reverse":false, "preservePitch":false,
+                        "semitones":0, "renderDuration":8.0/fps,
+                        "original":{"sourceId":"camera", "offset":24.0/fps, "duration":1.0/fps}
+                    }
+                }]
+            }}
+        });
+        let restore = json!([{"op":"retime","ids":["v"],"restore":true}]);
+        let out = apply(&d, &restore).unwrap();
+        let clip = &out["project"]["video"]["clips"][0];
+        assert_eq!(clip["sourceId"], "camera");
+        assert_eq!(clip["sourceOffset"], 24.0 / fps);
+        assert_eq!(clip["duration"], 1.0 / fps);
+        assert!(clip.get("retime").is_none());
+        d["project"]["video"]["clips"][0]["retime"]["original"]["duration"] = json!(0.5 / fps);
+        assert!(apply(&d, &restore).is_err());
+    }
+
     fn doc() -> Value {
         json!({"format":"crispaudio-project","version":2,"project":{"id":"p","duration":6,"tracks":[{"id":"t","segments":[{"id":"a","linkGroup":"g","trackId":"t","sourceId":"s","startTime":1,"sourceOffset":2,"duration":5}]}],"video":{"path":"unused","duration":10,"clips":[{"id":"v","linkGroup":"g","startTime":1,"sourceOffset":2,"duration":5,"transition":"cut"}]}},"sources":[{"id":"s","duration":10}]})
     }

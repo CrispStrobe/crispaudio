@@ -34,8 +34,21 @@ export function ClipRetimeControls({launcher=true}:{launcher?:boolean}={}){
    abort.signal.throwIfAborted();const project=applyRetime(snapshot,plans,derived,restore);if(useProjectStore.getState().project!==snapshot)throw new Error('retime.stale');setReview({snapshot,project,sources,count:plans.length});
   }catch(e){if(!abort.signal.aborted)setError(t(e instanceof Error?e.message:String(e)));}finally{if(controller.current===abort){controller.current=null;setBusy(false);}}
  };
- useTimelineTool('retime',()=>{if(useProjectStore.getState().selection?.segmentIds.length){setOpen(true);setReview(undefined);setError('');const state=useProjectStore.getState(),clip=state.project.tracks.flatMap(t=>t.segments).find(c=>state.selection?.segmentIds.includes(c.id))??state.project.video?.clips?.find(c=>state.selection?.segmentIds.includes(c.id));setSettings(clip?.retime??defaults);};});
-    return <>{launcher && <button className="timeline-tool" disabled={!selection?.segmentIds.length} onClick={()=>{setOpen(true);setReview(undefined);setError('');const state=useProjectStore.getState(),clip=state.project.tracks.flatMap(t=>t.segments).find(c=>state.selection?.segmentIds.includes(c.id))??state.project.video?.clips?.find(c=>state.selection?.segmentIds.includes(c.id));setSettings(clip?.retime??defaults);}}>{t('retime.title')}</button>}<Modal isOpen={open} title={t('retime.title')} onClose={()=>{controller.current?.abort();setReview(undefined);setOpen(false);}}>
+ const showRetime = () => {
+   const {project, selection} = useProjectStore.getState();
+   const ids = selection?.segmentIds;
+   if (!ids?.length) return;
+   const clip = project.tracks.flatMap(t => t.segments).find(c => ids.includes(c.id))
+     ?? project.video?.clips?.find(c => ids.includes(c.id));
+   // This tool acts on the original. A freeze has one frame to restore
+   // and no positive playback rate to prefill in the speed field.
+   setSettings(clip?.retime?.rate === 0 ? defaults : clip?.retime ?? defaults);
+   setReview(undefined);
+   setError('');
+   setOpen(true);
+ };
+ useTimelineTool('retime', showRetime);
+ return <>{launcher && <button className="timeline-tool" disabled={!selection?.segmentIds.length} onClick={showRetime}>{t('retime.title')}</button>}<Modal isOpen={open} title={t('retime.title')} onClose={()=>{controller.current?.abort();setReview(undefined);setOpen(false);}}>
   <div className="space-y-3 text-sm"><p>{t('retime.help')}</p><fieldset disabled={busy} className="space-y-3">{(['rate','semitones'] as const).map(key=><label key={key} className="flex justify-between items-center gap-2">{t(`retime.${key}`)}<NumberField label={t(`retime.${key}`)} value={settings[key]} min={key==='rate'?.25:-24} step={key==='rate'?.05:1} onCommit={v=>{if(v>(key==='rate'?4:24))return false;setSettings(s=>({...s,[key]:v}));setReview(undefined);return true;}}/></label>)}{(['reverse','preservePitch'] as const).map(key=><label key={key} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={settings[key]} onChange={e=>{setSettings(s=>({...s,[key]:e.target.checked}));setReview(undefined);}}/>{t(`retime.${key}`)}</label>)}</fieldset>
   <p className="text-xs text-gray-400">{t('retime.quality')}</p><div className="flex flex-wrap gap-2"><button className="timeline-tool" disabled={busy} onClick={()=>void prepare()}>{t('retime.prepare')}</button><button className="timeline-tool" disabled={busy} onClick={()=>void prepare(true)}>{t('retime.restore')}</button>{busy&&<button className="timeline-tool" onClick={()=>controller.current?.abort()}>{t('audioExport.cancel')}</button>}</div>
   {review&&<div className="space-y-2"><p>{t('retime.review',{count:review.count,duration:review.project.duration.toFixed(3)})}</p><button className="timeline-tool" onClick={()=>{if(useProjectStore.getState().project!==review.snapshot){setError(t('retime.stale'));setReview(undefined);return;}useProjectStore.setState({project:review.project,sources:review.sources,isPlaying:false});setOpen(false);setReview(undefined);}}>{t('retime.apply')}</button></div>}{error&&<p role="alert" className="text-amber-300 break-words">{error}</p>}

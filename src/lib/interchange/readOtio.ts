@@ -2,6 +2,7 @@ import {maxPictureFrames, pictureFrameCost, pictureWindow} from './otioPictureSp
 import {maxSpeedClips, speedWindow} from './otioSpeed';
 import {supportsDropFrame} from './xmemlTime';
 import {validCutAudio, validCutMix} from './audioLevels';
+import {sourceSpan} from './model';
 import type {CutAudio, CutItem, CutKind, CutMedia, CutMix, CutTimeline, CutTrack} from './model';
 
 export const OTIO_MAX_BYTES = 8 * 1024 * 1024;
@@ -138,7 +139,7 @@ export function readOtio(
       'Schnittzeiten geändert. Spurpegel bleibt erhalten, veraltete Pegelautomation entfällt.');
     return {volume: mix.volume, automation: []};
   }
-  let speeds = 0, pictures = 0, pictureFrames = 0;
+  let speeds = 0, pictures = 0, freezes = 0, pictureFrames = 0;
   const rates = new Map<Node, number>();
   function checkItem(item: Node, scope: 'Stack' | 'Track' | CutKind) {
     const isTrack = scope === 'Track', isStack = scope === 'Stack';
@@ -153,18 +154,23 @@ export function readOtio(
     const effects = array(item.effects ?? []);
     for (const effect of effects) {
       const fx = node(effect);
-      if (fx.OTIO_SCHEMA === 'LinearTimeWarp.1') {
+      const freeze = fx.OTIO_SCHEMA === 'FreezeFrame.1';
+      if (freeze || fx.OTIO_SCHEMA === 'LinearTimeWarp.1') {
         if ((scope !== 'Audio' && scope !== 'Video') || (item.OTIO_SCHEMA !== 'Clip.1' && item.OTIO_SCHEMA !== 'Clip.2') ||
             item.source_range == null || effects.length !== 1 || (fx.enabled !== undefined && fx.enabled !== true) ||
-            (fx.effect_name !== undefined && fx.effect_name !== 'LinearTimeWarp') ||
+            (fx.effect_name !== undefined && fx.effect_name !== (freeze ? 'FreezeFrame' : 'LinearTimeWarp')) ||
             (fx.metadata !== undefined && Object.keys(node(fx.metadata)).length !== 0) ||
-            typeof fx.time_scalar !== 'number' || !(fx.time_scalar >= .25 && fx.time_scalar <= 4) ||
+            typeof fx.time_scalar !== 'number' || (freeze ? scope !== 'Video' || fx.time_scalar !== 0
+              : !(fx.time_scalar >= .25 && fx.time_scalar <= 4)) ||
             Object.keys(fx).some(k => !['OTIO_SCHEMA', 'effect_name', 'name', 'metadata', 'enabled', 'time_scalar'].includes(k))) {
+          if (freeze) fail('Use one enabled FreezeFrame on a picture clip with a zero scalar and an explicit source range.',
+            'Für ein Standbild genau einen aktiven FreezeFrame-Effekt mit Faktor null und explizitem Quellbereich auf einem Videoclip verwenden.');
           fail('Use one enabled constant speed from 0.25× to 4× and an explicit source range.',
             'Nur eine aktive konstante Geschwindigkeit von 0,25× bis 4× mit explizitem Quellbereich ist zulässig.');
         }
         if (scope === 'Video') pictures++;
         else speeds++;
+        if (freeze) freezes++;
         if (pictures + speeds > maxSpeedClips) limit();
         rates.set(item, fx.time_scalar);
         continue;
@@ -351,7 +357,7 @@ export function readOtio(
           ? (source.start.units - origin.units) / source.start.rate
           : source.start.seconds - (origin?.seconds ?? 0);
         const speed = rates.get(child);
-        if (offset < -epsilon || offset + duration * (speed ?? 1) > (available?.duration ?? maxSeconds) + epsilon) {
+        if (offset < -epsilon || offset + sourceSpan(duration, speed, source.rate) > (available?.duration ?? maxSeconds) + epsilon) {
           fail('Cut lies outside the source media.', 'Schnitt liegt außerhalb des Quellmediums.');
         }
         if (track.kind === 'Video' && result.frameRate === undefined && source.rate <= 120) result.frameRate = source.rate;
@@ -446,6 +452,12 @@ export function readOtio(
     fail('The number of picture speed effects changed. Check the returned edit before importing.',
       'Die Anzahl der Bildtempoeffekte hat sich geändert. Zurückgegebenen Schnitt vor dem Import prüfen.');
   }
+  if (settings.picture_freeze_clips !== undefined && settings.picture_freeze_clips !== freezes) {
+    fail('The number of freeze frames changed. Check the returned edit before importing.',
+      'Die Anzahl der Standbilder hat sich geändert. Zurückgegebenen Schnitt vor dem Import prüfen.');
+  }
+  if (freezes) warn('Each freeze frame holds one camera frame for the full clip. Audio continues independently.',
+    'Jedes Standbild zeigt ein Kamerabild für die gesamte Clipdauer. Der Ton läuft unabhängig weiter.');
   if (pictures) warn('Picture speed requires desktop FFmpeg and creates silent MP4 copies. Sound follows its own track.',
     'Bildtempo benötigt FFmpeg auf dem Desktop und erzeugt stumme MP4-Kopien. Ton folgt der eigenen Spur.');
   if (speeds) warn('Audio speed changes pitch. Apply creates separate PCM copies and retains the original recordings.',

@@ -215,7 +215,11 @@ flags a different project rate, set the project rate and reopen the
 OTIO file. For a mixed edit you can also choose **Import audio and
 markers only**. Check the displayed source frame and frame counts.
 Enable **Render these speed changes when adding tracks** to make
-silent MP4 copies at 0.25× to 4×. Import sound on its own track.
+silent MP4 copies at 0.25× to 4×. When a clip holds a single picture,
+choose **Render freeze frames and speed changes when adding tracks**.
+Check the [held camera frame](OTIO_PICTURE_SPEED.md#freeze-a-camera-frame)
+and the output length. Each whole-frame trim or split of a hold keeps
+that camera frame. Import sound on its own track.
 The default export references the copies. For editable speed, including after a
 project reopen, choose loose Clip.1 or Clip.2 and enable **Export original picture
 and sound with editable OTIO speed effects**. You can split or trim the

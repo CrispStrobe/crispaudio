@@ -1,5 +1,6 @@
 import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {ClipRetimeControls} from '../../../src/components/timeline/ClipRetimeControls';
 import {CutExchangeControls} from '../../../src/components/timeline/CutExchangeControls';
 import {useProjectStore} from '../../../src/stores/projectStore';
 
@@ -22,7 +23,9 @@ async function review(desktop: boolean, speed = 2, rate = 25, withSound = false)
   render(<CutExchangeControls desktop={desktop}/>);
   const video = {OTIO_SCHEMA: 'Track.1', kind: 'Video', children: [{
     OTIO_SCHEMA: 'Clip.1', name: 'Shot', source_range: range(12, 8),
-    effects: [{OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: speed}],
+    effects: [speed === 0
+      ? {OTIO_SCHEMA: 'FreezeFrame.1', effect_name: 'FreezeFrame', enabled: true, time_scalar: 0}
+      : {OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: speed}],
     media_reference: {OTIO_SCHEMA: 'ExternalReference.1', target_url: 'file:///offline.avi', available_range: range(0, 100)},
   }]};
   const sound = {OTIO_SCHEMA: 'Track.1', kind: 'Audio', children: [{
@@ -66,21 +69,25 @@ it('flags a project rate conflict before rendering and still permits audio-only 
   expect(invoke).not.toHaveBeenCalled();
 });
 
-it.each([.25, 1.5, 2])('reviews and returns %d× after consent in one undo step', async speed => {
+it.each([0, .25, 1.5, 2])('reviews and returns picture rate %d after consent in one undo step', async speed => {
   vi.stubGlobal('__TAURI_INTERNALS__', {invoke});
   open.mockResolvedValue('/picked.avi');
   invoke.mockResolvedValueOnce({duration: 4, channels: 0, has_video: true, sample_rate: 0})
     .mockResolvedValueOnce(['/render.mp4']).mockResolvedValueOnce(['/render.mp4']);
   const initial = useProjectStore.getState();
   await review(true, speed);
+  if (speed === 0) {
+    expect(screen.getByText(/otio\.freezeFrame/)).toBeVisible();
+    expect(screen.queryByText(/0×/)).toBeNull();
+  }
   fireEvent.click(button('otio.report'));
   const report = JSON.parse(saveText.mock.calls[0][0]);
-  expect(report.pictureSpeeds).toMatchObject([{input: 8 * speed, output: 8, offset: 12, frameRate: 25}]);
+  expect(report.pictureSpeeds).toMatchObject([{speed, input: speed === 0 ? 1 : 8 * speed, output: 8, offset: 12, frameRate: 25}]);
   expect(report.audioSpeeds).toBeUndefined();
   fireEvent.click(screen.getByRole('button', {name: /otio.locate/}));
   await screen.findByText('/picked.avi');
   expect(button('otio.apply')).toBeDisabled();
-  fireEvent.click(screen.getByLabelText('otio.allowSpeed'));
+  fireEvent.click(screen.getByLabelText(speed === 0 ? 'otio.allowFreeze' : 'otio.allowSpeed'));
   fireEvent.click(button('otio.apply'));
   await screen.findByText('otio.done');
   expect(invoke.mock.calls.map(args => args[0])).toEqual(['probe_media', 'otio_picture_assets']);
@@ -91,9 +98,37 @@ it.each([.25, 1.5, 2])('reviews and returns %d× after consent in one undo step'
   fireEvent.click(await screen.findByRole('button', {name: 'delivery.saveCuts'}));
   expect(invoke.mock.calls[2][1].existing).toEqual(['/render.mp4']);
   const result = JSON.parse(saveText.mock.calls[2][0]).tracks.children[0].children[0];
-  expect(result.effects[0].time_scalar).toBe(speed);
+  expect(result.effects[0]).toMatchObject({
+    OTIO_SCHEMA: speed === 0 ? 'FreezeFrame.1' : 'LinearTimeWarp.1', time_scalar: speed,
+  });
   expect(result.media_reference.target_url).toBe('file:///picked.avi');
   expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
   act(() => useProjectStore.temporal.getState().undo());
   expect(useProjectStore.getState().project).toBe(initial.project);
+});
+
+it('opens the speed tool at normal speed and restores the single held frame without rendering again', async () => {
+  vi.stubGlobal('__TAURI_INTERNALS__', {invoke});
+  open.mockResolvedValue('/picked.avi');
+  invoke.mockResolvedValueOnce({duration: 4, channels: 0, has_video: true, sample_rate: 0})
+    .mockResolvedValueOnce(['/render.mp4']);
+  await review(true, 0);
+  fireEvent.click(screen.getByRole('button', {name: /otio.locate/}));
+  await screen.findByText('/picked.avi');
+  fireEvent.click(screen.getByLabelText('otio.allowFreeze'));
+  fireEvent.click(button('otio.apply'));
+  await screen.findByText('otio.done');
+  cleanup();
+  const state = useProjectStore.getState();
+  const clip = state.project.video!.clips![0];
+  state.setSelection({segmentIds: [clip.id], startTime: 0, endTime: clip.duration});
+  render(<ClipRetimeControls/>);
+  fireEvent.click(button('retime.title'));
+  expect(screen.getByLabelText('retime.rate')).toHaveValue(1);
+  fireEvent.click(button('retime.restore'));
+  fireEvent.click(await screen.findByRole('button', {name: 'retime.apply'}));
+  expect(useProjectStore.getState().project.video!.clips![0]).toMatchObject({
+    sourceOffset: 12/25, duration: 1/25, retime: undefined, sourceId: undefined,
+  });
+  expect(invoke.mock.calls.map(args => args[0])).toEqual(['probe_media', 'otio_picture_assets']);
 });

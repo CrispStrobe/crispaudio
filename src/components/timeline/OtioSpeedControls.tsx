@@ -14,7 +14,8 @@ export function SpeedReview({items, pictures = [], disabled, checked, onChange}:
     {items.length > 0 && <p>{t('otio.speedHelp')}</p>}
     {pictures.length > 0 && <p>{t('otio.pictureSpeedHelp')}</p>}
     <ul className="max-h-40 space-y-1 overflow-y-auto break-words text-xs tabular-nums" tabIndex={0}>
-      {pictures.map((item, i) => <li key={'v' + i}>{item.track} · {item.clip} · {item.speed}×
+      {pictures.map((item, i) => <li key={'v' + i}>{item.track} · {item.clip} · {item.speed === 0
+        ? t('otio.freezeFrame') : item.speed + '×'}
         <p className="text-gray-300">{t('otio.pictureSpeedFrames', {...item,
           frameRate: frameRateLabel(item.frameRate), startTime: item.startTime.toFixed(6)})}</p>
       </li>)}
@@ -24,7 +25,7 @@ export function SpeedReview({items, pictures = [], disabled, checked, onChange}:
     </ul>
     <label className="flex min-h-11 items-center gap-2">
       <input type="checkbox" disabled={disabled} checked={checked} onChange={e => onChange(e.target.checked)}/>
-      {t('otio.allowSpeed')}
+      {t(pictures.some(p => p.speed === 0) ? 'otio.allowFreeze' : 'otio.allowSpeed')}
     </label>
   </div>;
 }

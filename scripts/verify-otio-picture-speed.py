@@ -25,16 +25,17 @@ RT, TR = otio.opentime.RationalTime, otio.opentime.TimeRange
 HZ, WIDTH, LENGTH, PULSE = 48000, 64, 8, 4
 CLOCKS = (Fraction(24), Fraction(25), Fraction(30), Fraction(50), Fraction(60),
           Fraction(24000, 1001), Fraction(30000, 1001), Fraction(60000, 1001))
-# Disjoint camera windows, with a sync pulse on a whole frame of both
-# clocks. The quarter-speed edit finishes on the camera's last frame.
-SPEEDS = (1, 2, 3, 4, .5, .75, 1.5, 1.25, 2.5, .25)
+# Freeze the last camera frame, then play the last two at quarter speed.
+# During the hold, replay the first microphone pulse at normal speed.
+SPEEDS = (1, 2, 3, 4, .5, .75, 1.5, 1.25, 2.5, 0, .25)
+FREEZE_MIC_PULSE = 7
 # Vary the record positions to exercise all five sample phases at 29.97 and 59.94.
-GAPS = (1, 1, 1, 1, 6) * 2
+GAPS = (1, 1, 1, 1, 6) * 2 + (2,)
 TOTAL = len(SPEEDS) * LENGTH + sum(GAPS)
-TRIMS = (3, 15, 36, 65, 100, 106, 114, 128, 140, 162)
+TRIMS = (3, 15, 36, 65, 100, 106, 114, 128, 140, 163, 162)
 SOURCE = 164
-# In output frames, cut both edges at 1.5× and keep one camera frame at EOF.
-TRIM_EDITS = {1.5: (2, 2), .25: (4, 0)}
+# A two-sided trim must leave the same camera frame throughout the hold.
+TRIM_EDITS = {1.5: (2, 2), 0: (3, 2), .25: (4, 0)}
 
 # Apply through production code. Supply only the two chosen paths, never
 # the file URLs in the timeline. Re-open both schemas and compare the mix.
@@ -136,9 +137,11 @@ def fixture(clock, picture, sound):
             track.append(otio.schema.Gap(duration=RT(cut.start - end, rate)))
             ref = otio.schema.ExternalReference(target_url='file:///' + filename,
                 available_range=TR(RT(origin, rate), RT(size, rate)))
+            effect = (otio.schema.FreezeFrame() if cut.speed == 0 else
+                      otio.schema.LinearTimeWarp(time_scalar=cut.speed))
             track.append(otio.schema.Clip(name=kind + str(cut.speed), media_reference=ref,
                 source_range=TR(RT(origin + cut.offset, rate), RT(cut.length, rate)),
-                effects=[otio.schema.LinearTimeWarp(time_scalar=cut.speed)]))
+                effects=[effect]))
             end = cut.start + cut.length
         tracks.append(track)
     tl = otio.schema.Timeline(name='Slate', tracks=tracks, global_start_time=RT(3600 * round(fps), fps))
@@ -183,7 +186,7 @@ def windows(trimmed):
         left, right = TRIM_EDITS.get(speed, (0, 0)) if trimmed else (0, 0)
         length = LENGTH - left - right
         offset = trim + left * speed
-        consumed = length * speed
+        consumed = 1 if speed == 0 else length * speed
         assert offset == int(offset) and consumed == int(consumed) and offset + consumed <= SOURCE
         result.append(Window(speed, start + left, int(offset), length, int(consumed)))
         start += LENGTH
@@ -196,12 +199,14 @@ def audio_windows(clock, picture):
     # the exact same speed consumes and produces whole samples on both sides.
     result = []
     for cut in picture:
-        d = Fraction(cut.speed).denominator
+        speed = 1 if cut.speed == 0 else cut.speed
+        pulse = FREEZE_MIC_PULSE if cut.speed == 0 else cut.offset + cut.consumed // 2
+        d = Fraction(speed).denominator
         half = (PULSE * HZ // clock) // d * d
-        source_half = int(half * cut.speed)
+        source_half = int(half * speed)
         start = sample(cut.start + PULSE, clock) - half
-        offset = sample(cut.offset + cut.consumed // 2, clock) - source_half
-        result.append(Window(cut.speed, start, offset, 2 * half, 2 * source_half))
+        offset = sample(pulse, clock) - source_half
+        result.append(Window(speed, start, offset, 2 * half, 2 * source_half))
     return result
 
 
@@ -227,7 +232,9 @@ def check_otio(path, text, clock, camera, mic, picture, sound):
             assert available.start_time.rate == available.duration.rate == rate
             assert available.start_time.value == origin * round(rate) and available.duration.value == size
             effect, = clip.effects
-            assert isinstance(effect, otio.schema.LinearTimeWarp) and effect.time_scalar == cut.speed
+            # FreezeFrame is a subclass of LinearTimeWarp. Require the exact type.
+            expected = otio.schema.FreezeFrame if cut.speed == 0 else otio.schema.LinearTimeWarp
+            assert type(effect) is expected and effect.time_scalar == cut.speed and effect.enabled
 
 
 def check_sync(clock, picture, full, sound, pcm, impulses, decoded):
@@ -242,7 +249,12 @@ def check_sync(clock, picture, full, sound, pcm, impulses, decoded):
         pulse_frame = original.start + PULSE
         assert abs(pcm[peak]) > .1 and peak == sample(pulse_frame, clock), (clock, cut, peak)
         frame = pulse_frame - cut.start
-        assert 0 <= frame < cut.length and sample(decoded[cut][frame], clock) in impulses
+        assert 0 <= frame < cut.length
+        if cut.speed == 0:
+            assert decoded[cut] == [SOURCE - 1] * cut.length
+            assert [n for n in range(audio.start, end) if pcm[n] != 0] == [peak]
+        else:
+            assert sample(decoded[cut][frame], clock) in impulses
     assert all(s == 0 for s in pcm[end:])
 
 
@@ -256,7 +268,8 @@ def check(folder, cli, page, clock):
     # Desktop media probing reports the container duration in microseconds.
     duration = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries',
         'format=duration', '-of', 'csv=p=0', str(camera)]))
-    impulses = {sample(int(trim + speed * PULSE), clock) for trim, speed in zip(TRIMS, SPEEDS, strict=True)}
+    impulses = {sample(FREEZE_MIC_PULSE if speed == 0 else int(trim + speed * PULSE), clock)
+                for trim, speed in zip(TRIMS, SPEEDS, strict=True)}
     common['put'](mic, HZ, (1 << 22 if n//2 in impulses else 0 for n in range(2 * sample(SOURCE, clock))))
     movies = {}
     full, edited = windows(False), windows(True)
@@ -267,8 +280,11 @@ def check(folder, cli, page, clock):
     def derive(path, settings):
         assert path == str(camera)
         cut = next(pending)
-        assert settings == dict(frameRate=fps, offset=cut.offset/fps, duration=cut.consumed/fps,
+        expected = dict(frameRate=fps, offset=cut.offset/fps, duration=cut.consumed/fps,
             rate=cut.speed, reverse=False, semitones=0, preservePitch=False, video=True, otioPicture=True)
+        if cut.speed == 0:
+            expected['freezeFrames'] = cut.length
+        assert settings == expected, (settings, expected)
         if cut not in movies:
             name = str(cut.speed) + ('-trim' if cut.length != LENGTH else '')
             opts, out = folder / f'{name}.json', folder / f'{name}.mp4'
@@ -309,7 +325,7 @@ def check(folder, cli, page, clock):
                             '--output', str(out), '--settings', str(invalid)], capture_output=True)
     assert failed.returncode and not out.exists() and b'constant-rate' in failed.stderr
     print(f'PASS {clock} fps: {sum(map(len, decoded.values()))} decoded frames, {len(SPEEDS)} exact 48 kHz pulse positions, '
-          'both OTIO schemas before and after trims')
+          'both OTIO schemas, including a freeze before and after trims')
 
 
 def run(folder, cli):

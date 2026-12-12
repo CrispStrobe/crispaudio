@@ -53,7 +53,8 @@ export interface CutItem {
   /** XML adapter only. Combined clip level in linear amplitude on the
    * project clock. Readers move these keys to editable lanes before Apply. */
   xmlGain?: GainPoint[];
-  /** OTIO LinearTimeWarp. Duration is timeline time, input consumes duration × speed. */
+  /** Timeline duration is unchanged. Positive rates mean LinearTimeWarp.
+   * Zero is reserved for a picture FreezeFrame holding one camera frame. */
   speed?: number;
   containerId?: number;
   audio?: CutAudio;
@@ -65,6 +66,9 @@ export interface CutItem {
   linkGroup?: string;
   /** Incoming picture dissolve or linear audio crossfade. Both ranges include the handles. */
   dissolve?: {duration: number; alignment: DissolveAlignment};
+}
+export function sourceSpan(duration: number, speed: number | undefined, rate: number) {
+  return speed === 0 ? 1 / rate : duration * (speed ?? 1);
 }
 export interface CutTrack {
   mix?: CutMix;

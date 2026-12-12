@@ -4,6 +4,12 @@ import {isAlignment} from './dissolves';
 
 const ntscLabels = new Map([[23.976, 24000/1001], [29.97, 30000/1001], [59.94, 60000/1001]]);
 
+const otioPictureRates = new Set([24, 25, 30, 50, 60, ...ntscLabels.values()]);
+
+export function isOtioPictureRate(fps: number) {
+  return otioPictureRates.has(fps);
+}
+
 export function frameRateLabel(fps: number) {
   for (const [label, exact] of ntscLabels) if (Math.abs(fps - exact) < 1e-9) return label;
   return fps;
