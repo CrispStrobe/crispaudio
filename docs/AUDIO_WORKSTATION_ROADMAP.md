@@ -162,7 +162,10 @@ supports whole-file links and [native handle consolidation](DELIVERY.md#trimmed-
 with preview, cancellation and verified publication. [Embedded PCM](DELIVERY.md#embedded-pcm-and-split-mono)
 adds portable AAFs, extraction to numbered WAVs, stereo selection and
 split mono. Both trimmed modes preserve sample-based file origins.
-File-backed transfer and readback support up to 1,984 MiB of embedded PCM.
+[Streaming AAF](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions) admits
+8 GiB of aggregate PCM with standard WAV limits per recording. Link the
+verified extracted WAVs for editing. [Selective AAF delivery](DELIVERY.md#render-affected-audio-for-aaf)
+keeps a second editable composition with full source handles.
 [Collect originals](DELIVERY.md#portable-edit-packages) shares complete
 media across linked AAF, OTIO and FCPXML, checks SHA-256 and recreates
 the edits after relocation without duplicating the media.
@@ -171,7 +174,7 @@ implementations. Delivery also includes [ALE logging](DELIVERY.md#avid-ale-media
 and [Premiere cut review](DELIVERY.md#review-premiere-cuts) with optional
 recursive expansion of eligible child timelines. Render references remain
 available for nests and stills. Keep real DAW and editor returns, desktop
-picker and relocation checks, OMF 2, pan mapping and selective rendering open.
+picker and relocation checks, OMF 2, pan mapping and selective XML rendering open.
 
 - Searchable local file/region browser with cancellable audition; portable session
   templates; project snapshots/version comparison and useful navigation.

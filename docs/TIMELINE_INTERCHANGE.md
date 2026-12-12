@@ -211,7 +211,7 @@ python3 scripts/verify-fcpxml.py ModernXml.test_compound_trims ModernXml.test_bu
 
 [Hosted checks on the linked AAF revision](https://github.com/CrispStrobe/crispaudio/actions/runs/48767625200)
 cover `66a402e`. The table records local Linux evidence for the extended
-implementation on 11 December 2026. The [workflow](../.github/workflows/ci.yml)
+implementation through 12 December 2026. The [workflow](../.github/workflows/ci.yml)
 also runs the standalone AAF tests on Linux, macOS and Windows and adds
 Premiere timing comparisons to the interchange job.
 
@@ -219,7 +219,7 @@ Premiere timing comparisons to the interchange job.
 | --- | --- | --- |
 | Desktop AAF | [Rust](../aaf/src/lib.rs) and the [Python tests](../scripts/test-native-aaf.py) read each other's mono WAV and stereo AIFF, including mixed track rates, file clocks, reels and one-sample gaps. Missing media, mismatched lengths, broken chains, unsupported SourceClip fade fields and overwrites fail. [Independent evidence](AAF_LIBRARY_EVALUATION.md) covers 12 Python exports, 12 Rust relinks, 20 Rust packages, four Craft-authored AAFs and one deliberately shifted edit. | Open linked AAFs on each desktop OS, test real picker permissions, then check audible output, channel order and slip limits in a DAW. |
 | Native AAF handles | [Rust package](../aaf/src/package.rs), [filesystem tests](../aaf/src/package/tests.rs) and [job tests](../aaf/src/package/queue.rs) cover all five handle lengths, byte counts, odd padding, fractional clocks, changed sources, cancellation during copying and after readback, space and destination collisions. 16 crate tests passed on Linux. Standalone cross-checks compiled for Windows x64 and Apple silicon. [Python comparisons](../scripts/test-native-aaf.py) matched complete WAV bytes, AIFF channel order, mixed rates and rebased offsets. | Run real desktop dialogs on each OS, stress large media, disconnects and low space. Absolute links require relinking after relocation. No automatic path remapping. |
-| Embedded AAF and split mono | [Native extractor](../aaf/src/package/extract.rs), [pyaaf2 cases](../scripts/test-embedded-aaf.py) and [Craft](AAF_LIBRARY_EVALUATION.md) verify both directions. The 54 embedded Craft cases add all five handle choices, split and single-channel selection, 24-bit signed ramps, raw windows and exact cut ranges. The independent Python suite detects a changed right-channel sample. | [Streaming profile](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions) supports 1,984 MiB of PCM in less than 2 GiB. Verify real DAW acceptance, panning and file grants. |
+| Embedded AAF and split mono | [Native extractor](../aaf/src/package/extract.rs), [pyaaf2 cases](../scripts/test-embedded-aaf.py) and [Craft](AAF_LIBRARY_EVALUATION.md) verify both directions. The 54 embedded Craft cases add all five handle choices, split and single-channel selection, 24-bit signed ramps, raw windows and exact cut ranges. The independent Python suite detects a changed right-channel sample. | [Streaming profile](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions) allows 8 GiB of PCM with a RIFF limit per stream. Verify large-file acceptance, panning and file grants with a DAW. |
 | Portable edits | [Independent checks](../scripts/test-portable.py) cover seven format selections and both OTIO schemas. Across 11 packages, readers checked 20 documents before and 20 after moving without originals. One-sample edits, fractional source clocks, same-name collisions, duplicate bytes, Unicode and literal percent signs are included. EN and DE browser tests use the Rust examples. | The synthetic MOV tests transport only. Validate decoding and editor behavior on actual Mac and Windows handoffs. |
 | Delivery interaction | [Chromium 141](../scripts/browser_aaf.py) drove the built English and German UI with simulated Tauri dialogs and IPC. It relinked a moved 48 kHz recording, applied cuts, selected the original and wrote via the real Rust example. pyaaf2 reopened the linked result after removal of the WAV. At 375 px it checked both trimmed WAVs, exported split embedded audio, deleted the source, extracted four WAVs, compared every sample, selected the WAVs in reverse order and applied the edit. [Component tests](../tests/unit/components/CutExchangeControls.test.tsx) also exercise Undo and stale reads. | Webview, Tauri command dispatch and physical file grants need separate checks. |
 | ALE | [OTIO ALE 1.1.0](../scripts/verify-ale.py) read Delivery output and supplied the reverse case. [Browser tests](../scripts/browser_ale.py) at 375 px remapped three columns, changed a take and verified Unicode, duplicate reel labels and 29.97 DF intervals in both languages. | Actual bin import and export in Media Composer. |
@@ -485,6 +485,20 @@ stable. Run IX-12 for each format as it becomes available.
   cover file-backed export, verification and extraction with per-block
   cancellation. The aggregate counts all handles, repeated cuts and output
   channels. Keep the independent 64 MiB cap on linked containers.
+
+- **IX-06f.1–3 · AAF above 2 GiB** — The [field audit and run matrix](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
+  cover 64-bit extents, sector ownership, the CFB range lock and chained
+  DIFAT pages. The [independent check](../scripts/verify-large-aaf.py)
+  removes input media before comparing the raw streams with pyaaf2 and
+  Craft. Metadata and PCM have separate limits.
+- **IX-06f.4 · File-backed Apply** — The [desktop extractor](../aaf/src/package/extract.rs)
+  computes the v6 PCM identities during readback. The [editor](../src/lib/interchange/linkExtractedAaf.ts)
+  verifies the entire numbered batch and shares an eight-page cache.
+  Use `--link` for the [Chromium return](../scripts/reopen-extracted-aaf.mjs)
+  including reversed selection, sample positions beyond signed 32-bit,
+  both ends of each source, linked project save and verified reopen.
+  The first pass scanned 2,148,927,739 PCM bytes in slices of at most 1 MiB.
+  Browser and desktop memory use still require device qualification.
 
 ### IX-07 — Premiere project import
 
@@ -1280,6 +1294,28 @@ checks fresh recording approval, the report, mute flags and all 25,200
 stereo frames of the downloaded WAV against two exact impulses, one
 after the trim. Test a receiving editor's treatment
 of muted tracks and metadata before relying on it for a session.
+
+**IX-09d.4 · [Selective AAF](DELIVERY.md#render-affected-audio-for-aaf)**
+
+The [planner](../src/lib/interchange/selectiveAaf.ts) places the processed
+edit and dry cuts in separate AAFs. This avoids relying on a receiver's
+handling of muted lanes. The [desktop writer](../aaf/src/package/selective.rs)
+accepts sequential blocks of up to 1 MiB, checks the processing record,
+rereads each WAV and reopens both compositions before publishing.
+
+```sh
+cargo build --locked --manifest-path aaf/Cargo.toml --example exchange --example selective
+python3 scripts/verify-selective-aaf.py aaf/target/debug/examples/selective aaf/target/debug/examples/exchange
+```
+
+[Chromium and Rust replay](../scripts/verify-selective-aaf.py) exercised
+two full recordings and three renders. pyaaf2 checked the compositions,
+source links, aliases, levels and available handles. The returned mix
+matched 66,000 stereo frames per case, including a 6,000-frame tail.
+Peak absolute error was 1.49 × 10⁻⁸ with resident sources and separate
+faders, and 2.24 × 10⁻⁸ with linked inputs and combined faders. Verify
+desktop IPC, actual relinking, automation playback and the separate
+editable edit in a receiving DAW before claiming workstation acceptance.
 
 **Further mappings**
 

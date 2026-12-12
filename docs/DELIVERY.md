@@ -919,9 +919,10 @@ Both trimmed modes offer the following choices under **Stereo recordings**.
 
 The limit is 128 tracks and 512 cuts **after** splitting. All five handle
 settings use the same clamped integer sample windows. Embedded export
-and extraction stream up to 1,984 MiB of raw PCM in an AAF smaller
-than 2 GiB. The reader reserves the final 4 KiB below that boundary.
-Allow extra space for the AAF structure or WAV headers. A minute of
+and extraction allow 8 GiB of raw PCM in total. Each recording must
+fit in one standard RIFF WAV, just under 4 GiB of audio. Large AAFs use
+4 KiB sectors. Confirm support above 2 GiB with your receiving editor.
+Allow space for both the AAF and the extracted WAVs. A minute of
 48 kHz, 24-bit stereo takes 17,280,000 bytes before handles. Count every
 use of repeated media. Use trimmed WAVs for larger deliveries.
 
@@ -931,13 +932,18 @@ use of repeated media. Use trimmed WAVs for larger deliveries.
    It publishes numbered WAVs in a new folder without overwriting files.
    An existing destination stops extraction. You can cancel during copying
    or readback. Wait for the final status before disconnecting the drive.
-2. Choose **Select all extracted WAVs** and select the entire set in the
-   new folder. The app matches the exact paths regardless of picker order.
-   A failed batch leaves current assignments intact. Individual selection
-   is also available. Check rates, channels and assignments before Apply.
+2. Choose **Verify and link extracted WAVs** and select all the numbered
+   WAVs together in any order. The scan builds waveforms and checks the
+   format and PCM digest of each file against the extraction. A failed
+   replacement clears the assignments. Linked audio requires 8–192 kHz
+   and Web Crypto. If the batch would exceed 128 MiB as decoded samples,
+   this is the only import option. Unsupported files remain on disk.
+   For smaller batches you can also choose **Select all extracted WAVs**
+   for exact path matching or load recordings individually.
 3. Choose **Add as new tracks**. Undo reverses the timeline change.
    The extracted files remain on disk after Undo or cancellation of review.
-   Keep them with the project.
+   Keep them with the project. Select matching recordings again on linked
+   project reopen or recovery.
 
 Embedded import expects a single flat audio composition with sample-rate
 tracks, a master and a file source per recording, packed little-endian
@@ -946,6 +952,43 @@ Mixed linked and embedded graphs, compressed audio, external channel maps,
 processing beyond [the gain profile](#aaf-levels-and-fades), pan automation
 and OMF are outside this profile.
 See [verified cases and limits](AAF_LIBRARY_EVALUATION.md).
+
+### Render affected audio for AAF
+
+In desktop **Delivery → Review cut exchange → AAF audio · PCM**, keep
+the track faders separate or combine them with automation. Choose
+**Render affected clips, tracks and routing groups**. This option
+requires processing to render and is unavailable for cuts and gaps only.
+
+1. Review the recordings, processing history and available head and tail
+   samples per cut. Confirm **Include the complete recordings listed above**
+   only if the recipient may hear the unused passages. To restrict audio to
+   selected windows, use conventional trimmed delivery.
+2. Choose **Save both AAFs and media in a new folder**. Wait for verification
+   to finish. Deliver the entire folder. Both AAFs name the destination
+   WAVs by absolute path, so the receiver may need to relink after moving.
+3. Open **Timeline.aaf** for playback. It includes affected clips with their
+   effect tails, processed tracks and groups that share buses, sends or
+   ducking. Other edits keep supported gain controls. Overlaps and changes
+   in recording format can create extra tracks.
+4. Open **Originals.aaf** separately to trim or rebuild the mix. Playing both
+   edits together doubles the audio. The editable version retains the
+   participating cuts, their full available handles and supported levels.
+   **processing.json** records rendering decisions and settings for review.
+   It cannot restore a live effect chain.
+
+The shared `media/` folder contains 32-bit integer WAVs made from the
+current project audio. These include current speed-adjusted copies, which
+cannot recover earlier versions or editable speed changes. Conversion
+from the editor's floating-point samples can change low bits. A nonfinite
+sample or any amplitude above full scale, even in an unused passage,
+stops publication. Each WAV must fit standard RIFF. All WAVs together
+may occupy up to 64 GiB and the processing history up to 8 MiB.
+
+Clear solo, disable native plug-ins, master effects and the limiter, and
+set master gain to unity. Resolve muted participants in connected groups
+first. Independent muted tracks, picture and markers are omitted. For
+a finished master with master processing, use mixdown.
 
 ### Optional OTIO converter and handles
 

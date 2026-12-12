@@ -1,5 +1,20 @@
 # Engineering checkpoint and remaining work
 
+### 12 December 2026 · Large and selective AAF
+
+- Reproduce [IX-06f](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
+  after changes to CFB layout, RIFF sizes, digests or linked recovery.
+  Keep raw-sector, pyaaf2 and Craft comparisons independent. Use `--link`
+  to exercise a real WAV selection, Apply and project reopen in Chromium.
+- Verify [IX-09d.4](DELIVERY.md#render-affected-audio-for-aaf) with
+  [both level modes](../scripts/verify-selective-aaf.py). Play the two
+  compositions separately. Compare tails, routing, gain and slip limits
+  on receiving systems, then move the folder and relink. Test cancellation
+  and free-space failures on removable media. Record editor and OS versions.
+- Next implement selective portable XML and loose OTIO delivery. Check
+  which level controls survive each round trip before extending IX-09e.
+  OMF 2, Resolve project inspection and external acceptance remain open.
+
 ### 11 December 2026 · Selective OTIOZ and linked archive recovery
 
 - Repeat [selective processing](../scripts/verify-selective-otioz.py)
@@ -180,9 +195,9 @@
   subdirectory of edits. Test both directions between Mac and Windows,
   real grants, low space and a disconnected volume. Verify editor playback
   with actual video and sound. Keep private interviews out of fixtures.
-- IX-06e streams embedded sound up to 1,984 MiB. Preserve the independent
+- IX-06e introduced streaming. See IX-06f above for the current limits. Preserve the independent
   limits on container size, graph and allocation tables. The regular
-  regression covers the former size boundary. Run the optional maximum
+  regression exercises streaming. Run the optional former-boundary
   check for future codec changes. Test cancellation during verification,
   split-channel placement, handles and clock labels in a physical DAW.
 - See IX-09a above for gain and fades. OMF 2 and vendor returns remain
