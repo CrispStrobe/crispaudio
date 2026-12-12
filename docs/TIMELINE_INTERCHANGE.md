@@ -1459,6 +1459,24 @@ uses Chromium at 375 px in English and German with simulated desktop file
 selection and saves. It checks default omission, opt-in export and a
 second import into a project with an existing caption lane.
 
+**IX-09f.2 · Role selection and matching subtitle files**
+
+The reader groups active cues by the exact role attribute, including
+language subroles. It validates each group independently and caps the
+aggregate count. With multiple groups the review has no default. Apply
+discards every unselected group before publishing the project. The selected
+label survives project reopen, flat XML and linked or copied bundles.
+Reports carry counts only. The [sidecar writer](../src/lib/interchange/captionSidecars.ts)
+uses the same reviewed projection as the XML. Each timestamp comes from
+the absolute frame index on the sequence-relative clock. At 30000/1001,
+frames 59 and 60 become 1,969 and 2,002 ms.
+
+The fixture matrix adds six bilingual inputs with overlapping translations.
+The 12 inputs and six outputs use the pinned local DTDs. The production
+exercise switches roles, skips all and selects a translation before Apply.
+It checks a one-frame DF cue, role omission from reports, literal text via
+Chromium’s WebVTT reader and independent SRT and VTT saves.
+
 ```sh
 python3 scripts/test-fcpxml-captions.py
 python3 scripts/test-fcpxml-bundle.py
@@ -1473,7 +1491,7 @@ returns still need workstation testing.
 **Further mappings**
 
 - Add transitions, automation, opacity, transforms, picture retiming, reverse, freeze
-  frames, additional caption roles and SRT/VTT sidecars, titles, multicam choices and nested
+  frames, parallel caption tracks, styling, titles, multicam choices and nested
   sequences by format. Preserve editable parameters where possible. Offer
   selective rendering and audio stems for other features.
 - **Done when** rendered frames and audio agree with references at boundaries.

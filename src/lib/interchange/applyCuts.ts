@@ -63,7 +63,7 @@ export function matchCutMedia(cuts: CutTimeline, project: TimelineProject, sourc
 
 /** Keep a graph only when it describes the complete destination edit. */
 export function canRetainFcpxHierarchy(cuts: CutTimeline, project: TimelineProject) {
-  return !!cuts.fcpxmlHierarchy && !cuts.captions?.length && !project.tracks.some(t => t.segments.length) &&
+  return !!cuts.fcpxmlHierarchy && !cuts.captionTracks && !cuts.captions?.length && !project.tracks.some(t => t.segments.length) &&
     !videoClips(project.video).length && !project.video?.tracks?.length &&
     !project.markers?.length && !project.sections?.length &&
     (project.minimumDuration ?? 0) <= cuts.duration &&
@@ -173,12 +173,14 @@ export function applyCuts(
     }
   }
 
+  if (cuts.captionTracks) throw new Error('otio.chooseCaptionRole');
   if (cuts.captions?.length) {
     if (!video || video.captions || video.locked) throw new Error('otio.captionUnavailable');
     if (!validCaptions(cuts)) throw new Error('otio.bounds');
     video = {...video, captions: {
       id: crypto.randomUUID(), name: cuts.name || 'FCPXML', visible: true, locked: false, rippleEnabled: true,
       style: {...TITLE_PRESETS.caption}, burnIn: false,
+      ...(cuts.captionRole && {fcpxRole: cuts.captionRole}),
       cues: cuts.captions.map(({start, end, text}) => ({id: crypto.randomUUID(), start, end, text})),
     }};
   }

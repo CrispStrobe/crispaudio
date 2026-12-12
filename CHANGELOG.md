@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Choose one caption role from a multilingual Final Cut sequence. Keep its
+  language label through editing, project reopen and flat XML export.
+  Save synchronized SRT and WebVTT files from the same review. Reports
+  omit subtitle text and role names.
+
 - Import editable plain captions with FCPXML picture cuts. Choose whether
   to include caption text in a flat FCPXML export. Preserve the text in
   linked and copied bundles made with the Python utility.

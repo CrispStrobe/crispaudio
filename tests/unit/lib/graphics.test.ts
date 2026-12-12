@@ -2,6 +2,7 @@ import {it,expect} from 'vitest';
 import {DEFAULT_TITLE,validGraphics,captionVtt,wrapTitle,editGraphicsRange,titlePose} from '../../../src/lib/graphics';
 import {pictureAt} from '../../../src/lib/pictureComposition';
 import {graphicAsVideo} from '../../../src/lib/graphics';
+import {parseTranscript} from '../../../src/lib/transcript';
 import type {TimelineProject} from '../../../src/types/audio';
 const video=():NonNullable<TimelineProject['video']>=>({path:'video',duration:4,session:{} as never,graphics:[{id:'titles',name:'Titles',visible:true,locked:false,rippleEnabled:true,clips:[{id:'title',type:'title',name:'Title',startTime:0,duration:4,text:'Grüße aus München',style:{...DEFAULT_TITLE},composition:{...titlePose('title'),keyframes:[{time:0,x:0,y:0,scale:1,rotation:0,opacity:0},{time:4,x:1,y:0,scale:1,rotation:0,opacity:1}]}}]}],captions:{id:'captions',name:'Captions',visible:true,locked:false,rippleEnabled:true,burnIn:false,style:{...DEFAULT_TITLE},cues:[{id:'cue',start:0,end:4,text:'Grüße'}]}});
 it('validates independent saved titles/captions and rejects broken style/timing',()=>{
@@ -20,4 +21,11 @@ it('extracts across graphics/captions and retains original animation time',()=>{
 });
 it('keeps excluded graphics in place and rejects affected locked tracks',()=>{
  const v=video();v.graphics![0].locked=true;expect(()=>editGraphicsRange(v,1,2,'extract')).toThrow(/locked/);v.graphics![0].rippleEnabled=false;expect(editGraphicsRange(v,1,2,'extract').graphics![0]).toBe(v.graphics![0]);
+});
+
+it('keeps clock-like dialogue and markup literal in delivery WebVTT', () => {
+  const text = '  <i> &amp; --> 00:00:03,777 \nשלום 🎬  ';
+  const vtt = captionVtt([{id: 'cue', start: 1.23449, end: 2.56789, text}]);
+  expect(vtt).toBe('WEBVTT\n\n1\n00:00:01.234 --> 00:00:02.568\n  &lt;i&gt; &amp;amp; --&gt; 00:00:03,777 \nשלום 🎬  \n');
+  expect(parseTranscript(vtt)[0]).toMatchObject({start: 1.234, end: 2.568, text});
 });

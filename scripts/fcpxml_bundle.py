@@ -31,7 +31,7 @@ PROFILE = {
     'spine': ('gap asset-clip', ''),
     'gap': ('asset-clip caption marker', 'name offset start duration'),
     'asset-clip': ('asset-clip caption marker', 'ref name lane enabled srcEnable videoRole audioRole audioStart audioDuration offset start duration tcFormat'),
-    'caption': ('text', 'lane offset duration'),
+    'caption': ('text', 'lane offset duration role'),
     'text': ('', ''),
     'marker': ('', 'start duration value'),
 }
@@ -39,8 +39,13 @@ PROFILE = {
 
 def check(node, depth=0):
     tags, attrs = PROFILE[node.tag]
-    if node.tag == 'caption' and (depth != 5 or len(node) != 1 or set(node.attrib) != set(attrs.split())):
-        raise ValueError('Expected one caption block on a primary clip or gap')
+    if node.tag == 'caption':
+        if depth != 5 or len(node) != 1 or not {'lane', 'offset', 'duration'} <= node.attrib.keys():
+            raise ValueError('Expected one caption block on a primary clip or gap')
+        role = node.get('role')
+        if role is not None and (len(role.encode('utf-16-le')) > 1024
+                                 or re.fullmatch(r'[\s\ufeff]*', role) or re.search(r'[\x00-\x1f\x7f]', role)):
+            raise ValueError('Invalid caption role')
     if node.tag == 'text':
         if not (node.text or '').strip() or len(node.text.encode('utf-16-le')) > 8000:
             raise ValueError('Expected 1 to 4000 caption characters')
@@ -85,8 +90,11 @@ def read_export(path):
             or len(root[1]) != 1 or len(root[1][0]) != 1):
         raise ValueError('Expected a single FCPXML 1.10 project')
     check(root)
-    if len(root.findall('.//caption')) != cues:
+    captions = root.findall('.//caption')
+    if len(captions) != cues:
         raise ValueError('Unexpected caption markup')
+    if len({cue.get('role') for cue in captions}) > 1:
+        raise ValueError('Expected a single reviewed caption role')
     assets = root.findall('resources/asset')
     ids = {a.get('id') for a in assets}
     if (not 1 <= len(assets) <= 512 or len(ids) != len(assets) or not all(ids)

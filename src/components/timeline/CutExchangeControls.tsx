@@ -40,6 +40,7 @@ import {FcpxmlContainers} from './FcpxmlContainers';
 import {containerReport} from '../../lib/interchange/containerReport';
 import { openFcpxml } from '../../lib/interchange/readFcpxml';
 import {writeFcpxmlHierarchy} from '../../lib/interchange/writeFcpxmlHierarchy';
+import {captionSidecar} from '../../lib/interchange/captionSidecars';
 import { writeFcpxml } from '../../lib/interchange/writeFcpxml';
 
 import { edlRates, readEdl, withEdlSourceStart } from '../../lib/interchange/readEdl';
@@ -52,6 +53,8 @@ const portableFormat = (format: ExportFormat) =>
   format === 'Clip.1' || format === 'Clip.2' || format === 'fcpxml' || format === 'xmeml';
 type Sequences = {format: XmlFormat; names: string[]; read: (index: number) => CutTimeline};
 interface ExportReview {
+  // Immutable projection used to write the reviewed XML, never the live project.
+  captionCuts?: CutTimeline;
   archive?: OtiozReview;
   hierarchy?: ReturnType<typeof writeFcpxmlHierarchy>['hierarchy'];
   text: string;
@@ -192,6 +195,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [hasSpeed, setHasSpeed] = useState(false);
   const [keepLevels, setKeepLevels] = useState(true);
   const [keepCaptions, setKeepCaptions] = useState(true);
+  const [captionChoice, setCaptionChoice] = useState('');
   const [captionExport, setCaptionExport] = useState<{count: number; included: boolean; visible: boolean}>();
   const [audioOnly, setAudioOnly] = useState(false);
   const [page, setPage] = useState(0);
@@ -308,6 +312,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setKeepHierarchy(true);
     setKeepLevels(true);
     setKeepCaptions(true);
+    setCaptionChoice('');
     const {project, sources} = useProjectStore.getState();
     setReview({cuts, project, sources, bindings: matchCutMedia(cuts, project, sources), staged: new Map()});
   }
@@ -582,12 +587,13 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     if (!review || !pending.current || busy || invalidClock || state.isPlaying || useUIStore.getState().timelineRecording ||
       review.project !== state.project || review.sources !== state.sources) return setError(t('otio.stale'));
     const token = pending.current;
-    if (speeds.length && !allowSpeed) return;
+    if (needCaptionChoice || (speeds.length && !allowSpeed)) return;
     try {
       if (speeds.length) setBusy(true);
       const next = speeds.length
         ? await assembleTimedCutImport(review, audioOnly, keepLevels, token.signal)
-        : assembleCutImport(review, audioOnly, keepLevels, keepHierarchy, includeCaptions);
+        : assembleCutImport(review, audioOnly, keepLevels, keepHierarchy,
+          includeCaptions && (captionTracks ? Number(captionChoice) : true));
       if (token.signal.aborted) return;
       const current = useProjectStore.getState();
       if (review.project !== current.project || review.sources !== current.sources || current.isPlaying ||
@@ -702,7 +708,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       } else if (format === 'xmeml' || format === 'fcpxml') {
         const cuts = xml ?? projectCuts(project, sources, language, captions ? 'fcpxmlCaptions' : 'flat');
         const write = format === 'xmeml' ? writeXmeml : writeFcpxml;
-        setOutput({...summary, ...write(cuts, language), tracks: cuts.tracks.length,
+        setOutput({...summary, ...write(cuts, language),
+          captionCuts: format === 'fcpxml' && captions ? cuts : undefined, tracks: cuts.tracks.length,
           clips: cuts.tracks.reduce((n, track) => n + track.clips.length, 0), markers: cuts.markers.length});
       } else {
         const {document, warnings} = cutInterchange(project, sources, format, language, originals);
@@ -732,6 +739,16 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     });
   }
 
+  function saveSidecar(format: 'srt' | 'vtt') {
+    if (!output?.captionCuts || !captionExport?.included) return;
+    try {
+      save(captionSidecar(output.captionCuts, format), output.name, format);
+    } catch (e) {
+      setError(t(e instanceof Error && e.message === 'otio.captionSrtMarkup'
+        ? e.message : 'otio.captionSidecarInvalid'));
+    }
+  }
+
   const cuts = review?.cuts;
   const speeds = cuts ? speedReport(cuts) : [];
   const media = cuts?.media.filter(m => !audioOnly || m.kind === 'Audio') ?? [];
@@ -745,9 +762,12 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const hasLevels = Object.values(levels).some(Boolean);
   const importWarnings = cuts?.warnings.slice() ?? [];
   const dest = review?.project;
-  const captionCount = cuts?.captions?.length ?? 0;
+  const captionTracks = cuts?.captionTracks;
+  const captionCount = captionTracks?.reduce((n, track) => n + track.cues.length, 0) ?? cuts?.captions?.length ?? 0;
   const canKeepCaptions = !!hasPicture && !audioOnly && !dest?.video?.captions;
-  const includeCaptions = captionCount > 0 && canKeepCaptions && keepCaptions;
+  const chosen = captionChoice === '' ? undefined : captionTracks?.[Number(captionChoice)];
+  const needCaptionChoice = canKeepCaptions && !!captionTracks && captionChoice !== 'skip' && !chosen;
+  const includeCaptions = captionCount > 0 && canKeepCaptions && (captionTracks ? !!chosen : keepCaptions);
   const canKeepHierarchy = !!dest && !!cuts && !audioOnly && keepLevels && canRetainFcpxHierarchy(cuts, dest);
   if (dest && cuts) {
     if ((dest.frameRate !== undefined && cuts.frameRate !== undefined &&
@@ -760,7 +780,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       }));
     }
     if (hasLevels && !keepLevels) importWarnings.unshift(t('otio.discardLevels'));
-    if (captionCount && !includeCaptions) {
+    if (needCaptionChoice) importWarnings.unshift(t('otio.chooseCaptionRole'));
+    else if (captionCount && !includeCaptions) {
       importWarnings.unshift(t(dest.video?.captions ? 'otio.captionOccupied' : 'otio.captionOmitted'));
     }
     if (audioOnly) importWarnings.unshift(t('otio.omitPicture'));
@@ -806,7 +827,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       ] : output.warnings,
       tracks: output.tracks, clips: output.clips, markers: output.markers,
     } : {
-      captions: captionCount ? {count: captionCount, included: includeCaptions} : undefined,
+      captions: captionCount ? {count: captionCount, included: includeCaptions,
+        ...(captionTracks && {roles: captionTracks.length, selectedCount: includeCaptions ? chosen!.cues.length : 0}),
+      } : undefined,
       fcpxml: containerReport(cuts!.containers, tracks, media),
       retainHierarchy: cuts!.containers?.length ? canKeepHierarchy && keepHierarchy : undefined,
       audioSpeeds: speeds.length ? {pitchFollowsSpeed: true, clips: speeds} : undefined,
@@ -956,10 +979,24 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         <p className="text-gray-300">{t('otio.clock', {start: cuts.globalStart.toFixed(3), fps: cuts.frameRate ? frameRateLabel(cuts.frameRate) : '–', mode: cuts.dropFrame ? 'DF' : 'NDF'})}</p>
         <p>{t('otio.append')}</p>
         {speeds.length > 0 && <SpeedReview items={speeds} disabled={busy} checked={allowSpeed} onChange={setAllowSpeed}/>}
-        {captionCount > 0 && <label className="flex min-h-11 items-center gap-2">
-          <input type="checkbox" disabled={busy || !canKeepCaptions} checked={includeCaptions}
-            onChange={e => setKeepCaptions(e.target.checked)}/>{t('otio.keepCaptions', {count: captionCount})}
-        </label>}
+        {captionTracks ? <label className="flex flex-wrap items-center gap-2">
+          {t('otio.captionRole')}
+          <select aria-label={t('otio.captionRole')} className="min-h-11 min-w-0 max-w-full rounded bg-gray-800 px-2"
+            disabled={busy || !canKeepCaptions} value={canKeepCaptions ? captionChoice : 'skip'}
+            onChange={e => { setCaptionChoice(e.target.value); setError(''); }}>
+            <option value="" disabled>{t('otio.chooseCaptionRole')}</option>
+            <option value="skip">{t('otio.skipCaptions')}</option>
+            {captionTracks.map(({role, cues}, i) => <option key={i} value={i}>
+              {i + 1}. {role || t('otio.unnamedRole')} · {cues.length}
+            </option>)}
+          </select>
+        </label> : captionCount > 0 && <>
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" disabled={busy || !canKeepCaptions} checked={includeCaptions}
+              onChange={e => setKeepCaptions(e.target.checked)}/>{t('otio.keepCaptions', {count: captionCount})}
+          </label>
+          {cuts.captionRole && <p className="break-all text-sm">{t('otio.captionRole')} · <bdi>{cuts.captionRole}</bdi></p>}
+        </>}
         {hasLevels && <div className="space-y-1 rounded border border-gray-700 p-2">
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" disabled={busy} checked={keepLevels}
@@ -1082,6 +1119,16 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           {t('otio.includeCaptions', {count: captionExport.count})}
         </label>
         <p className="text-sm text-gray-300">{t(captionExport.visible ? 'otio.captionDetails' : 'otio.captionUnavailable')}</p>
+        {output?.captionCuts && <>
+          {output.captionCuts.captionRole && <p className="break-all text-sm">
+            {t('otio.captionRole')} · <bdi>{output.captionCuts.captionRole}</bdi>
+          </p>}
+          <p className="text-sm text-gray-300">{t('otio.sidecarNote')}</p>
+          <div className="flex flex-wrap gap-2">
+            <button className="timeline-tool" disabled={busy} onClick={() => saveSidecar('srt')}>{t('otio.saveSrt')}</button>
+            <button className="timeline-tool" disabled={busy} onClick={() => saveSidecar('vtt')}>{t('otio.saveVtt')}</button>
+          </div>
+        </>}
       </div>}
       {xmlGain && <div className="space-y-1">
         <label className="flex min-h-11 items-center gap-2">
@@ -1128,7 +1175,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     {(busy || portable || review || extraction || edl || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">
       <button className="timeline-tool" disabled={publishing} onClick={reset}>{t('common.cancel')}</button>
       {(output || review) && <button className="timeline-tool" disabled={busy || invalidClock} onClick={report}>{t('otio.report')}</button>}
-      {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || missing > 0 || (speeds.length > 0 && !allowSpeed)} onClick={apply}>{t('otio.apply')}</button>}
+      {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || needCaptionChoice || missing > 0 || (speeds.length > 0 && !allowSpeed)} onClick={apply}>{t('otio.apply')}</button>}
       {output && !output.aaf && !output.archive && !folder && <button className="timeline-tool" disabled={busy}
         onClick={() => save(output.text, output.name, formats[schema][1])}>
         {t(formats[schema][3])}

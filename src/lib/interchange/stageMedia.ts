@@ -7,6 +7,7 @@ import { readFile } from '@tauri-apps/plugin-fs';
 import type { CutKind, CutTimeline } from './model';
 import type { AafEdit } from './aaf';
 import {prepareSpeeds, speedWav} from './otioSpeed';
+import {selectCaptions} from './fcpxmlCaptions';
 import { applyCuts } from './applyCuts';
 import { mediaUrl } from './projectCuts';
 
@@ -115,7 +116,7 @@ export async function chooseCutMedia(
 function bindCutImport(review: CutReview, audioOnly: boolean, keepLevels = true) {
   const { project, cuts } = review;
   const selected = audioOnly ? {
-    ...cuts, captions: undefined,
+    ...selectCaptions(cuts, false),
     tracks: cuts.tracks.filter(t => t.kind === 'Audio'),
     media: cuts.media.filter(m => m.kind === 'Audio'),
   } : cuts;
@@ -152,10 +153,10 @@ function bindCutImport(review: CutReview, audioOnly: boolean, keepLevels = true)
 }
 
 export function assembleCutImport(review: CutReview, audioOnly: boolean, keepLevels = true, keepHierarchy = true,
-  keepCaptions = true) {
+  keepCaptions: boolean | number = true) {
   const {edit, project, sources, bindings} = bindCutImport(review, audioOnly, keepLevels);
   const complete = audioOnly || !keepLevels || !keepHierarchy ? {...edit, fcpxmlHierarchy: undefined} : edit;
-  const next = applyCuts(keepCaptions ? complete : {...complete, captions: undefined}, project, sources, bindings);
+  const next = applyCuts(selectCaptions(complete, audioOnly ? false : keepCaptions), project, sources, bindings);
   return {project: next, sources: sources.size === review.sources.size ? review.sources : sources};
 }
 

@@ -357,10 +357,12 @@ even if you renamed the file. To reopen the AAF, choose **Import embedded
 AAF** and **Verify and link extracted WAVs**. Keep those files with your
 project. See the [AAF guide](aaf/README.md) for limits and tests.
 
-**Editable captions.** Import a picture edit with one caption role in
-FCPXML 1.9–1.11. Edit the cues in **Titles and captions**. To send them
-back, choose **FCPXML 1.10** and enable [Include caption text and timing](docs/DELIVERY.md#editable-fcpxml-captions).
-This shares the full text of the visible lane. Check styling and language
+**Editable captions.** When a Final Cut sequence has several subtitle
+languages, select one **Caption role** or skip captions. Edit the selected
+track in **Titles and captions**. For a flat FCPXML 1.10 return, enable
+[Include caption text and timing](docs/DELIVERY.md#editable-fcpxml-captions).
+This shares the visible track and its original role. **Save SRT** and
+**Save WebVTT** use the same reviewed cues. Check language and appearance
 in Final Cut before delivery.
 
 **Editable volume.** For selective FCPXML 1.10 or xmeml v5 delivery, enable

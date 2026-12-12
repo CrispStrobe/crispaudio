@@ -1,6 +1,7 @@
 import type {GraphicClip,TimelineProject,TitleStyle,TranscriptCue,VideoClip} from '../types/audio';
 import {validPicture,DEFAULT_PICTURE} from './pictureComposition';
-import {transcriptSrt} from './transcript';
+import {validCaptionRole} from './captionRole';
+import {subtitleBlock} from './transcript';
 export const TITLE_FONTS=['Arial','Helvetica','Helvetica Neue','Avenir Next','Avenir','Futura','Gill Sans','Optima','Georgia','Baskerville','Palatino','Times New Roman','Courier New','Menlo','Verdana','Trebuchet MS','Arial Narrow'] as const;
 export const DEFAULT_TITLE:TitleStyle={font:'Arial',size:.06,align:'center',color:'#ffffff',background:'#000000',backgroundOpacity:.65,boxWidth:.8,lineHeight:1.2,slant:0};
 export const TITLE_PRESETS={
@@ -16,10 +17,13 @@ export function validGraphics(video:TimelineProject['video']):boolean{
  if(video?.graphics!==undefined&&(!Array.isArray(video.graphics)||video.graphics.length>32||!video.graphics.every(t=>track(t)&&Array.isArray(t.clips)&&t.clips.length<=1000&&t.clips.every(c=>add(c.id)&&Number.isFinite(c.startTime)&&c.startTime>=0&&Number.isFinite(c.duration)&&c.duration>=1/120&&validPicture(c.composition)&&(c.type==='image'?typeof c.path==='string'&&!!c.path:c.type==='title'&&typeof c.text==='string'&&c.text.trim().length>0&&c.text.length<=4000&&validTitle(c.style!))))))return false;
  if(video?.titlePresets!==undefined&&(!Array.isArray(video.titlePresets)||video.titlePresets.length>64||!video.titlePresets.every(p=>add(p.id)&&typeof p.name==='string'&&typeof p.text==='string'&&!!p.text.trim()&&p.text.length<=4000&&Number.isFinite(p.duration)&&p.duration>=1/120&&validTitle(p.style)&&validPicture(p.composition))))return false;
  const caption=video?.captions;
+ if(caption?.fcpxRole!==undefined&&!validCaptionRole(caption.fcpxRole))return false;
  return !caption||(track(caption)&&typeof caption.burnIn==='boolean'&&validTitle(caption.style)&&Array.isArray(caption.cues)&&caption.cues.length<=10000&&caption.cues.every(c=>add(c.id)&&Number.isFinite(c.start)&&c.start>=0&&Number.isFinite(c.end)&&c.end>c.start&&typeof c.text==='string'&&c.text.trim().length>0&&c.text.length<=4000));
 }
 export function graphicAsVideo(clip:GraphicClip):VideoClip{return {id:clip.id,startTime:clip.startTime,duration:clip.duration,sourceOffset:0,fadeIn:0,fadeOut:0,transition:'cut',transitionDuration:0,composition:clip.composition};}
-export function captionVtt(cues:TranscriptCue[]):string{return 'WEBVTT\n\n'+transcriptSrt(cues).replace(/(\d\d:\d\d:\d\d),(\d{3})/g,'$1.$2');}
+export function captionVtt(cues: TranscriptCue[]): string {
+  return 'WEBVTT\n\n' + cues.map((cue, i) => subtitleBlock(cue, i, 'vtt')).join('\n');
+}
 /** Shared deterministic word wrapping; long words wrap at Unicode code points. */
 export function wrapTitle(text:string,width:number,measure:(s:string)=>number):string[]{
  const lines:string[]=[];

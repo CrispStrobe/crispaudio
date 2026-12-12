@@ -382,30 +382,49 @@ describes what still needs testing in an editor.
 
 ### Editable FCPXML captions
 
-1. Import a picture sequence and review **Add an editable caption track**.
-   Clearing the box or choosing audio only leaves out the cues. A project
-   that already has a caption track keeps it, even if it is empty or locked.
+1. Import a picture sequence in FCPXML 1.9–1.11. For one role, review
+   **Add an editable caption track**. For several roles, choose one under
+   **Caption role** or choose **Skip captions**. The number beside each
+   role is its cue count. Cues without a role appear together. Audio-only
+   import skips captions. An existing caption track always stays in place,
+   even if it is empty, hidden or locked.
 2. Choose **Add as new tracks**. One Undo removes the imported picture,
    sound and new cues together. Edit the text in **Titles and captions**.
-   The new track uses the caption preset with burn-in off.
+   The new track uses the caption preset with burn-in off. The role belongs
+   to that track. Replacing all cues from a transcript or subtitle file
+   clears the original role.
 3. In **Review cut exchange**, choose **FCPXML 1.10**. Enable **Include
-   caption text and timing** to share all text on the visible caption track.
-   Each new review starts with sharing off. The review report records the
-   cue count and inclusion choice without copying the cue text.
+   caption text and timing** to share all text on the visible track and
+   its original role, if assigned. Each new review starts with sharing off.
+   Reports list counts and the inclusion choice. They omit cue text and
+   role names.
+4. Choose **Save FCPXML**. Use **Save SRT** or **Save WebVTT** in the same
+   review for matching subtitle files. Each save is separate. If you edit
+   the project, start a fresh review and save the files again. Check the
+   default filenames before saving different languages of the same edit.
 
-Use one role with one text block per cue, anchored to primary storyline
-items or gaps. A cue can continue across cuts. Start and end on picture
-frames, within the sequence, without overlaps. The limits are 10,000 cues,
-4,000 UTF-16 code units per cue and 8 MiB for the document. Disabled cues
-are skipped with a warning. Nested captions, multiple active roles,
-roll-up captions and multiple text blocks require simplification before
-import. If an export fails, correct the cues or clear the checkbox to
-save the cuts alone.
+The XML retains the exact role label, including any language subrole.
+CrispAudio stores one selected track. Cues can overlap across roles.
+Within each role, use non-overlapping cues with both endpoints on picture
+frames inside the sequence. Anchor a single text block to a primary
+storyline item or gap. A cue may continue across cuts. All active roles
+must pass validation. The limits are 128 roles, 10,000 cues in total,
+512 UTF-16 code units per assigned role, 4,000 per cue and 8 MiB per
+document. Disabled cues are skipped with a warning. Simplify nested
+captions, roll-up captions and multiple text blocks before import.
 
-This option applies to the flat document. Inline styles become plain
-text. Position, fonts, language roles, speaker data and notes do not
-transfer. Check the language, line breaks and first and last displayed
-frames in Final Cut. For separate text files, use SRT or VTT in Delivery.
+The flat XML uses the picture frame clock. SRT and WebVTT use elapsed time
+from the sequence start, even at a nonzero timecode. Each endpoint rounds
+to the nearest millisecond. Keep the XML for frame-accurate editing.
+Subtitle files contain text and timing only. Remove blank lines inside
+cues before saving a sidecar. If SRT could interpret text as formatting,
+use WebVTT to preserve the literal text. A sidecar error leaves the XML
+available. For a failed XML review, correct the cues or clear the checkbox
+to save the cuts alone.
+
+Inline styles become plain text. Position, fonts, speaker data and notes
+are omitted. Check the language, line breaks and first and last displayed
+frames in Final Cut.
 
 ### Package a reviewed export
 

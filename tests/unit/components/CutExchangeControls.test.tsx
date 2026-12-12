@@ -18,7 +18,9 @@ vi.mock('react-i18next', () => ({
 const {open, invoke, saveText, saveNative} = vi.hoisted(() => ({open: vi.fn(), invoke: vi.fn(), saveText: vi.fn(), saveNative: vi.fn()}));
 vi.mock('../../../src/lib/nativeDialog', () => ({open, saveNative}));
 vi.mock('@tauri-apps/api/core', () => ({invoke}));
-vi.mock('../../../src/lib/transcript', () => ({saveText}));
+vi.mock('../../../src/lib/transcript', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/lib/transcript')>(), saveText,
+}));
 
 const rt = (value: number, rate = 48000) => ({OTIO_SCHEMA: 'RationalTime.1', value, rate});
 function track(kind: 'Audio' | 'Video', url: string) {
@@ -1889,4 +1891,66 @@ it('adds picture and captions in one Undo step and resets text sharing after a f
   expect(screen.getByLabelText('otio.includeCaptions')).not.toBeChecked();
   fireEvent.click(button('otio.saveFcpx'));
   expect(saveText.mock.calls[1][0]).not.toContain('Private line');
+});
+
+it('requires a fresh role decision, saves one snapshot and never lists private text or role names in reports', async () => {
+  const clip = `<asset-clip ref="v" duration="2s">
+    <caption lane="1" role="Original.de" duration="1s"><text>Privat</text></caption>
+    <caption lane="2" role="Translation.en" duration="2s"><text>Selected &amp; safe</text></caption>
+  </asset-clip>`;
+  const xml = `<fcpxml version="1.10"><resources><format id="f" frameDuration="1/25s"/>
+    <asset id="v" name="Film" hasVideo="1" duration="2s">
+    <media-rep src="file:///Camera.mov"/></asset></resources>
+    ${['First', 'Second'].map(name => `<project name="${name}"><sequence format="f" duration="2s">
+      <spine>${clip}</spine></sequence></project>`).join('')}</fcpxml>`;
+  open.mockResolvedValue('/picked.mov');
+  invoke.mockResolvedValue({duration: 2, channels: 0, has_video: true, sample_rate: 48000});
+  saveText.mockResolvedValue(undefined);
+  render(<CutExchangeControls desktop/>);
+  fireEvent.change(document.querySelector('input[accept=".fcpxml"]')!, {target: {files: [
+    {size: xml.length, text: async () => xml},
+  ]}});
+  const sequence = await screen.findByRole('combobox');
+  const role = () => screen.getByRole('combobox', {name: 'otio.captionRole'});
+  for (const index of ['0', '1']) {
+    fireEvent.change(sequence, {target: {value: index}});
+    fireEvent.click(screen.getByRole('button', {name: /otio.locate/}));
+    await screen.findByText('/picked.mov');
+    expect(role()).toHaveValue('');
+    expect(button('otio.apply')).toBeDisabled();
+    fireEvent.change(role(), {target: {value: 'skip'}});
+    expect(button('otio.apply')).toBeEnabled();
+    fireEvent.change(role(), {target: {value: '0'}});
+    expect(button('otio.apply')).toBeEnabled();
+  }
+  fireEvent.change(role(), {target: {value: '1'}});
+  fireEvent.click(button('otio.report'));
+  const report = saveText.mock.calls[0][0];
+  expect(JSON.parse(report).captions).toEqual({count: 2, roles: 2, selectedCount: 1, included: true});
+  expect(report).not.toMatch(/Privat|Selected|Original\.de|Translation\.en/);
+  fireEvent.click(button('otio.apply'));
+  const project = useProjectStore.getState().project;
+  expect(project.video?.captions?.fcpxRole).toBe('Translation.en');
+  expect(JSON.stringify(project)).not.toMatch(/Privat|Original\.de/);
+  fireEvent.click(button('delivery.reviewCuts'));
+  selectFormat('fcpxml');
+  expect(screen.queryByText('otio.saveSrt')).toBeNull();
+  fireEvent.click(screen.getByLabelText('otio.includeCaptions'));
+  for (const key of ['saveFcpx', 'saveSrt', 'saveVtt', 'report']) fireEvent.click(button('otio.' + key));
+  const [, fcpx, srt, vtt, exported] = saveText.mock.calls;
+  expect(fcpx[0]).toContain('role="Translation.en"');
+  expect(fcpx[0]).toContain('<text>Selected &amp; safe</text>');
+  expect(srt).toEqual(['1\n00:00:00,000 --> 00:00:02,000\nSelected & safe\n', fcpx[1], 'srt']);
+  expect(vtt).toEqual(['WEBVTT\n\n1\n00:00:00.000 --> 00:00:02.000\nSelected &amp; safe\n', fcpx[1], 'vtt']);
+  expect(exported[0]).not.toMatch(/Selected|Translation\.en|Unreviewed/);
+  fireEvent.click(screen.getByLabelText('otio.includeCaptions'));
+  expect(screen.queryByText('otio.saveVtt')).toBeNull();
+  fireEvent.click(screen.getByLabelText('otio.includeCaptions'));
+  const lane = project.video!.captions!;
+  act(() => useProjectStore.setState({project: {...project, video: {...project.video!,
+    captions: {...lane, cues: [{...lane.cues[0], text: 'Unreviewed'}]}}}}));
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.stale');
+  expect(screen.queryByText('otio.saveSrt')).toBeNull();
+  expect(screen.queryByText('otio.saveVtt')).toBeNull();
+  expect(screen.queryByText('otio.saveFcpx')).toBeNull();
 });

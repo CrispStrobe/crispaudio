@@ -254,7 +254,13 @@ export interface GraphicClip {
   text?:string;path?:string;style?:TitleStyle;composition:PictureComposition;
 }
 export interface GraphicTrack extends VideoTrack {clips:GraphicClip[]}
-export interface CaptionTrack extends VideoTrack {burnIn:boolean;style:TitleStyle;cues:TranscriptCue[]}
+export interface CaptionTrack extends VideoTrack {
+  burnIn: boolean;
+  style: TitleStyle;
+  cues: TranscriptCue[];
+  /** Original FCPXML role, including the language subrole when provided. */
+  fcpxRole?: string;
+}
 
 export interface TitlePreset {id:string;name:string;text:string;duration:number;style:TitleStyle;composition:PictureComposition}
 

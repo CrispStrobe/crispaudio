@@ -183,13 +183,15 @@ export function writeFcpxml(cuts: CutTimeline, language: 'en' | 'de' = 'en') {
   for (const entry of entries) {
     if (entry.lane && !entry.combined) anchor(entry.clip.startTime).connected.push(entry);
   }
+  if (cuts.captionTracks) fail('Choose one caption role or skip captions.',
+    'Eine Untertitelrolle wählen oder Untertitel überspringen.');
   if (cuts.captions?.length) {
     if (!validCaptions(cuts)) fail(
       'Captions need picture and non-overlapping, frame-aligned ranges within the sequence.',
       'Untertitel benötigen Bild und überlappungsfreie, bildgenaue Bereiche innerhalb der Sequenz.');
     for (const cue of cuts.captions) (anchor(cue.start).captions ??= []).push(cue);
-    warn('Check the caption language and appearance in Final Cut. Only text and timing transfer.',
-      'Untertitelsprache und Darstellung in Final Cut prüfen. Nur Text und Zeitangaben werden übertragen.');
+    warn('Check the caption language and appearance in Final Cut. Styling and placement are omitted.',
+      'Untertitelsprache und Darstellung in Final Cut prüfen. Gestaltung und Position entfallen.');
   }
   for (const m of cuts.markers) {
     if (validTime(m.start) >= duration || validTime(m.duration) + m.start > duration + epsilon) {
@@ -308,7 +310,8 @@ export function writeFcpxml(cuts: CutTimeline, language: 'en' | 'de' = 'en') {
     }
     for (const cue of base.captions ?? []) {
       const lane = video.length + (primary ? 0 : 1);
-      emit(`<caption lane="${lane}" offset="${fcpxTime(local(cue.start), fps)}" ` +
+      const role = cuts.captionRole ? ` role="${attr(cuts.captionRole)}"` : '';
+      emit(`<caption lane="${lane}"${role} offset="${fcpxTime(local(cue.start), fps)}" ` +
         `duration="${fcpxTime(cue.end - cue.start, fps)}"><text>${attr(cue.text, 4000)}</text></caption>\n`);
     }
     for (const marker of base.markers) {
