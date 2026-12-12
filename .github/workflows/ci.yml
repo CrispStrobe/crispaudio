@@ -165,6 +165,8 @@ jobs:
       - run: python3 -m playwright install chromium --only-shell
       - name: Compare decoded OTIO picture numbers with the Web Audio pulse positions
         run: python3 scripts/verify-otio-picture-speed.py media/target/release/crispaudio
+      - name: Verify OTIO picture timing at the 3,600-frame limit and on single-frame sources
+        run: python3 scripts/verify-otio-picture-limits.py media/target/release/crispaudio
 
   frontend:
     name: Frontend lint & test

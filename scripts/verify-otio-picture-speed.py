@@ -7,6 +7,7 @@ Tauri bridge is simulated. Native renders use the compiled media CLI.
 """
 import argparse
 import base64
+from fractions import Fraction
 import json
 import os
 from pathlib import Path
@@ -21,11 +22,15 @@ from playwright.sync_api import sync_playwright
 
 common = runpy.run_path(str(Path(__file__).with_name('verify-level-renders.py')))
 RT, TR = otio.opentime.RationalTime, otio.opentime.TimeRange
-HZ, WIDTH, LENGTH, GAP, PULSE = 48000, 64, 8, 2, 4
+HZ, WIDTH, LENGTH, PULSE = 48000, 64, 8, 4
+CLOCKS = (Fraction(24), Fraction(25), Fraction(30), Fraction(50), Fraction(60),
+          Fraction(24000, 1001), Fraction(30000, 1001), Fraction(60000, 1001))
 # Disjoint camera windows, with a sync pulse on a whole frame of both
 # clocks. The quarter-speed edit finishes on the camera's last frame.
 SPEEDS = (1, 2, 3, 4, .5, .75, 1.5, 1.25, 2.5, .25)
-TOTAL = len(SPEEDS) * (LENGTH + GAP)
+# Vary the record positions to exercise all five sample phases at 29.97 and 59.94.
+GAPS = (1, 1, 1, 1, 6) * 2
+TOTAL = len(SPEEDS) * LENGTH + sum(GAPS)
 TRIMS = (3, 15, 36, 65, 100, 106, 114, 128, 140, 162)
 SOURCE = 164
 # In output frames, cut both edges at 1.5× and keep one camera frame at EOF.
@@ -94,21 +99,31 @@ BRIDGE = """async ({text, camera, microphone, duration, fps, frames, samples, tr
 }"""
 
 
-def fixture(fps):
+def sample(frame, clock):
+    # Round the absolute frame edge once. 48 kHz has no half-sample ties here.
+    return round(frame * HZ / clock)
+
+
+def fixture(clock, picture, sound):
+    fps = float(clock)
     tracks = []
-    for kind, rate, filename in [('Video', fps, 'unselected.avi'), ('Audio', HZ, 'unselected.wav')]:
+    for kind, rate, filename, size, cuts in [
+            ('Video', fps, 'unselected.avi', SOURCE, picture),
+            ('Audio', HZ, 'unselected.wav', sample(SOURCE, clock), sound)]:
         track = otio.schema.Track(kind=kind, name=kind)
-        unit = rate // fps
-        origin = (7200 if kind == 'Video' else 10800) * rate
-        for speed, trim in zip(SPEEDS, TRIMS, strict=True):
-            track.append(otio.schema.Gap(duration=RT(GAP * unit, rate)))
+        origin = (7200 if kind == 'Video' else 10800) * round(rate)
+        end = 0
+        for cut in cuts:
+            assert end < cut.start and cut.offset + cut.consumed <= size
+            track.append(otio.schema.Gap(duration=RT(cut.start - end, rate)))
             ref = otio.schema.ExternalReference(target_url='file:///' + filename,
-                available_range=TR(RT(origin, rate), RT(SOURCE * unit, rate)))
-            track.append(otio.schema.Clip(name=kind + str(speed), media_reference=ref,
-                source_range=TR(RT(origin + trim * unit, rate), RT(LENGTH * unit, rate)),
-                effects=[otio.schema.LinearTimeWarp(time_scalar=speed)]))
+                available_range=TR(RT(origin, rate), RT(size, rate)))
+            track.append(otio.schema.Clip(name=kind + str(cut.speed), media_reference=ref,
+                source_range=TR(RT(origin + cut.offset, rate), RT(cut.length, rate)),
+                effects=[otio.schema.LinearTimeWarp(time_scalar=cut.speed)]))
+            end = cut.start + cut.length
         tracks.append(track)
-    tl = otio.schema.Timeline(name='Slate', tracks=tracks, global_start_time=RT(3600 * fps, fps))
+    tl = otio.schema.Timeline(name='Slate', tracks=tracks, global_start_time=RT(3600 * round(fps), fps))
     return otio.adapters.write_to_string(tl, adapter_name='otio_json')
 
 
@@ -117,13 +132,16 @@ def slate(n):
     return b''.join(bytes([220 if n & (1 << k) else 25]) * 8 for k in range(8)) * WIDTH
 
 
-def decode(movie, fps, length):
+def decode(movie, clock, length):
     info = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries',
-        'stream=codec_type,time_base:frame=pts:frame_side_data=', '-of', 'json', str(movie)]))
+        'stream=codec_type,codec_name,time_base,avg_frame_rate,duration_ts:frame=pts:frame_side_data=',
+        '-of', 'json', str(movie)]))
     stream, = info['streams']
-    assert stream['codec_type'] == 'video'
-    n, d = map(int, stream['time_base'].split('/'))
-    assert [f['pts'] * n * fps for f in info['frames']] == [i * d for i in range(length)]
+    assert stream['codec_type'] == 'video' and stream['codec_name'] == 'h264'
+    assert Fraction(stream['avg_frame_rate']) == clock
+    tick = Fraction(stream['time_base']) * clock
+    assert stream['duration_ts'] * tick == length
+    assert [f['pts'] * tick for f in info['frames']] == list(range(length))
     frames = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(movie), '-fps_mode', 'passthrough',
                                        '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:'])
     assert len(frames) == length * WIDTH * WIDTH
@@ -141,61 +159,90 @@ class Window(NamedTuple):
 
 def windows(trimmed):
     result = []
-    for i, (speed, trim) in enumerate(zip(SPEEDS, TRIMS, strict=True)):
+    start = 0
+    for speed, trim, gap in zip(SPEEDS, TRIMS, GAPS, strict=True):
+        start += gap
         left, right = TRIM_EDITS.get(speed, (0, 0)) if trimmed else (0, 0)
         length = LENGTH - left - right
         offset = trim + left * speed
         consumed = length * speed
         assert offset == int(offset) and consumed == int(consumed) and offset + consumed <= SOURCE
-        result.append(Window(speed, GAP + i * (LENGTH + GAP) + left, int(offset), length, int(consumed)))
+        result.append(Window(speed, start + left, int(offset), length, int(consumed)))
+        start += LENGTH
     return result
 
 
-def check_otio(path, text, fps, camera, mic, picture, sound):
+def audio_windows(clock, picture):
+    # Centre each microphone cut on the nearest samples to the source and
+    # record pulse frames. Shorten the handles independently of picture so
+    # the exact same speed consumes and produces whole samples on both sides.
+    result = []
+    for cut in picture:
+        d = Fraction(cut.speed).denominator
+        half = (PULSE * HZ // clock) // d * d
+        source_half = int(half * cut.speed)
+        start = sample(cut.start + PULSE, clock) - half
+        offset = sample(cut.offset + cut.consumed // 2, clock) - source_half
+        result.append(Window(cut.speed, start, offset, 2 * half, 2 * source_half))
+    return result
+
+
+def check_otio(path, text, clock, camera, mic, picture, sound):
+    fps = float(clock)
     path.write_text(text, encoding='utf-8')
     timeline = otio.adapters.read_from_string(text, adapter_name='otio_json')
     assert timeline.duration() == RT(TOTAL, fps)
+    assert timeline.global_start_time.rate == fps and timeline.global_start_time.value == 3600 * round(fps)
     assert sorted(track.kind for track in timeline.tracks) == ['Audio', 'Video']
     for track in timeline.tracks:
         if track.kind == 'Video':
-            rate, origin, media, cases = fps, 7200, camera, picture
+            rate, origin, media, cases, size = fps, 7200, camera, picture, SOURCE
         else:
-            rate, origin, media, cases = HZ, 10800, mic, sound
-        unit = rate // fps
+            rate, origin, media, cases, size = HZ, 10800, mic, sound, sample(SOURCE, clock)
         for clip, cut in zip(track.find_clips(), cases, strict=True):
-            assert clip.range_in_parent().start_time == RT(cut.start, fps)
+            assert clip.range_in_parent().start_time == RT(cut.start, rate)
             assert clip.source_range.start_time.rate == clip.source_range.duration.rate == rate
-            assert clip.source_range.start_time == RT(origin * rate + cut.offset * unit, rate)
-            assert clip.source_range.duration == RT(cut.length * unit, rate)
+            assert clip.source_range.start_time == RT(origin * round(rate) + cut.offset, rate)
+            assert clip.source_range.duration == RT(cut.length, rate)
             assert clip.media_reference.target_url == media.as_uri()
+            available = clip.media_reference.available_range
+            assert available.start_time.rate == available.duration.rate == rate
+            assert available.start_time.value == origin * round(rate) and available.duration.value == size
             effect, = clip.effects
             assert isinstance(effect, otio.schema.LinearTimeWarp) and effect.time_scalar == cut.speed
 
 
-def check_sync(fps, picture, sound, pcm, impulses, decoded):
-    unit = HZ // fps
-    for cut, original in zip(picture, sound, strict=True):
+def check_sync(clock, picture, full, sound, pcm, impulses, decoded):
+    end = 0
+    for cut, original, audio in zip(picture, full, sound, strict=True):
         # An output frame holds the camera frame active at its leading edge.
         expected = [cut.offset + j * cut.consumed // cut.length for j in range(cut.length)]
-        assert decoded[cut] == expected, (fps, cut, decoded[cut], expected)
-        start = original.start * unit
-        peak = max(range(start, start + LENGTH * unit), key=lambda n: abs(pcm[n]))
-        assert abs(pcm[peak]) > .1 and peak == start + PULSE * unit
-        frame = peak // unit - cut.start
-        assert 0 <= frame < cut.length and decoded[cut][frame] * unit in impulses
-        assert all(s == 0 for s in pcm[start-GAP*unit:start])
+        assert decoded[cut] == expected, (clock, cut, decoded[cut], expected)
+        assert all(s == 0 for s in pcm[end:audio.start])
+        end = audio.start + audio.length
+        peak = max(range(audio.start, end), key=lambda n: abs(pcm[n]))
+        pulse_frame = original.start + PULSE
+        assert abs(pcm[peak]) > .1 and peak == sample(pulse_frame, clock), (clock, cut, peak)
+        frame = pulse_frame - cut.start
+        assert 0 <= frame < cut.length and sample(decoded[cut][frame], clock) in impulses
+    assert all(s == 0 for s in pcm[end:])
 
 
-def check(folder, cli, page, fps):
-    unit = HZ // fps
+def check(folder, cli, page, clock):
+    fps = float(clock)
+    frames = sample(TOTAL, clock)
     camera, mic = folder / 'camera.avi', folder / 'sync.wav'
     subprocess.run(['ffmpeg', '-v', 'error', '-n', '-f', 'rawvideo', '-pixel_format', 'gray',
-                    '-video_size', f'{WIDTH}x{WIDTH}', '-framerate', str(fps), '-i', 'pipe:',
+                    '-video_size', f'{WIDTH}x{WIDTH}', '-framerate', str(clock), '-i', 'pipe:',
                     '-c:v', 'ffv1', str(camera)], input=b''.join(map(slate, range(SOURCE))), check=True)
-    impulses = {(trim + speed * PULSE) * unit for trim, speed in zip(TRIMS, SPEEDS, strict=True)}
-    common['put'](mic, HZ, (1 << 22 if n//2 in impulses else 0 for n in range(2 * SOURCE * unit)))
+    # Desktop media probing reports the container duration in microseconds.
+    duration = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries',
+        'format=duration', '-of', 'csv=p=0', str(camera)]))
+    impulses = {sample(int(trim + speed * PULSE), clock) for trim, speed in zip(TRIMS, SPEEDS, strict=True)}
+    common['put'](mic, HZ, (1 << 22 if n//2 in impulses else 0 for n in range(2 * sample(SOURCE, clock))))
     movies = {}
     full, edited = windows(False), windows(True)
+    sound = audio_windows(clock, full)
     # Initial import and two full returns, then two edited returns.
     pending = iter(full * 3 + edited * 2)
 
@@ -214,14 +261,14 @@ def check(folder, cli, page, fps):
         return str(movies[cut])
 
     page.expose_function('derivePicture', derive)
-    result = page.evaluate(BRIDGE, dict(text=fixture(fps), camera=str(camera), microphone=str(mic),
+    result = page.evaluate(BRIDGE, dict(text=fixture(clock, full, sound), camera=str(camera), microphone=str(mic),
         trims=[[SPEEDS.index(speed), *edges] for speed, edges in TRIM_EDITS.items()],
-        fps=fps, duration=SOURCE / fps, frames=TOTAL * unit, samples=base64.b64encode(mic.read_bytes()).decode()))
+        fps=fps, duration=duration, frames=frames, samples=base64.b64encode(mic.read_bytes()).decode()))
     assert next(pending, None) is None
-    pcm = struct.unpack(f'<{TOTAL * unit}f', base64.b64decode(result['pcm']))
-    decoded = {cut: decode(movie, fps, cut.length) for cut, movie in movies.items()}
+    pcm = struct.unpack(f'<{frames}f', base64.b64decode(result['pcm']))
+    decoded = {cut: decode(movie, clock, cut.length) for cut, movie in movies.items()}
     for picture, outputs, suffix in zip((full, edited), result['outputs'], ('', '-trim'), strict=True):
-        check_sync(fps, picture, full, pcm, impulses, decoded)
+        check_sync(clock, picture, full, sound, pcm, impulses, decoded)
         imports = [output['images'] for output in outputs]
         if not suffix:
             imports.append(result['images'])
@@ -232,10 +279,10 @@ def check(folder, cli, page, fps):
         for schema, output in zip(('Clip.1', 'Clip.2'), outputs, strict=True):
             text = output['output']
             assert text.count('"OTIO_SCHEMA":"' + schema + '"') == 2 * len(SPEEDS)
-            check_otio(folder / f'{schema}{suffix}.otio', text, fps, camera, mic, picture, full)
+            check_otio(folder / f'{schema}{suffix}.otio', text, clock, camera, mic, picture, sound)
     # Wrong camera clock must not produce a derivative.
     settings = json.loads((folder / '2.json').read_text())
-    other = 25 if fps != 25 else 30
+    other = round(fps) if clock.denominator != 1 else {25: 30, 50: 60}.get(fps, fps * 1000 / 1001)
     settings.update(frameRate=other, offset=3/other, duration=16/other)
     invalid = folder / 'wrong-clock.json'
     invalid.write_text(json.dumps(settings))
@@ -243,21 +290,21 @@ def check(folder, cli, page, fps):
     failed = subprocess.run([str(cli), '--backend', 'ffmpeg', 'retime-media', '--input', str(camera),
                             '--output', str(out), '--settings', str(invalid)], capture_output=True)
     assert failed.returncode and not out.exists() and b'constant-rate' in failed.stderr
-    print(f'PASS {fps} fps: {sum(map(len, decoded.values()))} decoded frames, {len(SPEEDS)} exact 48 kHz pulse positions, '
+    print(f'PASS {clock} fps: {sum(map(len, decoded.values()))} decoded frames, {len(SPEEDS)} exact 48 kHz pulse positions, '
           'both OTIO schemas before and after trims')
 
 
 def run(folder, cli):
     with common['vite']() as url, sync_playwright() as pw:
-        for fps in (24, 25, 30):
+        for clock in CLOCKS:
             browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'))
             try:
-                target = folder / str(fps)
+                target = folder / str(clock).replace('/', '-')
                 target.mkdir()
                 page = browser.new_page()
                 page.route(url, lambda r: r.fulfill(content_type='text/html', body='<!doctype html>'))
                 page.goto(url)
-                check(target, cli, page, fps)
+                check(target, cli, page, clock)
             finally:
                 browser.close()
 
