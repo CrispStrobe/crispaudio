@@ -70,7 +70,7 @@ def adapter(text, profile):
                    samples(media.available_range.duration), origin)
 
 
-def publish(root, program, profile, manifest, blocks):
+def publish(root, program, profile, manifest, blocks, examples):
     loose = profile.startswith('Clip.')
     assert manifest['format'] == ('otio' if loose else profile)
     ext = 'otio' if loose else 'xml' if profile == 'xmeml' else 'fcpxml'
@@ -81,7 +81,7 @@ def publish(root, program, profile, manifest, blocks):
     media.mkdir()
     for i, data in enumerate(blocks, 1):
         (media / f'{i:04}.wav').write_bytes(base64.b64decode(data, validate=True))
-    out = root / 'Übung & 100% #1'
+    out = (examples / profile) if examples else root / 'Übung & 100% #1'
     subprocess.run([program, request, out], check=True, timeout=60)
     assert sorted(p.name for p in out.iterdir()) == [f'Originals.{ext}', f'Timeline.{ext}', 'media', 'processing.json']
     history = (out / 'processing.json').read_text(encoding='utf8')
@@ -152,7 +152,11 @@ def publish(root, program, profile, manifest, blocks):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('selective', type=Path)
+    parser.add_argument('--examples', type=Path, help='Keep both edits, shared WAVs and reference mixes in a new folder')
     args = parser.parse_args()
+    if args.examples:
+        args.examples = args.examples.resolve()
+        args.examples.mkdir()
     with vite() as url, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'))
         try:
@@ -161,12 +165,19 @@ def main():
                     page = browser.new_page()
                     page.route(url, lambda route: route.fulfill(content_type='text/html', body='<!doctype html>'))
                     page.expose_function('publishPortable', lambda manifest, blocks:
-                                         publish(Path(temp), args.selective, profile, manifest, blocks))
+                                         publish(Path(temp), args.selective, profile, manifest, blocks, args.examples))
                     page.goto(url)
-                    result = page.evaluate("""async profile => {
+                    result = page.evaluate("""async ([profile, keep]) => {
                         const {check} = await import('/scripts/render-selective-portable.mjs');
-                        return check(profile);
-                    }""", profile)
+                        return check(profile, keep);
+                    }""", [profile, bool(args.examples)])
+                    if args.examples:
+                        data = base64.b64decode(result.pop('reference'), validate=True)
+                        assert len(data) == result['frames'] * 8
+                        with (args.examples / profile / 'Reference.wav').open('xb') as stream:
+                            with wave.open(stream, 'wb') as wav:
+                                wav.setparams((2, 4, 48000, result['frames'], 'NONE', ''))
+                                wav.writeframes(data)
                     print('PASS selective portable', profile, result, flush=True)
                     page.close()
         finally:

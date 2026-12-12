@@ -80,7 +80,7 @@ async function fixture(format, linked) {
   return {project, sources};
 }
 
-export async function check(format) {
+export async function check(format, withReference = false) {
   const linked = format === 'fcpxml' || format === 'Clip.2';
   const signal = new AbortController().signal;
   const input = await fixture(format, linked);
@@ -129,5 +129,18 @@ export async function check(format) {
     }
   }
   if (!(peak < 1e-6 && tail > .001)) throw Error('Mix mismatch ' + peak + ', tail ' + tail);
-  return {linked, files: files.length, frames: result[0].length, peak, tail};
+  const metrics = {linked, files: files.length, frames: result[0].length, peak, tail};
+  if (withReference) {
+    // Export the independent pre-delivery mix for workstation comparisons.
+    // Match the expected timeline duration including XML end silence.
+    const bytes = new Uint8Array(result[0].length * 8);
+    const view = new DataView(bytes.buffer);
+    for (let i = 0; i < result[0].length; i++) for (const ch of [0, 1]) {
+      const sample = reference[ch][i] ?? 0;
+      if (!(Math.abs(sample) <= 1)) throw Error('Unexpected reference level');
+      view.setInt32(i * 8 + ch * 4, Math.min(2147483647, Math.round(sample * 2147483648)), true);
+    }
+    metrics.reference = base64(bytes);
+  }
+  return metrics;
 }
