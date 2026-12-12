@@ -1173,9 +1173,11 @@ pub fn apply(doc: &Value, recipe: &Value) -> Result<Value> {
                 mutate(&mut out["project"], |c| {
                     let start = number(c, "startTime")?;
                     let duration = number(c, "duration")?;
+                    // As in the editor, one frame boundary can have two
+                    // representations when adding durations in seconds.
                     if !selected.contains(c["id"].as_str().unwrap_or(""))
-                        || time <= start
-                        || time >= start + duration
+                        || time - start <= 1e-9
+                        || start + duration - time <= 1e-9
                     {
                         return Ok(vec![c.clone()]);
                     }
@@ -2357,6 +2359,22 @@ mod tests {
         assert!(c
             .iter()
             .all(|c| c["startTime"] == 0.0 && c["sourceOffset"] == 5.0));
+    }
+    #[test]
+    fn split_at_fractional_frame_clock_endpoint_leaves_both_lanes_intact() {
+        let fps = 30000.0 / 1001.0;
+        let mut input = doc();
+        input["project"]["frameRate"] = json!(fps);
+        for clip in ["/project/tracks/0/segments/0", "/project/video/clips/0"] {
+            let c = input.pointer_mut(clip).unwrap();
+            c["startTime"] = json!(3.0 / fps);
+            c["duration"] = json!(8.0 / fps);
+        }
+        for (frame, count) in [(11.0, 2), (10.0, 4)] {
+            let op = json!([{"op":"split", "ids":["v"], "at":frame / fps}]);
+            let d = apply(&input, &op).unwrap();
+            assert_eq!(clips(&d["project"]).len(), count);
+        }
     }
     #[test]
     fn split_preserves_separate_linked_halves() {

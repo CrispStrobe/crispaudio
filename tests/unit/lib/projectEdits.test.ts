@@ -7,6 +7,22 @@ import type { TimelineProject } from '../../../src/types/audio';
 function project():TimelineProject{return {id:'p',name:'p',sampleRate:48000,duration:10,masterEffects:[],tracks:[{id:'t',name:'t',muted:false,solo:false,pan:0,volume:1,segments:[{id:'a',linkGroup:'g',trackId:'t',sourceId:'s',startTime:1,sourceOffset:2,duration:5,gain:1,color:'blue',name:'audio',effects:[],fadeInDuration:0,fadeOutDuration:0,fadeInCurve:'linear',fadeOutCurve:'linear'}]}],video:{path:'/a.mp4',duration:10,session:{} as never,sources:[{id:'b',path:'/b.mp4',duration:20,name:'b'}],clips:[{id:'v',linkGroup:'g',startTime:1,sourceOffset:2,duration:5,fadeIn:0,fadeOut:0,transition:'cut',transitionDuration:0}]}};}
 const sources=new Map([['s',{duration:10}]]);
 describe('linked editing',()=>{
+ it('leaves linked clips intact when a frame step lands on an existing cut',()=>{
+   const p=project(), fps=30000/1001;
+   p.frameRate=fps;
+   for(const c of [p.tracks[0].segments[0], p.video!.clips![0]]){
+     c.startTime=3/fps;
+     c.duration=8/fps;
+   }
+   // The sum of the two numbers in seconds is slightly greater than 11/fps.
+   const atEnd=splitClips(p,['v'],11/fps);
+   expect(atEnd).toBe(p);
+   expect(atEnd.tracks[0].segments).toEqual(p.tracks[0].segments);
+   expect(atEnd.video!.clips).toEqual(p.video!.clips);
+   const inside=splitClips(p,['v'],10/fps);
+   expect(inside.video!.clips![1].duration).toBeCloseTo(1/fps,12);
+   expect(inside.tracks[0].segments[1].duration).toBeCloseTo(1/fps,12);
+ });
  it('moves linked clips together with a shared lower bound',()=>{const p=moveClips(project(),['a'],-10);expect(p.tracks[0].segments[0].startTime).toBe(0);expect(videoClips(p.video)[0].startTime).toBe(0);});
  it('preserves originals and source offsets while moving',()=>{const original=project(),p=moveClips(original,['v'],2);expect(original.tracks[0].segments[0].startTime).toBe(1);expect(p.tracks[0].segments[0].sourceOffset).toBe(2);expect(p.tracks[0].segments[0].startTime).toBe(3);});
  it('slips linked sources with a shared source boundary',()=>{const p=slipClips(project(),['v'],20,sources);expect(p.tracks[0].segments[0].sourceOffset).toBe(5);expect(videoClips(p.video)[0].sourceOffset).toBe(5);expect(p.tracks[0].segments[0].startTime).toBe(1);});
