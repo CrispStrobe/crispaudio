@@ -56,8 +56,9 @@
   [compare-levels.py](../scripts/compare-levels.py). Record actual key
   edits and the returned XML. Keep the rendered default pending IX-03a.
 - The [8 GiB extraction](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
-  passed on #80. Repeat [IX-06f.6](../aaf/README.md) with `--rf64 --link`
-  to exercise a single larger recording. After changes to source binding,
+  and [single RF64 take](../aaf/README.md) passed the [#82 large-file job](https://github.com/CrispStrobe/crispaudio/actions/runs/48968231804/job/150612832170).
+  Repeat both after storage changes and compare the [recorded hashes](evidence/large-aaf-pr82.json).
+  After changes to source binding,
   repeat the EN/DE browser re-export and verify rejection of altered PCM.
   On a sandboxed Mac, reselect a renamed original, cancel during the
   fingerprint scan, then retry. Confirm publication after a drive move.

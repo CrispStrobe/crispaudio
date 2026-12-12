@@ -140,7 +140,8 @@ and recovery v5.
 - **IX-06f.5** · [Full 8 GiB extraction and linked reopen](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
   passed in [GitHub CI](https://github.com/CrispStrobe/crispaudio/actions/runs/48952198327/job/150561822938#step:14:1).
   Physical storage, native pickers and workstation qualification remain open.
-- **IX-06f.6** · [Single RF64 take](aaf/README.md) verified locally with
+- **IX-06f.6** · [Single RF64 take](aaf/README.md) verified locally and in
+  [GitHub CI on #82](https://github.com/CrispStrobe/crispaudio/actions/runs/48968231804/job/150612832170#step:14:1) with
   4,294,991,871 bytes of mono PCM24, raw CFB traversal, pyaaf2, Craft,
   extraction and a linked Chromium project reopen. Verify other receiving
   applications on physical storage. The 8 GiB aggregate limit still applies.

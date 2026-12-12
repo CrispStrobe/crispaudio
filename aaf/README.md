@@ -74,7 +74,9 @@ python3 scripts/verify-large-aaf.py "$native" --craft "$craft" --eight-gib --lin
 
 The [single-take run](../docs/evidence/embedded-rf64.json) matched all
 4,294,991,871 bytes of mono PCM24 through raw sector traversal, pyaaf2,
-Craft and extraction. See [large-session verification](../docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
+Craft and extraction. The [hosted rerun](https://github.com/CrispStrobe/crispaudio/actions/runs/48968231804/job/150612832170#step:14:1)
+verified the same payload and [reopened the full 8 GiB session](https://github.com/CrispStrobe/crispaudio/actions/runs/48968231804/job/150612832170#step:15:1).
+See [large-session verification](../docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
 for the allocation checks and independent reader versions. Check the
 receiving workstation with a representative file before delivery. The
 automated tests cannot confirm its file-size or channel-mapping behavior.

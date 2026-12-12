@@ -161,6 +161,15 @@ slice and reopened the 1,103-character linked project. To fit temporary
 storage, a local wrapper reclaimed zero blocks after verification of each
 output. Full file hashes matched before and after each operation.
 
+On 12 December the [#82 CI job](https://github.com/CrispStrobe/crispaudio/actions/runs/48968231804/job/150612832170#step:14:1)
+verified both paths on the test merge of `fe003ff` into `5c6d91c`.
+[Recorded results](evidence/large-aaf-pr82.json) match the earlier PCM
+hashes for all four payloads. Chromium scanned every byte on both linked
+reopens. The job reported 61.896 s for RF64 extraction and hashing including
+the browser check, and 140.880 s for the [three-track run](https://github.com/CrispStrobe/crispaudio/actions/runs/48968231804/job/150612832170#step:15:1).
+These measurements apply to the hosted runner. Removable drives and
+desktop file permissions still require separate checks.
+
 **IX-06f.7 · Reselect linked originals.** The same test rejected an
 incorrect RF64 length, data size or frame count. Changing only one sample
 outside the exported windows passed header preview and stopped Save before
