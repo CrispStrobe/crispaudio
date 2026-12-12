@@ -5,9 +5,9 @@ import type {OtiozReview} from './OtiozControls';
 
 const rows = 8;
 
-export function ProcessingReview({analysis, rendered, selected, disabled, onChange, aaf}: {
+export function ProcessingReview({analysis, rendered, selected, disabled, onChange, note}: {
   analysis: ReturnType<typeof processingReview>; rendered?: OtiozReview['renders']; selected: boolean;
-  aaf?: boolean; disabled: boolean; onChange: (selected: boolean) => void;
+  note: string; disabled: boolean; onChange: (selected: boolean) => void;
 }) {
   const {t} = useTranslation();
   const [first, setFirst] = useState(0);
@@ -37,11 +37,12 @@ export function ProcessingReview({analysis, rendered, selected, disabled, onChan
         <input type="checkbox" checked={selected} disabled={disabled}
           onChange={e => onChange(e.target.checked)}/>{t('otio.selective')}
       </label>
-      <p className="text-sm text-gray-300">{t(aaf ? 'otio.aafRenderNote' : 'otio.selectiveNote')}</p>
+      <p className="break-words text-sm text-gray-300">{note}</p>
     </>)}
     {rendered && <ul className="max-h-44 overflow-auto text-sm tabular-nums" tabIndex={0}>
       {rendered.items.map(r => <li key={r.file} className="break-all">{r.file} · {t('otio.render.' + r.mode)}
         {' · '}{t('otio.renderTail', {frames: r.tailFrames, tracks: r.inputs.map(t => t.track).join(', ')})}
+        {r.paddingFrames && <> · {t('otio.renderPadding', {frames: r.paddingFrames})}</>}
       </li>)}
     </ul>}
   </div>;

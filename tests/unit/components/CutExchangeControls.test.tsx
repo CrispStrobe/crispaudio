@@ -1357,6 +1357,118 @@ it('requires a new full-recording approval for selective OTIOZ and reports the a
   expect(invoke).not.toHaveBeenCalled();
 });
 
+function selectiveFolder(desktop = true, startTime = 2) {
+  const {state, clip, source} = recallFixture(48000, 1);
+  Object.assign(clip, {startTime, sourceOffset: .02, duration: .04, fadeInCurve: 'scurve'});
+  source.buffer!.getChannelData(0).fill(.25);
+  const tracks = [{...state.project.tracks[0], segments: [clip]}];
+  useProjectStore.getState().loadProjectState({...state.project, frameRate: 50, name: 'Radio', tracks}, state.sources);
+  const before = useProjectStore.getState();
+  render(<CutExchangeControls desktop={desktop}/>);
+  fireEvent.click(button('delivery.reviewCuts'));
+  return before;
+}
+
+const selectFormat = (value: string) => fireEvent.change(screen.getByRole('combobox'), {target: {value}});
+const optIn = () => fireEvent.click(screen.getByRole('checkbox', {name: 'otio.selective'}));
+const includeRecordings = () => screen.getByRole('checkbox', {name: 'otio.otiozConfirm'});
+
+it.each([
+  ['Clip.1', 'otio', 'otio'], ['Clip.2', 'otio', 'otio'], ['fcpxml', 'fcpxml', 'fcpxml'], ['xmeml', 'xmeml', 'xml'],
+])('reviews both %s edits and saves only the approved shared WAVs', async (schema, format, extension) => {
+  vi.stubGlobal('AudioBuffer', RecallBuffer);
+  try {
+    const before = selectiveFolder();
+    selectFormat(schema);
+    expect(screen.getByText('otio.portableRenderNote')).toBeVisible();
+    optIn();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('otio.portableRenderPrivacy')).toBeVisible();
+    expect(screen.getByText(format === 'otio' ? 'otio.portableRenderOtio' : 'otio.portableRenderXml')).toBeVisible();
+    expect(screen.getByText(/otio.render.clip/)).toBeVisible();
+    expect(screen.getByText(/otio.aafRenderHandles/)).toHaveTextContent('Originals.' + extension);
+    expect(screen.queryByText(/^(delivery.saveCuts|otio.saveXml|otio.saveFcpx)$/)).toBeNull();
+    expect(button('otio.portableRenderSave')).toBeDisabled();
+    saveText.mockResolvedValue(undefined);
+    fireEvent.click(button('otio.report'));
+    const report = JSON.parse(saveText.mock.calls[0][0]);
+    expect(saveText.mock.calls[0][0]).not.toMatch(/fixture|saved-base|vst3|file:|__CrispAudio_Package__/i);
+    expect(report.portableDelivery).toMatchObject({
+      timeline: 'Timeline.' + extension, originals: 'Originals.' + extension, originalTracks: 1,
+      history: 'processing.json', sampleFormat: 'pcm32', fullRecordings: true,
+      references: format === 'otio' ? 'relative' : 'absolute',
+      handles: [{head: 960, duration: 1920, tail: 1920}], files: [{name: 'media/0001.wav'}, {rendered: true}],
+    });
+    expect(report.audioProcessing.renders.items).toMatchObject([{file: 'media/0002.wav', mode: 'clip'}]);
+    expect(invoke).not.toHaveBeenCalled();
+    fireEvent.click(includeRecordings());
+    open.mockResolvedValueOnce('/delivery');
+    invoke.mockResolvedValue('stage');
+    fireEvent.click(button('otio.portableRenderSave'));
+    await screen.findByText('otio.aafSaved');
+    expect(invoke.mock.calls[0]).toEqual(['begin_selective_portable', {
+      output: '/delivery/Radio-' + format.toUpperCase(), format,
+      timeline: expect.stringContaining('media/0002.wav'), originals: expect.stringContaining('media/0001.wav'),
+      history: JSON.stringify(report.audioProcessing.renders),
+      waves: [{rate: 48000, channels: 1, frames: 4800}, {rate: 48000, channels: 1, frames: 1920}],
+    }]);
+    for (const i of [1, 2]) {
+      const [cmd, bytes, options] = invoke.mock.calls[i];
+      expect(cmd).toBe('write_selective_aaf');
+      expect(bytes.byteLength).toBe(report.portableDelivery.files[i - 1].size);
+      expect(options.headers).toEqual({'x-token': 'stage', 'x-file': String(i), 'x-offset': '0'});
+    }
+    expect(invoke).toHaveBeenLastCalledWith('finish_selective_aaf', {token: 'stage'});
+    expect(useProjectStore.getState()).toBe(before);
+  } finally {vi.unstubAllGlobals();}
+});
+
+it('keeps the ordinary loose exports on the web, reserving folder publication for desktop', () => {
+  selectiveFolder(false);
+  for (const format of ['Clip.1', 'Clip.2', 'fcpxml', 'xmeml']) {
+    selectFormat(format);
+    expect(screen.queryByText('otio.selective')).toBeNull();
+    expect(screen.queryByText('otio.portableRenderSave')).toBeNull();
+  }
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('requires new consent after changing format and revokes a pending portable reservation after edits', async () => {
+  selectiveFolder();
+  optIn();
+  fireEvent.click(includeRecordings());
+  expect(button('otio.portableRenderSave')).toBeEnabled();
+  selectFormat('fcpxml');
+  optIn();
+  expect(includeRecordings()).not.toBeChecked();
+  expect(button('otio.portableRenderSave')).toBeDisabled();
+  fireEvent.click(includeRecordings());
+  open.mockResolvedValueOnce('/delivery');
+  const gate = Promise.withResolvers<string>();
+  invoke.mockImplementation(async cmd => cmd === 'begin_selective_portable' ? gate.promise : undefined);
+  fireEvent.click(button('otio.portableRenderSave'));
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+  act(() => useProjectStore.setState(s => ({project: {...s.project, name: 'Changed'}})));
+  await act(async () => gate.resolve('old'));
+  expect(invoke.mock.calls.slice(1)).toEqual([['cancel_selective_aaf', {token: 'old'}]]);
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.stale');
+  expect(screen.queryByText('otio.aafSaved')).toBeNull();
+  expect(screen.queryByText('otio.portableRenderSave')).toBeNull();
+});
+
+it('keeps the format selector available after an off-grid xmeml render', () => {
+  selectiveFolder(true, 2.001);
+  selectFormat('xmeml');
+  optIn();
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.portableGrid');
+  expect(screen.queryByText('otio.portableRenderSave')).toBeNull();
+  selectFormat('Clip.2');
+  optIn();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(button('otio.portableRenderSave')).toBeDisabled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 function selectiveDesktop() {
   const {state, clip, source} = recallFixture(48000, 1);
   clip.fadeInCurve = 'scurve';
