@@ -15,6 +15,9 @@ import type { CutMedia, CutTimeline } from '../../lib/interchange/model';
 import {invoke} from '@tauri-apps/api/core';
 import {open} from '../../lib/nativeDialog';
 import {aafFolderPath, aafWarnings, fromAaf, toAaf, validAafFolder, type AafEdit, type AafLevels} from '../../lib/interchange/aaf';
+import {reviewSelectiveAaf, type SelectiveAaf} from '../../lib/interchange/selectiveAaf';
+import {SelectiveAafControls} from './SelectiveAafControls';
+import {largeExtractedAaf, linkExtractedAaf, type ExtractedAaf} from '../../lib/interchange/linkExtractedAaf';
 import {AafLevelOptions} from './AafLevelOptions';
 import {AafExportControls, type AafDelivery} from './AafExportControls';
 import {OtiozControls, OtiozRecordings, type OtiozReview} from './OtiozControls';
@@ -57,7 +60,7 @@ interface ExportReview {
   tracks: number;
   clips: number;
   markers: number;
-  aaf?: {edit: AafEdit; signal: AbortSignal; id: string};
+  aaf?: {edit: AafEdit; signal: AbortSignal; id: string; processed?: SelectiveAaf};
   pictureTrack?: string;
   reels?: ReturnType<typeof writeEdl>['reels'];
 }
@@ -168,7 +171,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const {t, i18n} = useTranslation();
   const language = i18n?.language?.startsWith('de') ? 'de' : 'en';
   const [archiveProgress, setArchiveProgress] = useState<number>();
-  const [review, setReview] = useState<CutReview & {archive?: PackedAudioReview}>();
+  const [review, setReview] = useState<CutReview & {archive?: PackedAudioReview; linkedAaf?: boolean}>();
   const [sequences, setSequences] = useState<Sequences>();
   const [output, setOutput] = useState<ExportReview>();
   const [exporting, setExporting] = useState(false);
@@ -189,7 +192,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [premiere, setPremiere] = useState<PremiereSequence & {nests: PremiereNests}>();
-  const [importedAaf, setImportedAaf] = useState<{edit: AafEdit; folder?: string}>();
+  const [importedAaf, setImportedAaf] = useState<{edit: ExtractedAaf; folder?: string}>();
   const [extracting, setExtracting] = useState<{requestId: string; stopping: boolean}>();
   const [extraction, setExtraction] = useState<{path: string; folder: string}>();
   const [portable, setPortable] = useState<PortableSession>();
@@ -204,6 +207,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const xmlInput = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const archiveInput = useRef<HTMLInputElement>(null);
+  const extractedInput = useRef<HTMLInputElement>(null);
   const pending = useRef<AbortController | undefined>(undefined);
   const hasHierarchy = useProjectStore(s => !!s.project.fcpxmlHierarchy);
   const playing = useProjectStore(s => s.isPlaying);
@@ -446,12 +450,12 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       setPublishing(true);
       setExtracting({requestId, stopping: false});
       token.signal.addEventListener('abort', release, {once: true});
-      const edit = await invoke<AafEdit>('extract_aaf', {requestId, path: extraction.path, output: folder});
+      const edit = await invoke<ExtractedAaf>('extract_aaf', {requestId, path: extraction.path, output: folder});
       if (token.signal.aborted) return;
       // A previously loaded asset can still point at a deleted file with the
       // same path. Require an explicit choice for each newly created WAV.
       const {project, sources} = useProjectStore.getState();
-      const cuts = fromAaf(edit, t('otio.aafExtracted', {folder}));
+      const cuts = fromAaf(edit, t(largeExtractedAaf(edit) ? 'otio.aafLinkLarge' : 'otio.aafExtracted', {folder}));
       setReview({cuts, project, sources, bindings: new Map(), staged: new Map()});
       setImportedAaf({edit, folder});
       setExtraction(undefined);
@@ -504,9 +508,38 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     }
   }
 
+  const extracted = importedAaf?.folder ? importedAaf.edit : undefined;
+  const largeBatch = extracted && largeExtractedAaf(extracted);
+  const linkable = !!extracted?.pcmLinks && extracted.sources.every(src => src.rate <= 192000);
+  const batchOnly = largeBatch || review?.linkedAaf;
+
+  async function linkExtracted(files: File[]) {
+    const token = pending.current;
+    if (!token || !review || !extracted || !linkable || busy || token.signal.aborted) return;
+    // A failed replacement must never fall back to old path matches, a
+    // previous successful selection, or a partially verified batch.
+    const empty = {...review, bindings: new Map(), staged: new Map(), linkedAaf: false};
+    setReview(empty);
+    setError('');
+    setBusy(true);
+    setArchiveProgress(0);
+    try {
+      const staged = await linkExtractedAaf(extracted, files, token.signal, setArchiveProgress);
+      if (!token.signal.aborted) setReview({...empty, staged, linkedAaf: true});
+    } catch (e) {
+      if (!token.signal.aborted) setError(t(e instanceof Error && e.message === 'pcmRegion.noIdentity'
+        ? e.message : 'otio.aafLinkError'));
+    } finally {
+      if (!token.signal.aborted) {
+        setArchiveProgress(undefined);
+        setBusy(false);
+      }
+    }
+  }
+
   async function locateExtracted() {
     const token = pending.current;
-    if (!review || !importedAaf?.folder || !token || busy) return;
+    if (!review || !importedAaf?.folder || !token || busy || batchOnly) return;
     setError('');
     setBusy(true);
     try {
@@ -582,11 +615,16 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         setOutput({...summary, name: result.name, warnings, tracks, clips, markers, text: '',
           archive: {...result, id: crypto.randomUUID(), signal: token.signal}});
       } else if (format === 'aaf') {
-        const cuts = projectCuts(project, sources, language);
-        const edit = toAaf(cuts, mode);
-        const warnings = [t('otio.aafNotice'), ...aafWarnings(cuts, language, mode), ...cuts.warnings];
-        if (edit.sources.some(s => s.clock?.sub)) warnings.push(t('otio.aafSubframe'));
-        setOutput({...summary, aaf: {edit, signal: pending.current.signal, id: crypto.randomUUID()},
+        const aaf = {signal: token.signal, id: crypto.randomUUID()};
+        const processed = render ? reviewSelectiveAaf(project, sources, mode, language, token.signal) : undefined;
+        const cuts = processed ? undefined : projectCuts(project, sources, language);
+        const edit = processed?.edit ?? toAaf(cuts!, mode);
+        const warnings = processed
+          ? [t('otio.aafRenderPrivacy'), ...processed.warnings, ...(processed.speed ? [t('otio.aafRenderSpeed')] : [])]
+          : [t('otio.aafNotice'), ...aafWarnings(cuts!, language, mode), ...cuts!.warnings];
+        if (edit.sources.some(s => s.clock?.sub) || processed?.originals.sources.some(s => s.clock?.sub))
+          warnings.push(t('otio.aafSubframe'));
+        setOutput({...summary, name: edit.name, aaf: {...aaf, edit, processed},
           text: '', tracks: edit.tracks.length, warnings, markers: 0,
           clips: edit.tracks.reduce((n, track) => n + track.clips.length, 0)});
       } else if (format === 'edl') {
@@ -666,23 +704,29 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     if (importWarnings.length > 64) importWarnings.splice(63, Infinity, t('otio.moreWarnings'));
   }
 
+  const processed = output?.aaf?.processed;
+  const renderHistory = output?.archive?.renders ?? processed?.renders;
   function report() {
     if (!output && !cuts) return;
     const details = output ? {
-      direction: 'export', format: delivery?.embedded ? 'Embedded PCM AAF' : formats[schema][0], sequence: output.name,
+      direction: 'export', format: processed ? 'Selective PCM AAF' : delivery?.embedded ? 'Embedded PCM AAF' : formats[schema][0], sequence: output.name,
       originalSpeed: hasSpeed ? originalSpeed : undefined,
-      audioProcessing: processing?.findings.length ? (output.archive?.renders
-        ? {beforeRendering: processing.findings, renders: output.archive.renders}
+      audioProcessing: processing?.findings.length ? (renderHistory
+        ? {beforeRendering: processing.findings, renders: renderHistory}
         : {findings: processing.findings}) : undefined,
       otioz: output.archive && {bytes: output.archive.size, zip64: output.archive.zip64, files: output.archive.files,
         fullRecordings: true, sampleFormat: 'float32', warning: t('otio.otiozPrivacy')},
-      renderedWavs: !output.archive && !originalSpeed && renders.length ? renders.map(r => r.name) : undefined,
+      renderedWavs: !output.archive && !processed && !originalSpeed && renders.length ? renders.map(r => r.name) : undefined,
       aaf: output.aaf?.edit,
       aafLevels: output.aaf ? aafLevels : undefined,
-      aafDelivery: output.aaf && (delivery ?? {handles: null}),
+      aafDelivery: processed ? {
+        originals: processed.originals, files: processed.files, handles: processed.handles, wavBytes: processed.size,
+        fullRecordings: true, sampleFormat: 'pcm32', history: 'processing.json',
+        warning: t('otio.aafRenderNote'),
+      } : output.aaf && (delivery ?? {handles: null}),
       pictureTrack: output.pictureTrack, reels: output.reels, fcpxml: output.hierarchy,
       fps: output.fps, dropFrame: output.dropFrame, startSeconds: output.start,
-      warnings: output.aaf ? [...output.warnings,
+      warnings: output.aaf && !processed ? [...output.warnings,
         t(delivery?.embedded ? 'otio.aafEmbedNotice' : delivery ? 'otio.aafTrimNotice' : 'otio.aafWhole'),
         ...(delivery && delivery.channels !== 'keep'
           ? [t(delivery.channels === 'split' ? 'otio.aafSplitNotice' : 'otio.aafSingleNotice')] : []),
@@ -698,6 +742,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
             ({name: c.name, startTime: c.startTime, duration: c.duration, audio: c.audio})),
         }))} : undefined,
       direction: 'import', aaf: importedAaf?.edit, aafExtractionFolder: importedAaf?.folder,
+      verifiedAafLinks: review?.linkedAaf || undefined,
       sequence: cuts!.name, fps: cuts!.frameRate,
       otioz: review?.archive,
       format: review?.archive ? 'OTIOZ' : premiere ? 'PremiereData' : importedAaf?.folder ? 'Embedded PCM AAF'
@@ -868,15 +913,34 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         {importWarnings.map((warning, index) => <p key={index} className="break-words text-amber-200">{warning}</p>)}
       </div>
       {review.archive ? <OtiozRecordings archive={review.archive}/> : <>
-      <p className="text-gray-300">{t('otio.bindingHelp')}</p>
-      {importedAaf?.folder && <button className="timeline-tool" disabled={busy}
+      {!batchOnly && <p className="text-gray-300">{t('otio.bindingHelp')}</p>}
+      {linkable && <div className="space-y-1">
+        <p className="text-gray-300">{t('otio.aafLinkHelp')}</p>
+        <input type="file" hidden multiple accept=".wav" ref={extractedInput} disabled={busy}
+          onChange={e => {
+            const files = e.target.files;
+            if (!files?.length) return;
+            const selected = files.length <= 512 ? Array.from(files) : [];
+            e.target.value = '';
+            void linkExtracted(selected);
+          }}/>
+        <button className="timeline-tool" disabled={busy}
+          onClick={() => extractedInput.current?.click()}>{t('otio.aafLinkBatch')}</button>
+        {review.linkedAaf && <p role="status" className="text-emerald-300">{t('otio.aafLinkReady')}</p>}
+        {review.linkedAaf && !largeBatch && <button className="timeline-tool" disabled={busy}
+          onClick={() => setReview({...review, staged: new Map(), linkedAaf: false})}>{t('otio.clear')}</button>}
+      </div>}
+      {largeBatch && !linkable && <p role="alert" className="text-amber-200">{t('otio.aafLinkUnsupported')}</p>}
+      {extracted && !batchOnly && <button className="timeline-tool" disabled={busy}
         onClick={() => void locateExtracted()}>{t('otio.aafBatch')}</button>}
       <p role="status">{t('otio.remaining', {missing, total: media.length})}</p>
       {edl && <p className="text-gray-300">{t('otio.edlSourceHint')}</p>}
       {media.slice(page * pageSize, (page + 1) * pageSize).map(m => {
         const start = edl?.starts.get(m.key);
         return <div key={m.key}>
-          <MediaRow media={m} review={review} desktop={desktop} disabled={busy} onChoose={locate} onBind={bind}/>
+          {batchOnly ? <p className="break-all text-sm">
+            {m.name} · {m.url} · {m.sampleRate} Hz · {m.channels === 1 ? 'Mono' : 'Stereo'}
+          </p> : <MediaRow media={m} review={review} desktop={desktop} disabled={busy} onChoose={locate} onBind={bind}/>}
           {edl && <label className="flex flex-wrap items-center gap-2">
             {t('otio.edlSource')} · {m.sourceDropFrame ? 'DF' : 'NDF'}
             <input className="min-h-11 w-36 rounded bg-gray-800 px-2 font-mono"
@@ -896,7 +960,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       </>}
     </>}
     {archiveProgress !== undefined ? <label className="block" role="status">
-      {t('otio.otiozChecking')} · {Math.floor(archiveProgress * 100)}%
+      {t(extracted ? 'otio.aafLinkChecking' : 'otio.otiozChecking')} · {Math.floor(archiveProgress * 100)}%
       <progress className="block w-full" value={archiveProgress}/>
     </label> : busy && !portable && !publishing && <p role="status">{t(output?.archive ? 'otio.otiozPacking' : 'otio.reading')}</p>}
     {exporting && <>
@@ -914,7 +978,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         </select>
       </label>
       {schema === 'aaf' && <AafLevelOptions value={aafLevels} disabled={busy}
-        onChange={mode => preview('aaf', undefined, mode)}/>}
+        onChange={mode => preview('aaf', undefined, mode, false, selective && mode !== 'dry')}/>}
       {schema === 'edl' && lanes.length > 0 && <label className="flex flex-wrap items-center gap-2">
         {t('otio.edlLane')}
         <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" value={selectedLane ?? ''}
@@ -931,9 +995,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           onChange={e => void preview(schema, undefined, undefined, e.target.checked)}/>{t('otio.originalSpeed')}
       </label>}
       {processing && <ProcessingReview key={[schema, aafLevels, originalSpeed, selective].join('-')}
-        analysis={processing} rendered={output?.archive?.renders} disabled={busy} selected={selective}
-        onChange={value => void preview(schema, undefined, undefined, false, value)}/>}
-      {!originalSpeed && schema !== 'otioz1' && schema !== 'otioz2' && schema !== 'edl' && renders.length > 0 && renderSession &&
+        analysis={processing} aaf={schema === 'aaf'} rendered={renderHistory} disabled={busy} selected={selective}
+        onChange={value => void preview(schema, undefined, aafLevels, false, value)}/>}
+      {!originalSpeed && !selective && schema !== 'otioz1' && schema !== 'otioz2' && schema !== 'edl' && renders.length > 0 && renderSession &&
         <RenderedWavs assets={renders} disabled={busy} signal={renderSession.signal}
           setBusy={setBusy} onError={() => setError(t('otio.saveError'))}/>}
       {!output?.aaf && <p>{t(originalSpeed && (schema === 'otioz1' || schema === 'otioz2')
@@ -958,7 +1022,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     </>}
     {output?.archive && <OtiozControls key={output.archive.id} review={output.archive} desktop={desktop}
       name={filename(output.name)} busy={busy} setBusy={setBusy} setPublishing={setPublishing}/>}
-    {output?.aaf && <AafExportControls key={output.aaf.id} edit={output.aaf.edit}
+    {output?.aaf && processed && <SelectiveAafControls key={output.aaf.id} review={processed}
+      signal={output.aaf.signal} name={filename(output.name)} busy={busy} setBusy={setBusy} setPublishing={setPublishing}/>}
+    {output?.aaf && !processed && <AafExportControls key={output.aaf.id} edit={output.aaf.edit}
       signal={output.aaf.signal} name={filename(output.name)} busy={busy} setBusy={setBusy}
       publishing={publishing} setPublishing={setPublishing} onDelivery={setDelivery}/>}
     {error && <p role="alert" className="break-words text-amber-200">{error === 'otio.stale' ? t(error) : error}</p>}

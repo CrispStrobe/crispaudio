@@ -4,6 +4,8 @@ pub mod aaf;
 pub mod portable;
 #[cfg(desktop)]
 pub mod otioz;
+#[cfg(desktop)]
+pub mod selective;
 pub mod audio_export;
 pub mod audio_output;
 pub mod crispasr;

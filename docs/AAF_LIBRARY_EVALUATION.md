@@ -17,8 +17,8 @@ to interleaved stereo. The [writer](../aaf/src/gain/encode.rs) uses
 interpolation for ramps. Point time is the sample position divided by
 operation length. A wrapper around the sequence includes all filler.
 A clip envelope uses its own length. A separately muted ramp keeps
-a unit envelope inside a zero-gain operation. Processing never changes
-the linked or embedded sample bytes.
+a unit envelope inside a zero-gain operation. These editable operations leave
+the linked or embedded samples unchanged.
 
 The [reader](../aaf/src/gain/decode.rs) checks dictionary IDs, reference
 paths, types, operation nesting, lengths, channel layout and point order.
@@ -94,38 +94,99 @@ on the right fails the independent byte comparison. A pyaaf2-authored
 16-bit AAF reorders two identically named sources and repeats a cut source.
 The native reader matches file IDs and generates numbered filenames.
 Seven malformed cases fail before publication. Preview accepts exactly
-1,984 MiB of audio and rejects one extra 32-bit sample.
+8 GiB of PCM across 256 windows and rejects one more 32-bit sample.
 
 ### Streaming large sessions
 
-The [writer](../aaf/src/write.rs) builds the bounded AAF graph in memory
-and writes PCM directly into the staged compound file. It reopens the
-composition, resolves the file source IDs and compares every byte against
-a fresh read of the selected samples. The [extractor](../aaf/src/package/extract.rs)
-checks the graph and stream lengths before writing WAVs, then reads the
-streams again to compare the results. CFB allocation tables, the graph
-and transfer buffers still consume memory. No full PCM payload is held.
+**IX-06f.1 · Field audit.** The [native profile](../aaf/src/lib.rs)
+requires each extracted stream to fit one WAV.
 
-The regular Python regression uses 72 MiB plus one 32-bit sample. On Linux
-each native child runs under a 64 MiB address-space limit. For the optional
-full-size run, allow at least 5 GiB free on a local volume and run
-`python3 scripts/test-embedded-aaf.py aaf/target/debug/examples/exchange --max-stream`.
-The source is removed before extraction. The script compares SHA-256 across
-source PCM, independent pyaaf2 stream reads and the extracted WAV payload.
-
-| Linux boundary check | Result |
+| Layer | Fields and bounds |
 | --- | --- |
-| 48 kHz, 32-bit mono | 520,093,696 frames, 2,080,374,784 PCM bytes |
-| Closed AAF | 2,082,803,712 bytes |
-| Peak resident memory in one measured run | 15,400 KiB on write and 22,800 KiB on extraction |
-| After relocation with the original removed | All three PCM hashes matched |
+| AAF timeline | Nonnegative signed 64-bit sample positions and lengths, up to seven days at 8–384 kHz. Rate and gain-point fractions must fit signed 32-bit components. At most 128 tracks, 512 sources and 10,000 clips plus fillers combined. |
+| Essence | Mono or stereo little-endian PCM16/24/32. The descriptor stores a 16-bit block alignment and 32-bit average byte rate. Checked 64-bit frame count × alignment must equal the stream byte length. RIFF requires `36 + bytes + (bytes % 2) ≤ 0xffffffff`. No RF64 in this profile. |
+| Storage | 8 GiB aggregate PCM and 80 MiB additional container allowance. Linked AAF and the initial graph each have a 64 MiB cap. Readback allows 128 KiB per metadata stream, 32 MiB of graph reads and an 8 MiB serialized edit. |
+| CFB v4 | 4,096-byte sectors, 32-bit sector IDs and 64-bit file offsets. Sector `s` starts at `(s + 1) × 4096`. Directory entries store the start ID at byte 116 and the 64-bit length at 120. Each FAT sector holds 1,024 entries. The header holds 109 FAT references and each DIFAT extension another 1,023 plus its next ID. |
 
-A larger experimental file crossed the CFB range-lock sector and produced a
-pyaaf2 warning. The supported writer and reader cap the complete file at
-2 GiB minus 4 KiB and the aggregate PCM at 1,984 MiB. Linked AAF keeps its
-64 MiB limit. The full-size test exercises one long stream. Dense sessions,
-physical drive interruptions and commercial workstation behavior still
-need separate qualification.
+**IX-06f.2 · Publication.** The [allocator](../aaf/src/compound.rs)
+leaves directories and streams below 4,096 bytes to cfb. It counts the
+allocation tables themselves, checks the final extent against free space
+and streams regular PCM into a private file. Sector 524,286 covers the
+[MS-CFB §2.8 lock range](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/947df128-1f4a-4c02-b6ed-6d1d0c04c02f).
+The writer reserves bytes `0x7ffff000–0x7fffffff`, zeroes the sector
+and marks it `ENDOFCHAIN`.
+Files extending into that sector require a v4 layout with exact table
+counts, disjoint regular chains and an unreferenced zeroed lock sector.
+The writer syncs, reopens by SourceMob ID and compares each source window
+byte for byte before the single no-replace rename.
+
+**IX-06f.3 · Independent readback.** The Linux fixtures used 48 kHz
+stereo PCM32 and mono PCM24, with an additional mono PCM16 recording
+at the aggregate limit. They included one-second handles, a cut starting at
+sample 2,147,483,665 and a 30000/1001 drop-frame clock. After removal of
+the inputs and relocation of the AAF, [raw CFB traversal](../scripts/check_aaf_cfb.py),
+pyaaf2 1.7.1 and Craft Preview matched every full PCM hash. The two AAF
+readers also checked timing and descriptors. Linux limited each native
+and Craft child to 128 MiB of address space. Python ran separately.
+
+| Fixture | PCM bytes | Closed AAF bytes | FAT / DIFAT sectors | Write and verify | WAV extraction and hash |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One stream above 2 GiB | 2,148,927,739 | 2,151,440,384 | 513 / 1 | 7.136 s | 11.035 s |
+| Both streams above 2 GiB | 4,294,971,397 | 4,299,587,584 | 1,026 / 1 | 13.797 s | 15.222 s |
+| Stereo payload of 4,294,967,240 bytes | 4,831,838,165 | 4,836,982,784 | 1,154 / 2 | 17.756 s | Skipped |
+| Exact 8 GiB aggregate | 8,589,934,592 | 8,598,761,472 | 2,051 / 2 | 28.151 s | Skipped |
+
+The three largest runs and the linked rerun of the first case rejected a bad lock marker, an incoming pointer,
+nonzero lock contents, duplicate FAT references and a missing DIFAT
+extension. Independent hashes caught substituted PCM. The [8 GiB
+allocation test](../aaf/src/compound/tests.rs) uses implicit zero sectors.
+Full-capacity extraction, dense edits, interrupted physical drives and
+commercial workstation returns still need qualification.
+
+**IX-06f.4 · Linked reopening.** During byte comparison the
+[extractor](../aaf/src/package/extract.rs) can also compute
+[v6 identities](../src/lib/pcmPeaks.ts) on raw PCM in 131,072-frame
+blocks. Each run of up to 1,024 SHA-256 digests begins with the previous
+run's hash when present. In a [Chromium rerun](../scripts/reopen-extracted-aaf.mjs)
+the editor scanned 2,148,927,739 PCM bytes once on initial selection
+in slices of at most 1 MiB. Apply and reopen preserved trims and both
+recordings' first and last frames. The linked project used 1,937 JSON
+characters. Reopening verifies the selected WAVs again. Linked playback
+accepts up to 192 kHz and extraction needs room for complete WAVs.
+
+Two further linked runs included native extraction of **4,294,971,397**
+and **4,831,838,165** PCM bytes. The largest individual recording held
+4,294,967,240 bytes. After a free-space refusal, these runs relocated
+the closed AAF to a second volume as a sparse copy and checked the
+whole-file SHA-256 before extraction. Chromium again read at most
+1 MiB per slice and reopened both projects. See the [recorded hashes,
+sector counts, browser measurements and selective render errors](evidence/large-selective-aaf.json).
+The timings in the table above cover the initial runs only.
+
+Run the [large checks](../scripts/verify-large-aaf.py) after installing
+pyaaf2 as above. Allow 5 GiB of temporary space for the default and
+9 GiB for the second run on a volume supporting sparse input files.
+The last two checks need 5 and 9 GiB respectively. To include WAV
+extraction, omit `--readers-only` and allow 10 and 17 GiB respectively.
+
+```sh
+cargo build --locked --release --manifest-path aaf/Cargo.toml --example exchange
+cargo build --locked --release --manifest-path scripts/craft-aaf-probe/Cargo.toml --target-dir media/target-cli/craft-aaf
+native=aaf/target/release/examples/exchange
+craft=media/target-cli/craft-aaf/release/crispaudio-craft-qualification
+python3 scripts/verify-large-aaf.py "$native" --craft "$craft"
+python3 scripts/verify-large-aaf.py "$native" --craft "$craft" --four-gib
+python3 scripts/verify-large-aaf.py "$native" --craft "$craft" --riff-boundary --readers-only
+python3 scripts/verify-large-aaf.py "$native" --craft "$craft" --eight-gib --readers-only
+```
+
+For a smaller linked exercise, install the frontend dependencies with
+`npm ci`, install Python Playwright and Chromium, then run
+`python3 scripts/verify-large-aaf.py "$native" --craft "$craft" --smoke --link`.
+Remove `--smoke` to repeat the browser check on the large fixture.
+Combine `--link` with `--four-gib` or `--riff-boundary` for the larger
+returns. Use `--extract-temp-dir` with an existing directory on another
+volume to keep the WAVs separate from the AAF.
 
 Craft's seekable Preview provides embedded PCM ranges. Its strict turnover
 reader remains the linked-file comparison. The pinned Craft writer uses

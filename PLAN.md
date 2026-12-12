@@ -42,8 +42,10 @@ reads and writes linked PCM AAF directly on desktop.
 consolidation, preview and lossless WAVs with actual head and tail counts.
 [IX-06c](docs/DELIVERY.md#embedded-pcm-and-split-mono) adds self-contained
 trimmed PCM, extraction and optional split, left-only and right-only delivery.
-[IX-06e](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions) streams
-up to 1,984 MiB of embedded PCM through the desktop writer and extractor.
+[IX-06e/f](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions) streams
+embedded PCM with an 8 GiB aggregate limit and one standard RIFF per cut.
+[Large AAF checks](scripts/verify-large-aaf.py) cover two independent AAF
+readers, direct allocation checks, extraction and linked editor reopening.
 [IX-08](docs/DELIVERY.md#portable-edit-packages) collects complete originals
 once for any combination of OTIO, FCPXML and linked AAF. A moved package
 can regenerate all included edits from verified media in place.
@@ -100,7 +102,12 @@ and recovery v5.
   Clip.1 and Clip.2 OTIOZ can include processed clips, track stems and
   connected routing groups. Preserve the current full recordings, tails
   and a processing record. Check [both returns](scripts/verify-selective-otioz.py).
-  Other render destinations, IX-09e gain mappings and IX-06f large AAF remain open.
+- **IX-09d.4** · [Selective AAF delivery](docs/DELIVERY.md#render-affected-audio-for-aaf)
+  writes separate processed and editable AAFs with shared WAVs, complete
+  handles and processing history. [Check](scripts/verify-selective-aaf.py)
+  both fader modes and compare the returned audio including tails.
+  Portable XML and loose OTIO renders, IX-09e gain mappings and
+  commercial AAF round trips remain open.
 
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.

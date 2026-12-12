@@ -161,7 +161,7 @@ fn cancelling_during_the_last_sync_keeps_the_next_job_intact() {
     wav.extend([0; 8]);
     let start = || begin(&q, &path, wav.len() as u64).unwrap();
     let old = start();
-    let mut stage = q.0.lock().unwrap().as_mut().unwrap().stage.take().unwrap();
+    let mut stage = q.take(OWNER, &old).unwrap();
     // Pause the final write after sync, before the result reaches the queue.
     stage.write("wav", 0, &wav).unwrap();
     q.cancel(OWNER, &old);

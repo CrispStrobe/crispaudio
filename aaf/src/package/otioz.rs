@@ -6,10 +6,9 @@ use std::{
     fs::File,
     io::{self, ErrorKind, Result, Seek, SeekFrom, Write},
     path::PathBuf,
-    sync::{Arc, Mutex},
 };
 
-pub const BLOCK: usize = 1 << 20;
+pub use super::transfer::BLOCK;
 // Desktop output only. Browser downloads and archive import have separate limits.
 const MAX: u64 = 64 << 30;
 
@@ -220,7 +219,7 @@ fn validate_wav(bytes: &[u8], offset: u64, expected: u64) -> Result<()> {
     )
 }
 
-struct Stage {
+pub struct Stage {
     // Close the file before removing the directory, including on Windows.
     file: File,
     dir: tempfile::TempDir,
@@ -353,90 +352,30 @@ impl Stage {
     }
 }
 
-// A cancelled write can finish in the background, but cannot re-enter a new
-// session. Never hold the registry lock over a write, sync or rename.
-#[derive(Clone, Default)]
-pub struct Queue(Arc<Mutex<Option<Job>>>);
-
-// Claim the slot before dispatching any filesystem work. A reload or close
-// can then revoke it even while the blocking task is waiting to start.
-pub struct Reservation {
-    queue: Queue,
-    owner: String,
-    token: String,
-}
+pub type Queue = super::transfer::Queue<Stage>;
+pub type Reservation = super::transfer::Reservation<Stage>;
 
 impl Reservation {
     pub fn open(self, output: PathBuf, size: u64, private: bool) -> Result<String> {
         self.open_as(output, size, private, Format::Otioz)
     }
+
     pub fn open_as(
-        mut self,
+        self,
         output: PathBuf,
         size: u64,
         private: bool,
         format: Format,
     ) -> Result<String> {
-        let stage = Stage::open(output, size, private, format);
-        self.queue.restore(&self.owner, &self.token, stage)?;
-        Ok(std::mem::take(&mut self.token))
+        self.start(Stage::open(output, size, private, format))
     }
 }
 
-impl Drop for Reservation {
-    fn drop(&mut self) {
-        if !self.token.is_empty() {
-            self.queue.cancel(&self.owner, &self.token);
-        }
-    }
-}
-
-struct Job {
-    owner: String,
-    token: String,
-    stage: Option<Stage>,
-}
-impl Job {
-    fn matches(&self, owner: &str, token: &str) -> bool {
-        self.owner == owner && self.token == token
-    }
-}
 impl Queue {
     pub fn begin(&self, owner: &str, output: PathBuf, size: u64, private: bool) -> Result<String> {
         self.reserve(owner)?.open(output, size, private)
     }
-    pub fn reserve(&self, owner: &str) -> Result<Reservation> {
-        let token = uuid::Uuid::new_v4().to_string();
-        {
-            let mut slot = self.0.lock().map_err(|_| bad())?;
-            require(slot.is_none())?;
-            *slot = Some(Job {
-                owner: owner.into(),
-                token: token.clone(),
-                stage: None,
-            });
-        }
-        Ok(Reservation {
-            queue: self.clone(),
-            owner: owner.into(),
-            token,
-        })
-    }
-    fn restore(&self, owner: &str, token: &str, result: Result<Stage>) -> Result<()> {
-        let mut slot = self.0.lock().map_err(|_| bad())?;
-        let job = slot
-            .as_mut()
-            .filter(|j| j.matches(owner, token))
-            .ok_or_else(bad)?;
-        match result {
-            Ok(stage) => job.stage = Some(stage),
-            Err(error) => {
-                *slot = None;
-                return Err(error);
-            }
-        }
-        Ok(())
-    }
+
     pub fn write(
         &self,
         owner: &str,
@@ -445,37 +384,11 @@ impl Queue {
         offset: u64,
         bytes: &[u8],
     ) -> Result<()> {
-        let mut stage = self
-            .0
-            .lock()
-            .map_err(|_| bad())?
-            .as_mut()
-            .filter(|j| j.matches(owner, token))
-            .and_then(|j| j.stage.take())
-            .ok_or_else(bad)?;
-        let result = stage.write(kind, offset, bytes);
-        self.restore(owner, token, result.map(|()| stage))
+        self.update(owner, token, |stage| stage.write(kind, offset, bytes))
     }
+
     pub fn publish(&self, owner: &str, token: &str) -> Result<()> {
-        let stage = {
-            let mut slot = self.0.lock().map_err(|_| bad())?;
-            require(slot.as_ref().is_some_and(|job| job.matches(owner, token)))?;
-            slot.take().and_then(|job| job.stage).ok_or_else(bad)?
-        };
-        stage.publish()
-    }
-    pub fn cancel(&self, owner: &str, token: &str) {
-        let _ = self
-            .0
-            .lock()
-            .unwrap()
-            .take_if(|job| job.matches(owner, token));
-    }
-    pub fn close_owner(&self, owner: &str) {
-        let _ = self.0.lock().unwrap().take_if(|job| job.owner == owner);
-    }
-    pub fn shutdown(&self) {
-        let _ = self.0.lock().unwrap().take();
+        self.finish(owner, token, |_, _| Ok(()), Stage::publish)
     }
 }
 

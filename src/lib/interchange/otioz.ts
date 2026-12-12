@@ -16,24 +16,22 @@ type Render = {id: string; name: string; filePath: string; channels: number; sam
   duration: number; length: number; open: (digests?: PageDigests) => StreamingPcm};
 const validRate = (rate: number) => Number.isSafeInteger(rate) && rate >= 8000 && rate <= 192000;
 
-function requireSource(valid: unknown): asserts valid {
-  if (!valid) throw new Error('otio.otiozSource');
-}
-
 // A label can have been filled from a path by a previous import. Replace it
 // before projectCuts builds any warnings (those also go in the document).
 function label(value: string | undefined, fallback: string) {
   return typeof value !== 'string' || !value || /[\\/]|file:|%2f|%5c|^[a-z]:/i.test(value) ? fallback : value;
 }
 
-/** Package resident or linked sources of the flat audio edit. Never open a
- * path. Opt-in editable speed requires a verified original and derivative. */
-export function reviewOtioz(
-  project: TimelineProject, sources: Map<string, AudioSource>, schema: 'Clip.1' | 'Clip.2', language: 'en' | 'de',
-  originalSpeed = false, target: 'browser' | 'desktop' = 'browser', selective?: SelectivePlan,
+// Shared by OTIOZ and the two linked selective AAF compositions.
+// Number by PCM owner and open each original before any derivative.
+export function prepareAudioFiles(
+  project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de',
+  originalSpeed: boolean, target: 'desktop' | 'browser' | 'aaf', selective?: SelectivePlan,
 ) {
-  if (videoClips(project.video).length || project.video?.graphics?.some(t => t.clips.length) ||
-      project.video?.captions?.cues.length) throw new Error('otio.otiozAudio');
+  const aaf = target === 'aaf';
+  function requireSource(valid: unknown): asserts valid {
+    if (!valid) throw new Error(aaf ? 'otio.aafRenderSource' : 'otio.otiozSource');
+  }
   requireSource(validRate(project.sampleRate));
   const virtual = new Map<string, AudioSource>();
   const generated = new Map<string, Render>();
@@ -56,7 +54,7 @@ export function reviewOtioz(
     if (!virtual.has(id)) {
       const {buffer, regions, channels, sampleRate, duration} = src;
       const wav = regions?.wav;
-      if (wav && target !== 'desktop') throw new Error('otio.otiozLinkedDesktop');
+      if (wav && target === 'browser') throw new Error('otio.otiozLinkedDesktop');
       const frames = buffer ? buffer.length : regions.wav.frames;
       requireSource(validRate(sampleRate) && sampleRate === (buffer?.sampleRate ?? wav?.sampleRate) &&
         (channels === 1 || channels === 2) && channels === (buffer?.numberOfChannels ?? wav?.channels) &&
@@ -88,9 +86,9 @@ export function reviewOtioz(
         linkGroup: clip.linkGroup ? links.get(clip.linkGroup) : undefined};
     }),
   }));
-  if (!virtual.size) throw new Error('otio.otiozAudio');
+  if (!virtual.size) throw new Error(aaf ? 'otio.aafRenderSource' : 'otio.otiozAudio');
   const cuts = projectCuts({
-    ...project, video: undefined, tracks, name: label(project.name, 'OTIO'),
+    ...project, video: undefined, tracks, name: label(project.name, aaf ? 'AAF' : 'OTIO'),
     markers: project.markers?.map(m => ({...m, name: label(m.name, 'Marker')})),
     sections: project.sections?.map(s => ({...s, name: label(s.name, 'Section')})),
   }, virtual, language, 'flat', originalSpeed, generated);
@@ -115,8 +113,8 @@ export function reviewOtioz(
       const name = 'media/' + String(audio.size + 1).padStart(4, '0') + '.wav';
       const frames = 'open' in src ? src.length : src.buffer ? src.buffer.length : src.regions.wav.frames;
       const bytes = 4 * frames * src.channels;
-      const rf64 = bytes + 48 > 0xffffffff;
-      const size = bytes + (rf64 ? 92 : 56);
+      const rf64 = !aaf && bytes + 48 > 0xffffffff;
+      const size = bytes + (aaf ? 44 : rf64 ? 92 : 56);
       const file: FileDetails = {name, source: src.name, size, seconds: frames / src.sampleRate};
       if (rf64) file.rf64 = true;
       if ('open' in owner) file.rendered = true;
@@ -129,8 +127,20 @@ export function reviewOtioz(
     delete media.width;
     delete media.height;
     media.reel = label(media.reel, '') || undefined;
-    media.sourceStart ??= 0;
+    if (!aaf) media.sourceStart ??= 0;
   }
+  return {cuts, audio, paths, rendered};
+}
+
+/** Package resident or linked sources of the flat audio edit. Never open a
+ * path. Opt-in editable speed requires a verified original and derivative. */
+export function reviewOtioz(
+  project: TimelineProject, sources: Map<string, AudioSource>, schema: 'Clip.1' | 'Clip.2', language: 'en' | 'de',
+  originalSpeed = false, target: 'browser' | 'desktop' = 'browser', selective?: SelectivePlan,
+) {
+  if (videoClips(project.video).length || project.video?.graphics?.some(t => t.clips.length) ||
+      project.video?.captions?.cues.length) throw new Error('otio.otiozAudio');
+  const {cuts, audio, paths} = prepareAudioFiles(project, sources, language, originalSpeed, target, selective);
   const {document, warnings} = writeOtio(cuts, schema, language);
   const renders = selective?.history(paths);
   if (renders) Object.assign(document.metadata.crispaudio, {renders});
@@ -174,12 +184,12 @@ export function reviewOtioz(
     if (size > otiozMemoryLimit) throw new Error('otio.otiozLimit');
     if (linked) throw new Error('otio.otiozLinkedDesktop');
     const blob = await otiozBlob(await members(signal), signal);
-    requireSource(blob.size === size);
+    if (blob.size !== size) throw new Error('otio.otiozSource');
     return blob;
   }
   async function stream(signal: AbortSignal, write: OtiozSink) {
     const archive = planOtiozStream(await members(signal));
-    requireSource(archive.size === size);
+    if (archive.size !== size) throw new Error('otio.otiozSource');
     await archive.stream(signal, write);
   }
   return {name: cuts.name, size, zip64, files, warnings, build, stream, ...(renders && {renders}),

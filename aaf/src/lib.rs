@@ -8,6 +8,7 @@ use std::{
     path::Path,
 };
 
+mod compound;
 mod gain;
 pub mod package;
 mod pcm;
@@ -17,12 +18,16 @@ mod write;
 
 type Result<T> = io::Result<T>;
 const MAX_BYTES: u64 = 64 << 20;
-// The linked file / metadata graph and the streaming PCM budget are separate.
-// Reserve space for the graph, directories and FAT. cfb 0.14 does not
-// reserve the CFB range-lock sector spanning offsets 0x7fffff00–0x7fffffff.
-// Keep even the final 4096-byte sector containing those offsets out of scope.
-const MAX_PCM: u64 = 1984 << 20;
-const MAX_EMBEDDED: u64 = (2 << 30) - 4096;
+// Aggregate budget, then headroom for the 64 MiB graph, FAT, DIFAT,
+// alignment of up to 512 streams and the reserved CFB lock sector.
+const MAX_PCM: u64 = 8 << 30;
+const MAX_EMBEDDED: u64 = MAX_PCM + (80 << 20);
+
+// Every embedded stream must be extractable as one standard RIFF file.
+// Its chunk size includes 36 bytes of metadata and possibly an odd pad.
+fn riff_payload(size: u64) -> bool {
+    (1..=u32::MAX as u64 - 37).contains(&size)
+}
 
 struct Essence {
     bits: u32,

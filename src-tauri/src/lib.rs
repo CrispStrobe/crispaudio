@@ -105,12 +105,16 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .manage(commands::otioz::Transfers::default())
+        .manage(commands::selective::Transfers::default())
         .on_page_load(|webview, page| {
             // Reloading drops the uploader and its token without destroying
             // the window. Discard only this webview's unfinished save.
             if matches!(page.event(), tauri::webview::PageLoadEvent::Started) {
                 webview
                     .state::<commands::otioz::Transfers>()
+                    .close_owner(webview.label());
+                webview
+                    .state::<commands::selective::Transfers>()
                     .close_owner(webview.label());
             }
         });
@@ -193,6 +197,14 @@ pub fn run() {
             commands::aaf::export_aaf_package,
             #[cfg(desktop)]
             commands::aaf::cancel_aaf_package,
+            #[cfg(desktop)]
+            commands::selective::begin_selective_aaf,
+            #[cfg(desktop)]
+            commands::selective::write_selective_aaf,
+            #[cfg(desktop)]
+            commands::selective::finish_selective_aaf,
+            #[cfg(desktop)]
+            commands::selective::cancel_selective_aaf,
             #[cfg(desktop)]
             commands::portable::preview_portable,
             #[cfg(desktop)]
@@ -306,6 +318,10 @@ fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         if let Some(transfers) = window.try_state::<commands::otioz::Transfers>() {
             transfers.close_owner(window.label());
         }
+        #[cfg(desktop)]
+        if let Some(transfers) = window.try_state::<commands::selective::Transfers>() {
+            transfers.close_owner(window.label());
+        }
         window
             .state::<commands::plugins::PluginStreams>()
             .close_owner(window.label());
@@ -326,6 +342,10 @@ fn shutdown_resources(app: &tauri::AppHandle) {
     }
     #[cfg(desktop)]
     if let Some(transfers) = app.try_state::<commands::otioz::Transfers>() {
+        transfers.shutdown();
+    }
+    #[cfg(desktop)]
+    if let Some(transfers) = app.try_state::<commands::selective::Transfers>() {
         transfers.shutdown();
     }
     app.state::<commands::plugins::PluginStreams>().shutdown();

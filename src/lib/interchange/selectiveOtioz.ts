@@ -3,7 +3,7 @@ import {prepareStreamingClip, prepareStreamingMixer} from '../streamingMixer';
 import {streamingMixPlan} from '../streamingMixdown';
 import {reviewOtioz} from './otioz';
 import {renderInputs, type PageDigests} from './otiozLinked';
-import {clipNeedsRender, selectiveBlock, trackNeedsRender} from './processingReview';
+import {aafRenderFade, clipNeedsRender, selectiveBlock, trackNeedsRender} from './processingReview';
 
 // The description is inert data, deliberately independent of project IDs,
 // embedded plug-in state, source journals, paths, labels and editorial groups.
@@ -54,7 +54,10 @@ function components(tracks: TimelineTrack[]) {
 type Voice = ReturnType<typeof prepareStreamingClip>;
 type Mode = 'clip' | 'track' | 'group';
 
-function planSelective(project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de') {
+export function planSelective(project: TimelineProject, sources: Map<string, AudioSource>,
+  language: 'en' | 'de', format: 'otioz' | 'aaf' = 'otioz') {
+  const aaf = format === 'aaf';
+  const needsRender = (c: AudioSegment) => clipNeedsRender(c) || (aaf && aafRenderFade(c));
   const block = selectiveBlock(project);
   if (block) throw new Error(block);
   // Validate the complete topology, insert state and post-insert layouts
@@ -80,6 +83,7 @@ function planSelective(project: TimelineProject, sources: Map<string, AudioSourc
     } satisfies AudioSegment;
   }
   function retain(t: TimelineTrack, segments: AudioSegment[]) {
+    if (aaf) return; // AAF uses a separate complete composition below.
     const id = crypto.randomUUID();
     originals.push({id, name: (language === 'de' ? 'Original (stumm) ' : 'Original (muted) ') + number.get(t.id),
       segments: segments.map(c => ({...c, trackId: id, linkGroup: undefined, effects: []})),
@@ -89,6 +93,7 @@ function planSelective(project: TimelineProject, sources: Map<string, AudioSourc
     const input = group.filter(t => t.segments.length);
     if (!input.length) continue;
     const t = input[0];
+    if (aaf && group.length === 1 && t.muted) continue;
     if (group.length > 1 || trackNeedsRender(t)) {
       if (group.length > 1 && group.some(t => t.muted)) throw new Error('otio.selectiveMuted');
       // Stateful strips can need history from zero. Render through the last
@@ -104,15 +109,31 @@ function planSelective(project: TimelineProject, sources: Map<string, AudioSourc
         solo: false, volume: 1, segments: [segment]});
       for (const source of input) retain(source, source.segments);
     } else {
-      const affected = t.segments.filter(clipNeedsRender);
+      const affected = t.segments.filter(needsRender);
       if (!affected.length) { tracks.push(t); continue; }
-      const segments = t.segments.map(c => !clipNeedsRender(c) ? c :
+      const segments = t.segments.map(c => !needsRender(c) ? c :
         add('clip', inputs => prepareStreamingClip(c, inputs, rate), [{...t, segments: [c]}], c));
       tracks.push({...t, segments});
       retain(t, affected);
     }
   }
   if (!jobs.length) throw new Error('otio.selectiveEmpty');
+  // Use disabled lanes only during shared media planning. Split them back
+  // out into Originals.aaf before serialization. A reader that ignores mute
+  // flags can never accidentally play both the print and its dry inputs.
+  if (aaf) for (const track of project.tracks) {
+    if (track.muted || track.kind === 'bus' || !track.segments.length) continue;
+    originals.push({...track, muted: true, segments: track.segments.map(c => {
+      if (!aafRenderFade(c)) return c;
+      // Keep the independent opposite edge when one is unsupported. Two
+      // overlapping linear ramps are one product. Both live in history.
+      const edge = (duration: number, curve: string) =>
+        curve === 'linear' && duration <= c.duration + 1e-9 ? duration : 0;
+      const a = edge(c.fadeInDuration, c.fadeInCurve), b = edge(c.fadeOutDuration, c.fadeOutCurve);
+      const overlap = a + b > c.duration + 1e-9;
+      return {...c, fadeInDuration: overlap ? 0 : a, fadeOutDuration: overlap ? 0 : b};
+    })});
+  }
 
   function history(files: ReadonlyMap<string, string>) {
     const bus = (id?: string) => !id || id === 'master' ? 'master' : number.get(id);

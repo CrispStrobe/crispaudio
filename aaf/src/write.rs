@@ -246,9 +246,10 @@ pub fn encode(edit: &Edit, summaries: &[Vec<u8>]) -> Result<Vec<u8>> {
 // directly to the staged file, flushing explicitly so write failures propagate.
 pub fn embedded(
     path: &Path,
+    available: u64,
     edit: &Edit,
     bits: &[u32],
-    mut fill: impl FnMut(usize, &mut dyn Write) -> Result<()>,
+    fill: impl FnMut(usize, &mut dyn Write) -> Result<()>,
 ) -> Result<()> {
     check(bits.len() == edit.sources.len())?;
     let (graph, paths) = build(edit, &[], Some(bits))?;
@@ -257,20 +258,13 @@ pub fn embedded(
         .write(true)
         .create_new(true)
         .open(path)?;
-    file.write_all(&graph)?;
-    drop(graph);
-    let mut db = cfb::OpenOptions::new()
-        .max_buffer_size(4 << 20)
-        .open_with(file)?;
-    for (i, path) in paths.iter().enumerate() {
-        let mut stream = db.create_new_stream(path)?;
-        fill(i, &mut stream)?;
-        stream.flush()?;
-    }
-    db.flush()?;
-    let file = db.into_inner();
-    check(file.metadata()?.len() <= MAX_EMBEDDED)?;
-    file.sync_all()
+    let sizes: Vec<_> = edit
+        .sources
+        .iter()
+        .zip(bits)
+        .map(|(src, bits)| src.frames * u64::from(src.channels * (bits / 8)))
+        .collect();
+    compound::append(&mut file, available, graph, &paths, &sizes, fill)
 }
 
 fn build(

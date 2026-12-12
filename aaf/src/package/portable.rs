@@ -131,7 +131,7 @@ fn transfer(
     Ok((bytes, format!("{:x}", hash.finalize())))
 }
 
-fn digest(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<(u64, String)> {
+pub(super) fn digest(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<(u64, String)> {
     transfer(open(path)?, io::sink(), cancelled)
 }
 
