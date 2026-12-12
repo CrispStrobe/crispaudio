@@ -28,8 +28,8 @@ function frames(seconds: number, fps: number, key?: string) {
 }
 
 function matchesSpeed(speed: number, input: number, output: number) {
-  return speed === 0 ? input === 1 : speed === -1 ? input === output
-    : speed >= .25 && speed <= 4 && speed === input / output;
+  const rate = Math.abs(speed);
+  return speed === 0 ? input === 1 : rate >= .25 && rate <= 4 && rate === input / output;
 }
 
 export function pictureWindow(clip: CutItem, media: CutMedia, fps?: number) {
@@ -50,7 +50,7 @@ type Span = ReturnType<typeof pictureWindow>;
 type Origin = Pick<CutMedia, 'sourceStart' | 'sourceDropFrame' | 'reel'>;
 function pictureRequest(camera: VideoSource, {frameRate, offset, input, output, speed}: Span, clock: Origin) {
   const settings = {rate: Math.abs(speed), ...(speed === 0 && {freezeFrames: output}),
-    reverse: speed === -1, semitones: 0, preservePitch: false,
+    reverse: speed < 0, semitones: 0, preservePitch: false,
     frameRate, offset: offset / frameRate, duration: input / frameRate, video: true, otioPicture: true};
   return {path: camera.path, cameraDuration: camera.duration, settings,
     sourceStart: clock.sourceStart, sourceDropFrame: clock.sourceDropFrame, reel: clock.reel};
@@ -137,7 +137,7 @@ function pictureReturn(clip: VideoClip, cameras: ReadonlyMap<string, VideoSource
   requirePicture(isOtioPictureRate(fps) && r && source?.path && camera?.path &&
     source.path !== camera.path && r.original.path === camera.path && Number.isFinite(camera.duration) &&
     (camera.frameRate === undefined || camera.frameRate === fps) && source.frameRate === fps &&
-    (r.reverse === false || (r.reverse === true && r.rate === 1)) &&
+    r.rate >= 0 && (r.reverse === false || (r.reverse === true && r.rate > 0)) &&
     !r.preservePitch && r.semitones === 0 && !clip.linkGroup && !clip.multicam &&
     clip.transition === 'cut' && !clip.transitionDuration && clip.sourceClock?.sourceId === camera.id &&
     clip.sourceClock.sourceRate === fps && r.renderDuration === source.duration, changed);
@@ -208,6 +208,7 @@ export function pictureSpeedReport(cuts: CutTimeline) {
     t.clips.filter(c => c.speed !== undefined).map(c => {
       const span = pictureWindow(c, media.get(c.mediaKey)!, cuts.frameRate);
       return {track: t.name, clip: c.name, startTime: c.startTime, mediaKey: c.mediaKey, ...span,
-        ...(c.speed === -1 && {firstFrame: span.offset + span.input - 1, lastFrame: span.offset})};
+        ...(span.speed < 0 && {firstFrame: span.offset + span.input - 1,
+          lastFrame: span.offset + span.input - 1 - Math.floor((span.output - 1) * span.input / span.output)})};
     }));
 }

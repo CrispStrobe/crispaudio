@@ -174,17 +174,18 @@ export function readOtio(
             (fx.effect_name !== undefined && fx.effect_name !== (freeze ? 'FreezeFrame' : 'LinearTimeWarp')) ||
             (fx.metadata !== undefined && Object.keys(node(fx.metadata)).length !== 0) ||
             typeof fx.time_scalar !== 'number' || (freeze ? scope !== 'Video' || fx.time_scalar !== 0
-              : !((fx.time_scalar >= .25 && fx.time_scalar <= 4) || (scope === 'Video' && fx.time_scalar === -1))) ||
+              : !((fx.time_scalar >= .25 && fx.time_scalar <= 4) ||
+                (scope === 'Video' && fx.time_scalar >= -4 && fx.time_scalar <= -.25))) ||
             Object.keys(fx).some(k => !['OTIO_SCHEMA', 'effect_name', 'name', 'metadata', 'enabled', 'time_scalar'].includes(k))) {
           if (freeze) fail('Use one enabled FreezeFrame on a picture clip with a zero scalar and an explicit source range.',
             'Für ein Standbild genau einen aktiven FreezeFrame-Effekt mit Faktor null und explizitem Quellbereich auf einem Videoclip verwenden.');
-          fail('Use one enabled constant speed from 0.25× to 4× and an explicit source range. Picture also supports reverse at exactly 1×.',
-            'Nur eine aktive konstante Geschwindigkeit von 0,25× bis 4× mit explizitem Quellbereich ist zulässig. Bild unterstützt außerdem Rückwärtslauf mit genau 1×.');
+          fail('Use one enabled constant speed from 0.25× to 4× and an explicit source range. Picture also supports reverse from 0.25× to 4×.',
+            'Nur eine aktive konstante Geschwindigkeit von 0,25× bis 4× mit explizitem Quellbereich ist zulässig. Bild unterstützt außerdem Rückwärtslauf von 0,25× bis 4×.');
         }
         if (scope === 'Video') pictures++;
         else speeds++;
         if (freeze) freezes++;
-        if (fx.time_scalar === -1) {
+        if (fx.time_scalar < 0) {
           if (packedAudio) throw new Error('otio.otiozAudio');
           if (!reverseAnchor) throw new OtioReverseAnchorRequired();
           reverses++;
@@ -390,10 +391,11 @@ export function readOtio(
         const speed = rates.get(child);
         // Keep the internal interval ascending. The explicit document
         // convention determines whether its start names the high or low frame.
-        const offset = speed === -1 && reverseAnchor === 'first-displayed-frame'
-          ? (sourceOffset * source.rate - duration * source.rate + 1) / source.rate : sourceOffset;
+        const reverse = speed !== undefined && speed < 0;
+        const offset = reverse && reverseAnchor === 'first-displayed-frame'
+          ? (sourceOffset * source.rate - sourceSpan(duration, speed, source.rate) * source.rate + 1) / source.rate : sourceOffset;
         if (offset < -epsilon || offset + sourceSpan(duration, speed, source.rate) > (available?.duration ?? maxSeconds) + epsilon) {
-          if (speed === -1) throw new OtioReverseRangeError(context + tr(
+          if (reverse) throw new OtioReverseRangeError(context + tr(
             'Cut lies outside the source media for this reverse convention. Check the first and last camera frames or choose the other convention.',
             'Der Schnitt liegt mit dieser Rückwärtszuordnung außerhalb des Quellmediums. Erstes und letztes Kamerabild prüfen oder die andere Zuordnung wählen.'));
           fail('Cut lies outside the source media.', 'Schnitt liegt außerhalb des Quellmediums.');
@@ -422,11 +424,11 @@ export function readOtio(
               clip.duration = span.output / span.frameRate;
               clip.sourceOffset = span.offset / span.frameRate;
             } catch {
-              if (speed === -1 && storedAnchor === undefined) {
+              if (reverse && storedAnchor === undefined) {
                 // A different anchor can move the same whole-frame interval
                 // inside the camera-prefix cap. Offer correction only if that
                 // alternative itself passes the unchanged picture profile.
-                const shift = duration - 1 / source.rate;
+                const shift = sourceSpan(duration, speed, source.rate) - 1 / source.rate;
                 let alternateFits = false;
                 try {
                   pictureWindow({...clip, sourceOffset: offset + (reverseAnchor === 'first-displayed-frame' ? shift : -shift)},
@@ -521,8 +523,8 @@ export function readOtio(
   }
   if (reverses) {
     result.pictureReverseAnchor = reverseAnchor;
-    warn('Reverse picture uses the selected source-range convention at exactly 1×. Review the first and last camera frames. Sound continues independently.',
-      'Rückwärtsbilder verwenden die gewählte Quellbereichszuordnung mit genau 1×. Erstes und letztes Kamerabild prüfen. Der Ton läuft unabhängig weiter.');
+    warn('Reverse picture uses the selected source-range convention from 0.25× to 4×. Review the first and last displayed camera frames. Sound continues independently.',
+      'Rückwärtsbilder verwenden die gewählte Quellbereichszuordnung von 0,25× bis 4×. Erstes und letztes angezeigtes Kamerabild prüfen. Der Ton läuft unabhängig weiter.');
   }
   if (freezes) warn('Each freeze frame holds one camera frame for the full clip. Audio continues independently.',
     'Jedes Standbild zeigt ein Kamerabild für die gesamte Clipdauer. Der Ton läuft unabhängig weiter.');

@@ -1954,9 +1954,9 @@
     "clock": "Quell-Timecodes, Bildrate und Drop-Frame-Angaben prüfen. End muss am selben Tag nach Start liegen und zur angegebenen Duration passen."
   },
   "otio": {
-    "pictureReverse": "Rückwärts mit 1×",
-    "pictureReverseFrames": "{{startTime}} s · {{frameRate}} fps · angezeigte Kamerabilder {{firstFrame}} → {{lastFrame}} · {{output}} Bilder",
-    "pictureReverseHelp": "Rückwärtslauf mit 1× puffert die ausgewählten Kamerabilder. CrispAudio erlaubt pro Clip einen geschätzten Bildpuffer von 256 MiB. Höhere Auflösungen können kürzere Schnitte erfordern. Der Ton behält seine eigenen Zeiten.",
+    "pictureReverse": "Rückwärts mit {{speed}}×",
+    "pictureReverseFrames": "{{startTime}} s · {{frameRate}} fps · angezeigte Kamerabilder {{firstFrame}} → {{lastFrame}} · {{input}} → {{output}} Bilder",
+    "pictureReverseHelp": "Rückwärtslauf von 0,25× bis 4× puffert die ausgewählten Eingabebilder, bevor Bilder wiederholt oder übersprungen werden. CrispAudio erlaubt pro Clip einen geschätzten Bildpuffer von 256 MiB. Höhere Auflösungen können kürzere Quellbereiche erfordern. Der Ton behält seine eigenen Zeiten.",
     "pictureReverseLimit": "Dieser Rückwärtsclip überschreitet den geschätzten Bildpuffer von 256 MiB. Quellbereich kürzen oder eine Kamerakopie mit geringerer Auflösung verwenden und erneut importieren.",
     "pictureReverseDimensions": "Rückwärtsbilder erfordern konstante Bildabmessungen. Eine Kameradatei wählen, deren Breite und Höhe unverändert bleiben.",
     "pictureReverseChoose": "Diese OTIO-Datei enthält Rückwärtsclips ohne Angabe zur Quellbereichszuordnung. Wählen, was der Quellstart bedeutet, und vor dem Hinzufügen der Spuren das erste und letzte angezeigte Kamerabild prüfen.",
@@ -1973,7 +1973,7 @@
     "pictureSpeedProjectRate": "Für das Bildtempo muss das Projekt mit {{fps}} fps laufen. Die Bildrate vor dem Import einstellen und die OTIO-Datei erneut öffnen.",
     "pictureSpeedMedia": "FFmpeg, konstante Kamerabildrate passend zur Zeitleiste, Bild null und vollständigen Quellbereich prüfen. Unter macOS CrispAudio mit CRISPAUDIO_MEDIA_BACKEND=ffmpeg starten.",
     "pictureSpeedChanged": "Kameraoriginal und die von CrispAudio erstellte MP4-Datei unverändert am ursprünglichen Ort lassen. Beide Schnittkanten müssen in beiden Dateien auf ganzen Bildern liegen. Schlägt die Prüfung fehl, die gerenderte Fassung exportieren.",
-    "pictureSpeedGrid": "Für Projekt und Kamera dieselbe Bildrate wählen (23,976, 24, 25, 29,97, 30, 50, 59,94 oder 60 fps). Für Standbilder, Vorwärtstempo von 0,25× bis 4× und Rückwärtslauf mit 1× nur ganze Bilder verwenden. Die ersten 216.000 Kamerabilder und pro Clip höchstens 3.600 Eingabe- und 3.600 Ausgabebilder nutzen.",
+    "pictureSpeedGrid": "Für Projekt und Kamera dieselbe Bildrate wählen (23,976, 24, 25, 29,97, 30, 50, 59,94 oder 60 fps). Für Standbilder oder Vorwärts- und Rückwärtstempo von 0,25× bis 4× nur ganze Bilder verwenden. Die ersten 216.000 Kamerabilder und pro Clip höchstens 3.600 Eingabe- und 3.600 Ausgabebilder nutzen.",
     "pictureSpeedLimit": "Schnitt aufteilen, um höchstens 14.400 Bilder zu bearbeiten und 432.000 Bilder zu prüfen. Je Clip zählt die größere Zahl aus Eingabe- und Ausgabebildern. Jede Prüfung beginnt am Dateianfang.",
     "originalPictureSpeed": "Originalbild und -ton mit bearbeitbaren OTIO-Tempoeffekten exportieren",
     "speedGrid": "Ein einzelnes Audiotempo von 0,25× bis 4× mit ganzen Samplepositionen und -längen verwenden.",

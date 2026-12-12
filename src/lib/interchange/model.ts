@@ -54,8 +54,8 @@ export interface CutItem {
   /** XML adapter only. Combined clip level in linear amplitude on the
    * project clock. Readers move these keys to editable lanes before Apply. */
   xmlGain?: GainPoint[];
-  /** Timeline duration is unchanged. Positive rates mean LinearTimeWarp.
-   * -1 is a picture-only reverse. sourceOffset always names the low end of
+  /** Timeline duration is unchanged. Nonzero rates mean LinearTimeWarp.
+   * Negative rates are picture-only reverse. sourceOffset always names the low end of
    * the ascending source interval. Zero holds one camera frame. */
   speed?: number;
   containerId?: number;

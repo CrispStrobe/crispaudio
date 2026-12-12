@@ -1908,30 +1908,42 @@ mod tests {
             30000.0 / 1001.0,
             60000.0 / 1001.0,
         ] {
-            let d = json!({
-                "format":"crispaudio-project", "version":6, "sources":[],
-                "project":{"frameRate":fps, "tracks":[], "video":{
-                    "duration":1.0, "sources":[
-                        {"id":"camera", "duration":216_000.0/fps},
-                        {"id":"reverse", "duration":8.0/fps}
-                    ],
-                    "clips":[{
-                        "id":"v", "sourceId":"reverse", "startTime":0.0,
-                        "sourceOffset":3.0/fps, "duration":4.0/fps,
-                        "sourceClock":{"sourceId":"camera", "sourceRate":fps},
-                        "retime":{"rate":1, "reverse":true, "preservePitch":false,
-                            "semitones":0, "renderDuration":8.0/fps,
-                            "original":{"sourceId":"camera", "offset":215_992.0/fps, "duration":8.0/fps}
-                        }
-                    }]
-                }}
-            });
-            let out = apply(&d, &json!([{"op":"retime","ids":["v"],"restore":true}])).unwrap();
-            let clip = &out["project"]["video"]["clips"][0];
-            assert_eq!(clip["sourceId"], "camera");
-            assert!((clip["sourceOffset"].as_f64().unwrap() * fps - 215_993.0).abs() < 1e-7);
-            assert_eq!(clip["duration"], 4.0 / fps);
-            assert!(clip.get("retime").is_none());
+            for (input, output, left, length, first, consumed) in [
+                (8, 8, 3, 4, 215_993, 4),
+                (24, 96, 8, 40, 215_988, 10),
+                (24, 32, 4, 20, 215_982, 15),
+                (24, 16, 2, 10, 215_982, 15),
+                (24, 6, 1, 4, 215_980, 16),
+            ] {
+                let d = json!({
+                    "format":"crispaudio-project", "version":6, "sources":[],
+                    "project":{"frameRate":fps, "tracks":[], "video":{
+                        "duration":1.0, "sources":[
+                            {"id":"camera", "duration":216_000.0/fps},
+                            {"id":"reverse", "duration":f64::from(output)/fps}
+                        ],
+                        "clips":[{
+                            "id":"v", "sourceId":"reverse", "startTime":0.0,
+                            "sourceOffset":f64::from(left)/fps, "duration":f64::from(length)/fps,
+                            "sourceClock":{"sourceId":"camera", "sourceRate":fps},
+                            "retime":{"rate":f64::from(input)/f64::from(output), "reverse":true, "preservePitch":false,
+                                "semitones":0, "renderDuration":f64::from(output)/fps,
+                                "original":{"sourceId":"camera", "offset":f64::from(216_000-input)/fps, "duration":f64::from(input)/fps}
+                            }
+                        }]
+                    }}
+                });
+                let out = apply(&d, &json!([{"op":"retime","ids":["v"],"restore":true}])).unwrap();
+                let clip = &out["project"]["video"]["clips"][0];
+                assert_eq!(clip["sourceId"], "camera");
+                assert!(
+                    (clip["sourceOffset"].as_f64().unwrap() * fps - f64::from(first)).abs() < 1e-7
+                );
+                assert!(
+                    (clip["duration"].as_f64().unwrap() * fps - f64::from(consumed)).abs() < 1e-7
+                );
+                assert!(clip.get("retime").is_none());
+            }
         }
     }
 

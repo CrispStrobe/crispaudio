@@ -883,7 +883,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       fcpxml: containerReport(cuts!.containers, tracks, media),
       retainHierarchy: cuts!.containers?.length ? canKeepHierarchy && keepHierarchy : undefined,
       pictureSpeeds: pictures.length ? pictures : undefined,
-      pictureReverseAnchor: pictures.some(p => p.speed === -1) ? cuts!.pictureReverseAnchor : undefined,
+      pictureReverseAnchor: pictures.some(p => p.speed < 0) ? cuts!.pictureReverseAnchor : undefined,
       audioSpeeds: speeds.length ? {pitchFollowsSpeed: true, clips: speeds} : undefined,
       audioLevels: hasLevels ? {enabled: keepLevels, ...levels, tracks: tracks.filter(track =>
         track.mix || track.clips.some(c => c.audio)).map(track => ({
@@ -1051,7 +1051,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         <p>{t('otio.append')}</p>
         {timed && <SpeedReview items={speeds} pictures={pictures} disabled={busy || unavailableSpeed}
           checked={allowSpeed} onChange={setAllowSpeed}/>}
-        {pictures.some(p => p.speed === -1) && cuts.pictureReverseAnchor && <p className="text-gray-300">
+        {pictures.some(p => p.speed < 0) && cuts.pictureReverseAnchor && <p className="text-gray-300">
           {t('otio.pictureReverseConvention', {convention: t(cuts.pictureReverseAnchor === 'first-displayed-frame'
             ? 'otio.pictureReverseFirst' : 'otio.pictureReverseRange')})}
         </p>}

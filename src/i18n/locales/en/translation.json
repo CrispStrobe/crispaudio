@@ -1941,9 +1941,9 @@
     "clock": "Check the source timecodes, frame rate and drop-frame labels. End must follow Start on the same day and match any Duration."
   },
   "otio": {
-    "pictureReverse": "Reverse at 1×",
-    "pictureReverseFrames": "{{startTime}} s · {{frameRate}} fps · displayed camera frames {{firstFrame}} → {{lastFrame}} · {{output}} frames",
-    "pictureReverseHelp": "Reverse at 1× buffers the selected camera frames. CrispAudio allows a 256 MiB buffer estimate per clip. Higher resolutions can require shorter cuts. Sound keeps its own timing.",
+    "pictureReverse": "Reverse at {{speed}}×",
+    "pictureReverseFrames": "{{startTime}} s · {{frameRate}} fps · displayed camera frames {{firstFrame}} → {{lastFrame}} · {{input}} → {{output}} frames",
+    "pictureReverseHelp": "Reverse from 0.25× to 4× buffers the selected input frames before repeating or skipping pictures. CrispAudio allows a 256 MiB buffer estimate per clip. Higher resolutions can require shorter source intervals. Sound keeps its own timing.",
     "pictureReverseLimit": "This reverse clip exceeds the 256 MiB frame-buffer estimate. Shorten its source interval or use a lower-resolution camera copy, then import again.",
     "pictureReverseDimensions": "Reverse picture requires constant frame dimensions. Choose a camera file whose width and height stay unchanged.",
     "pictureReverseChoose": "This OTIO file contains reverse picture clips without a source-range convention. Choose what its source start means, then check the first and last displayed camera frames before adding tracks.",
@@ -1960,7 +1960,7 @@
     "pictureSpeedProjectRate": "Picture speed requires a {{fps}} fps project. Set the project frame rate before importing and reopen the OTIO file.",
     "pictureSpeedMedia": "Check FFmpeg availability, a constant camera rate matching the timeline, frame zero and the full trim. On macOS launch CrispAudio with CRISPAUDIO_MEDIA_BACKEND=ffmpeg.",
     "pictureSpeedChanged": "Keep the original camera and its CrispAudio MP4 unchanged in their original locations. Align both ends to whole frames in both files. If verification fails, export the rendered version.",
-    "pictureSpeedGrid": "Match project and camera at 23.976, 24, 25, 29.97, 30, 50, 59.94 or 60 fps. Use a freeze frame, forward speed from 0.25× to 4× or reverse at 1×. Use whole frames within the first 216,000 camera frames. Each clip can use up to 3,600 input and 3,600 output frames.",
+    "pictureSpeedGrid": "Match project and camera at 23.976, 24, 25, 29.97, 30, 50, 59.94 or 60 fps. Use a freeze frame or a forward or reverse speed from 0.25× to 4×. Use whole frames within the first 216,000 camera frames. Each clip can use up to 3,600 input and 3,600 output frames.",
     "pictureSpeedLimit": "Split the edit to stay within 14,400 frames of effects and 432,000 frames scanned. Each clip counts the longer of its input and output. Each scan starts at the beginning of the camera file.",
     "originalPictureSpeed": "Export original picture and sound with editable OTIO speed effects",
     "speedGrid": "Use a single audio speed from 0.25× to 4× with whole sample positions and durations.",
