@@ -262,6 +262,7 @@ if __name__ == '__main__':
                     if native:
                         from browser_aaf import verify_aaf
                         verify_selective_folder(browser, url, folder, language, native)
+                        verify_selective_folder(browser, url, folder, language, native, editable=True)
                         verify_aaf(browser, url, folder, language, native)
                 browser.close()
         finally:

@@ -140,13 +140,23 @@ The three largest runs and the linked rerun of the first case rejected a bad loc
 nonzero lock contents, duplicate FAT references and a missing DIFAT
 extension. Independent hashes caught substituted PCM. The [8 GiB
 allocation test](../aaf/src/compound/tests.rs) uses implicit zero sectors.
-The table records the original measurements. For IX-06f.5, the
-[large-delivery job](../.github/workflows/ci.yml) now also requests
-`--eight-gib --link`. Count this check as passed only with a completed
-run showing 8,589,934,592 scanned PCM bytes, the three verified WAVs
-and successful linked project reopening. Allow 17 GiB of temporary space.
-Dense edits, interrupted physical drives and commercial workstation
-returns still need qualification.
+The table records the original measurements.
+
+**IX-06f.5 · Full 8 GiB extraction and linked reopen.** The [12 December CI
+run](https://github.com/CrispStrobe/crispaudio/actions/runs/48952198327/job/150561822938#step:14:1)
+on `efbcb68` completed `--eight-gib --link`. The extracted WAVs matched
+all three source PCM hashes. Chromium scanned
+8,589,934,592 PCM bytes in slices no larger than 1 MiB, applied three tracks
+and reopened the 2,734-character linked project. Extraction, hashing and
+browser checks together took 144.742 s. The six negative controls passed.
+[Recorded measurements](evidence/large-selective-aaf.json) distinguish
+this rerun from the earlier readback. Allow 17 GiB of temporary space.
+
+**IX-06f.6 remains open.** Each individual WAV in the 8 GiB case fits
+standard RIFF. A single larger recording needs its own source and
+extraction profile, descriptor checks, independent hashes and linked
+reopening. Dense edits, interrupted physical drives and commercial
+workstation returns still need qualification.
 
 **IX-06f.4 · Linked reopening.** During byte comparison the
 [extractor](../aaf/src/package/extract.rs) can also compute

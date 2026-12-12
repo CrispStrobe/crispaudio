@@ -4,7 +4,7 @@ import type { TimelineProject, AudioSource } from '../../../src/types/audio';
 
 let clock: number;
 let cost: number;
-let nodes: { buffer: AudioBuffer | null; start: ReturnType<typeof vi.fn> }[];
+let nodes: { buffer: AudioBuffer | null; start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }[];
 const rendered = {} as AudioBuffer;
 const startRendering = vi.fn(async () => rendered);
 function gain() {
@@ -27,18 +27,36 @@ beforeEach(() => {
   vi.spyOn(performance, 'now').mockImplementation(() => clock);
   vi.stubGlobal('OfflineAudioContext', class {
     destination = {};
+    sampleRate = 48000;
     createGain = gain;
     createStereoPanner = () => ({connect:vi.fn(),pan:{setValueAtTime:vi.fn(),linearRampToValueAtTime:vi.fn()}});
     startRendering = startRendering;
     createBufferSource() {
       clock += cost;
-      const node = { buffer: null, start: vi.fn(), connect: vi.fn() };
+      const node = { buffer: null, start: vi.fn(), stop: vi.fn(), connect: vi.fn() };
       nodes.push(node);
       return node;
     }
   });
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('caps a rounded-up source duration on the context clock without moving fractional or mixed-rate trims', async () => {
+  cost = 0;
+  const engine = new TimelineEngine(context);
+  const track = project.tracks[0];
+  const clip = {...track.segments[0], startTime: .6, sourceOffset: 1.12, duration: .28};
+  expect(clip.duration * 48000).toBeGreaterThan(13440);
+  for (const [rate, offset] of [[48000, 1.12], [48000, 1.12 + .5 / 48000], [44100, 1.12]]) {
+    const audio = {...source, buffer: {sampleRate: rate} as AudioBuffer};
+    engine.setSources(new Map([['source', audio]]));
+    await engine.renderToBuffer({...project, tracks: [{...track, segments: [{...clip, sourceOffset: offset}]}]});
+  }
+  expect(nodes[0].start).toHaveBeenCalledWith(.6, 1.12, .28);
+  expect(nodes[0].stop).toHaveBeenCalledWith(.88);
+  expect(nodes[1].stop).not.toHaveBeenCalled();
+  expect(nodes[2].stop).not.toHaveBeenCalled();
+});
 
 it('yields between expensive segments, preserving schedule and source snapshot', async () => {
   const engine = new TimelineEngine(context);

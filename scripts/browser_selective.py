@@ -4,12 +4,13 @@ import json
 from pathlib import Path
 import struct
 import subprocess
+from xml.etree import ElementTree as ET
 import zipfile
 
 import opentimelineio as otio
 
 
-def echo_review(browser, url, folder, lang, desktop=False):
+def echo_review(browser, url, folder, lang, desktop=False, editable=False):
     de = lang == 'de'
     # Use an independently encoded Float32 WAV to avoid relying on
     # browser-specific 16-bit scaling. The only echo falls beyond the cut.
@@ -26,6 +27,12 @@ def echo_review(browser, url, folder, lang, desktop=False):
     track = dict(id='t', name='Echo', muted=False, solo=False, effects=[], pan=0, volume=1, segments=[clip])
     if desktop:
         clip.update(startTime=.24, sourceOffset=1.64)  # 25 fps cuts, off-grid echo tail
+    if editable:
+        # A single dry stereo take. Switching from a rendered track to
+        # keyframes must discard approval even though the destination stays put.
+        clip.update(effects=[], gain=.75)
+        track.update(name='Ride', volume=.8, automation=[
+            dict(time=.24, value=.5, curve='step'), dict(time=.48, value=1), dict(time=.64, value=.75)])
     project = dict(id='p', name='Check', sampleRate=48000, duration=clip['startTime'] + clip['duration'],
                    tracks=[track], masterEffects=[])
     path = folder / 'echo.crispaudio.json'
@@ -45,6 +52,12 @@ def echo_review(browser, url, folder, lang, desktop=False):
     if desktop:
         page.evaluate('''() => {
           window.__TAURI_INTERNALS__ = {async invoke(cmd, args, options) {
+            if (cmd === 'plugin:dialog|save' && args.options.filters[0].extensions[0] === 'json')
+              return 'report.json';
+            if (cmd === 'plugin:fs|write_text_file' && options.headers.path === 'report.json') {
+              window.savedReport = JSON.parse(new TextDecoder().decode(args));
+              return;
+            }
             if (cmd === 'write_selective_aaf') {
               if (!(args instanceof ArrayBuffer)) throw Error('Expected binary WAV block');
               const data = new Uint8Array(args);
@@ -99,15 +112,22 @@ def verify_selective(browser, url, folder, lang):
     page.context.close()
 
 
-def verify_selective_folder(browser, url, folder, lang, native):
+def verify_selective_folder(browser, url, folder, lang, native, editable=False):
     """Simulate the picker and raw IPC. Replay each transfer via the real Rust queue."""
     de = lang == 'de'
     selective = Path(native).with_name('selective' + Path(native).suffix)
-    page, panel, errors = echo_review(browser, url, folder, lang, desktop=True)
+    page, panel, errors = echo_review(browser, url, folder, lang, desktop=True, editable=editable)
     consent = panel.get_by_role('checkbox', name='Die aufgeführten Aufnahmen' if de else 'Include the complete')
     render = panel.get_by_role('checkbox', name='Betroffene Clips' if de else 'Render affected clips')
     save = panel.get_by_role('button', name='Beide Schnittlisten' if de else 'Save both edits')
+    keys = panel.get_by_role('checkbox', name='Kompatible Pegelautomation editierbar lassen' if de
+                             else 'Keep compatible gain automation editable')
     active = {}
+
+    def report():
+        page.evaluate('() => {delete window.savedReport}')
+        panel.get_by_role('button', name='Prüfbericht speichern' if de else 'Save review report').click()
+        return page.wait_for_function('() => window.savedReport').json_value()
 
     def invoke(cmd, args):
         if cmd == 'plugin:dialog|open' and args['options']['directory'] and not active:
@@ -134,9 +154,10 @@ def verify_selective_folder(browser, url, folder, lang, native):
         raise ValueError(cmd)
 
     page.expose_function('savePair', invoke)
-    for schema, fmt, extension in [('Clip.1', 'otio', 'otio'), ('Clip.2', 'otio', 'otio'),
-                                   ('fcpxml', 'fcpxml', 'fcpxml'), ('xmeml', 'xmeml', 'xml')]:
-        root = folder / f'{lang}-Übernahme #{schema}'
+    xml = [('fcpxml', 'fcpxml', 'fcpxml'), ('xmeml', 'xmeml', 'xml')]
+    profiles = xml if editable else [('Clip.1', 'otio', 'otio'), ('Clip.2', 'otio', 'otio'), *xml]
+    for schema, fmt, extension in profiles:
+        root = folder / f'{lang}-Übernahme #{schema}' / ('keys' if editable else 'echo')
         media = root / 'media'
         media.mkdir(parents=True)
         output = root / ('Check-' + fmt.upper())
@@ -144,15 +165,46 @@ def verify_selective_folder(browser, url, folder, lang, native):
         assert not render.is_checked()
         render.check()
         assert save.is_disabled() and not consent.is_checked()
+        if editable:
+            assert not keys.is_checked()
+            before = report()
+            assert before['portableDelivery']['xmlGain'] == 'render'
+            stem, = before['audioProcessing']['renders']['items']
+            assert stem['mode'] == 'track' and len(before['portableDelivery']['files']) == 2
+            consent.check()
+            assert save.is_enabled()
+            keys.check()
+            assert save.is_disabled() and not consent.is_checked()
+            after = report()
+            pair = after['portableDelivery']
+            assert pair['xmlGain'] == 'editable' and pair['fullRecordings'] and len(pair['files']) == 1
+            handle, = pair['handles']
+            assert (handle['head'], handle['duration'], handle['tail']) == (78720, 19200, 142080)
+        else:
+            assert not keys.count()
         assert panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
         consent.check()
         save.click()
         panel.get_by_role('status').filter(has_text=str(output)).wait_for()
         assert not active and not errors, errors
-        for edit, n in [('Timeline', 2), ('Originals', 1)]:
+        for edit, n in [('Timeline', 1 if editable else 2), ('Originals', 1)]:
             text = (output / f'{edit}.{extension}').read_text(encoding='utf-8')
             assert f'media/{n:04}.wav' in text and '__CrispAudio_Package__' not in text
-        item, = json.loads((output / 'processing.json').read_text(encoding='utf-8'))['items']
+        history = json.loads((output / 'processing.json').read_text(encoding='utf-8'))
+        if editable:
+            assert history == after['audioProcessing']['renders'] and not history['items']
+            lane, = history['gainAutomation']
+            assert lane['track'] == 1 and lane['volume'] == .8 and lane['points'][0]['curve'] == 'step'
+            assert lane['splits'] == (1 if fmt == 'xmeml' else 0)
+            assert not ET.parse(output / f'Originals.{extension}').findall('.//keyframe')
+            wet = ET.parse(output / f'Timeline.{extension}')
+            assert len(wet.findall('.//keyframe')) == lane['keyframes'] * (2 if fmt == 'xmeml' else 1)
+            recording, = (output / 'media').iterdir()
+            expected = bytearray(5 * 48000 * 8)
+            struct.pack_into('<ii', expected, 2 * 48000 * 8, 1 << 29, 1 << 28)
+            assert recording.read_bytes()[44:] == expected
+            continue
+        item, = history['items']
         assert (item['start'], item['length'], item['tailFrames']) == (11520, 25200, 6000)
         padding = 1680 if fmt == 'xmeml' else 0
         assert item.get('paddingFrames', 0) == padding
@@ -160,5 +212,8 @@ def verify_selective_folder(browser, url, folder, lang, native):
         for frame in (17280, 23280):
             struct.pack_into('<ii', expected, frame * 8, 1 << 28, 1 << 27)
         assert (output / 'media/0002.wav').read_bytes()[44:] == expected
-    print('PASS selective folders', lang, '375px, fresh consent, 4 transfers and exact PCM32 echoes', flush=True)
+    if editable:
+        print('PASS editable XML', lang, '375px, fresh consent, reports, 2 transfers and exact PCM32 originals', flush=True)
+    else:
+        print('PASS selective folders', lang, '375px, fresh consent, 4 transfers and exact PCM32 echoes', flush=True)
     page.context.close()

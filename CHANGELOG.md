@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Keep compatible gain automation editable in desktop XML folders. Import
+  supported clip keyframes as track automation, review unsupported settings
+  and choose rendered audio when a receiving editor handles gain differently.
+  Keep exact audio trims when subtracting large FCPXML source timecodes.
+  Prevent one extra source sample after a split on a sample boundary in
+  Web Audio playback and offline mixes.
+
 - Deliver audio-only FCPXML, FCP 7 XML and loose OTIO Clip.1 or Clip.2
   folders on desktop. Open the processed timeline and editable cuts
   separately. Review full recordings, source handles and tail lengths

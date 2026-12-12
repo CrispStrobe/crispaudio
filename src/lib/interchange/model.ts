@@ -47,6 +47,9 @@ export interface CutContainer {
   audioAngle?: string;
 }
 export interface CutItem {
+  /** XML adapter only. Combined clip level in linear amplitude on the
+   * project clock. Readers move these keys to editable lanes before Apply. */
+  xmlGain?: GainPoint[];
   /** OTIO LinearTimeWarp. Duration is timeline time, input consumes duration × speed. */
   speed?: number;
   containerId?: number;

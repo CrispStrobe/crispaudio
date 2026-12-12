@@ -76,8 +76,8 @@ mute remain in place. **Add as new tracks** still creates one undoable edit.
 | Format | Editable settings | What to check |
 | --- | --- | --- |
 | OTIO and OTIOZ, Clip.1 and Clip.2 | Clip gain, independent linear, exponential and S-curve fades, track volume and gain automation | These values are CrispAudio metadata. Other editors may ignore or discard them. |
-| FCPXML 1.9–1.11 input, 1.10 output | Static clip gain, whole-clip mono/stereo mute, independent linear fades that do not overlap | Confirm fade shape and silence after relinking. Volume keyframes, container fades and partial ramps are omitted with warnings. |
-| FCP 7 XML v4/v5 input, v5 output | Static Audio Levels and matched linear crossfades | Stereo channel levels must agree. Independent fade edges and animated gain are omitted. |
+| FCPXML 1.9–1.11 input, 1.10 output | Static clip gain, whole-clip mono/stereo mute, independent linear fades that do not overlap, supported linear volume keys | Confirm fade shape, interpolation and silence after relinking. Unsupported curves, container fades and partial fade ramps trigger warnings. |
+| FCP 7 XML v4/v5 input, v5 output | Static Audio Levels, supported gain keys and matched linear crossfades | Stereo channel levels and keys must agree. Use a separate render for independent fades or automation on a transition. |
 | Desktop linked, consolidated or embedded AAF | Clip gain, zero gain, non-overlapping linear fades, track volume and linear gain points | [Check mute and automation in the receiving editor](#aaf-levels-and-fades). The PCM still contains muted sound. |
 
 When the fade-in and fade-out overlap, CrispAudio multiplies their
@@ -1020,8 +1020,8 @@ both the processed sound and the ability to slip or recut the original takes.
 
 Both processed XML formats multiply a constant fader into editable clip
 levels when the result fits. A printed clip already includes its input gain.
-A track with gain automation, pan, track effects or an out-of-range product
-becomes one stereo WAV. Connected sends, buses and ducking render together.
+By default, a track with gain automation, pan, track effects or an
+out-of-range product becomes one stereo WAV. Connected sends, buses and ducking render together.
 The dry XML retains supported clip controls. Track faders and automation do
 not transfer as live track controls. Check the dry edit's warnings before
 auditioning it, especially where the project was silent.
@@ -1036,6 +1036,44 @@ full scale, including unused passages, stop publication. Each WAV must fit
 standard RIFF. Combined WAVs are limited to 64 GiB, each edit to 512 media
 references and each text file to 8 MiB. The writer checks the staged audio
 and documents before publishing and leaves an existing folder intact.
+
+### Editable XML gain automation
+
+In an audio-only desktop XML review, select **Render affected clips, tracks
+and routing groups**. When an audible track has gain points, select
+**Keep compatible gain automation editable** to try clip keyframes in
+`Timeline`. Review the new file list and approve it again. Leave the option
+off for a rendered track if the receiving editor ignores keys or changes
+the sound. Ordinary cut exports and the separate `Originals` XML still
+omit track automation.
+
+- **Final Cut Pro XML** uses dB keys at source times. Two adjacent samples
+  mark each jump. Extra points reduce the difference between linear gain
+  and linear dB interpolation. Compatible linear edge fades stay separate.
+  A keyed level at or below −96 dB, including silence, or above +12 dB
+  requires a track render.
+- **Premiere and Resolve via FCP 7 XML** use Audio Levels in linear units.
+  Points must fit whole source frames. For a jump, the timeline splits
+  the clip at the exact frame, preserving the source offset on each side.
+  CrispAudio renders the track if the jump falls between sequence frames
+  or source samples, or if the split would break a link group. Zero
+  remains zero. Independent fades are in the media.
+- **Both** use the original project clock to compute gain at trim boundaries.
+  A clip render includes its own effects, gain and unsupported fades. The
+  track envelope and fader then apply once, including during the tail.
+  Check notices for tracks that required rendering. In `processing.json`,
+  `gainAutomation` lists the original track number, fader, points and
+  output counts. The logical count excludes duplicate stereo keys.
+  `gainFallback` lists automated tracks baked into WAVs.
+  A compatible automated edit can share just one recording with its
+  originals, with no additional WAV.
+
+On import, keep **Apply imported gain, fades and gain automation** enabled.
+CrispAudio places the combined levels on unity-fader tracks. Neighboring
+clips can move to separate tracks to keep each side of a jump independent.
+Changing a returned fader affects those new tracks. Keep the project for
+the original fader, exact step controls and curve handles. Compare
+`Timeline` with a reference mix before relying on the receiving editor.
 
 ### Optional OTIO converter and handles
 

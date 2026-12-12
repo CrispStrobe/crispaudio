@@ -1,7 +1,7 @@
 {
   "date": "2026-12-12",
   "profile": [
-    "IX-06f.1–4",
+    "IX-06f.1–5",
     "IX-09d.4"
   ],
   "platform": "Linux x86-64, generated material",
@@ -239,7 +239,31 @@
           "missing DIFAT extension",
           "PCM substitution"
         ],
-        "fixture": "--eight-gib"
+        "fixture": "--eight-gib",
+        "linkedRerun": {
+          "run": "https://github.com/CrispStrobe/crispaudio/actions/runs/48952198327/job/150561822938#step:14:1",
+          "commit": "efbcb6877c1e522222ccb5a970e6b36d1ab93a8a",
+          "browser": {
+            "scanned": 8589934592,
+            "maxSlice": 1048576,
+            "projectCharacters": 2734
+          },
+          "negativeControls": [
+            "range-lock FAT",
+            "incoming lock pointer",
+            "range-lock contents",
+            "duplicate FAT reference",
+            "missing DIFAT extension",
+            "PCM substitution"
+          ],
+          "seconds": {
+            "writeAndVerify": 53.026,
+            "cfb": 10.715,
+            "pyaaf2": 9.949,
+            "craft": 8.835,
+            "extractAndHash": 144.742
+          }
+        }
       }
     ]
   },

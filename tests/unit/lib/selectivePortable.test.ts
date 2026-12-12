@@ -207,3 +207,133 @@ it('reports an unsupported XML clock via the translated grid message', () => {
   project.frameRate = 25.25;
   expect(() => review('xmeml')).toThrow('otio.portableGrid');
 });
+
+it.each(['fcpxml', 'xmeml'] as const)('delivers one WAV and the two sides of a cut at a jump in %s', format => {
+  const {project, sources, track, first, next, review} = fixture();
+  first.effects = [];
+  track.volume = .8;
+  track.automation = [{time: 0, value: .5, curve: 'step'}, {time: .6, value: 1}, {time: 1, value: .5}];
+  const before = structuredClone(project);
+  const plan = reviewSelectivePortable(project, sources, format, 'en', signal, 'editable');
+  expect(plan.files).toHaveLength(1);
+  expect(plan.renders.items).toHaveLength(0);
+  expect(plan.renders.foldedFaders).toBeUndefined();
+  expect(plan.renders.gainAutomation).toMatchObject([{track: 1, volume: .8, splits: 0}]);
+  expect(plan.originals).not.toContain('<keyframe');
+  const [a, b] = (format === 'xmeml' ? openXmeml : openFcpxml)(plan.timeline).read(0).tracks;
+  expect(a.clips[0].sourceOffset).toBeCloseTo(first.sourceOffset, 12);
+  expect(b.clips[0].sourceOffset).toBeCloseTo(next.sourceOffset, 12);
+  expect(a.mix?.automation.at(-1)?.value).toBeCloseTo(.2, 12);
+  expect(a.mix?.automation.at(-1)?.time).toBe(.6);
+  expect(b.mix?.automation[0].value).toBeCloseTo(.8, 12);
+  expect(b.mix?.automation[0].time).toBe(.6);
+  expect(b.mix?.automation.at(-1)?.value).toBeCloseTo(.6, 12);
+  expect(review(format).renders.items.map(i => i.mode)).toEqual(['track']);
+  expect(project).toEqual(before);
+});
+
+it('preserves the exact input phase when normalizing a nearly aligned timeline position', () => {
+  const {project, sources, track, first} = fixture();
+  track.automation = [{time: 0, value: .8}];
+  Object.assign(first, {startTime: .12 + 8e-10, duration: .4, sourceOffset: .08, effects: [],
+    sourceClock: {sourceId: first.sourceId, sourceRate: 25, sourceStart: 3600}});
+  const result = reviewSelectivePortable(project, sources, 'fcpxml', 'en', signal, 'editable');
+  const cuts = openFcpxml(result.timeline).read(0);
+  expect(cuts.tracks[0].clips[0].sourceOffset).toBe(.08);
+});
+
+it.each([44100, 48000])('distinguishes a split from another use of the same window at %i Hz', hz => {
+  const {project, sources, track, first} = fixture();
+  project.sampleRate = hz;
+  Object.assign(first, {startTime: .12, duration: .68, sourceOffset: .08, gain: .25, effects: []});
+  track.segments = [first];
+  track.automation = [{time: 0, value: 1, curve: 'step'}, {time: .4, value: .8}];
+  project.tracks.push({...track, id: 'b', segments: [{...first, id: 'other', trackId: 'b',
+    startTime: .4, duration: .4, sourceOffset: .36, gain: .4}], automation: [{time: 0, value: 1}]});
+  const result = reviewSelectivePortable(project, sources, 'xmeml', 'en', signal, 'editable');
+  const wet = openXmeml(result.timeline).read(0);
+  const pair = wet.tracks.filter(t => t.clips[0].startTime === .4);
+  expect(pair.map(t => t.clips[0].sourceOffset)).toEqual([.36, .36]);
+  expect(pair.map(t => t.mix?.automation[0].value).sort()).toEqual([.2, .4]);
+});
+
+it.each(['fcpxml', 'xmeml'] as const)('reports unsafe %s key products without reducing the original gain', format => {
+  const {project, sources, track, first} = fixture();
+  track.volume = 2;
+  track.automation = [{time: 0, value: 1}, {time: .4, value: 2}];
+  first.effects = [];
+  first.gain = 2;
+  const plan = reviewSelectivePortable(project, sources, format, 'de', signal, 'editable');
+  expect(plan.renders.gainFallback).toEqual([1]);
+  expect(plan.renders.items[0]).toMatchObject({mode: 'track', inputs: [{volume: 2, automation: [
+    {value: 1}, {value: 2}]}]});
+  expect(plan.timeline).not.toContain('<keyframe');
+  expect(plan.warnings.join(' ')).toContain('Spuren 1');
+});
+
+it('keeps a true mute in xmeml but refuses to replace it with finite dB in FCPXML', () => {
+  const {project, sources, track, first} = fixture();
+  first.effects = [];
+  track.automation = [{time: 0, value: .5, curve: 'step'}, {time: .4, value: 0}];
+  const modern = reviewSelectivePortable(project, sources, 'fcpxml', 'en', signal, 'editable');
+  expect(modern.renders.gainFallback).toEqual([1]);
+  const classic = reviewSelectivePortable(project, sources, 'xmeml', 'en', signal, 'editable');
+  expect(classic.renders.items).toHaveLength(0);
+  expect(classic.timeline).toContain('<value>0</value>');
+});
+
+it('keeps gain editable after printing a voice, through its echo and its overlap with a second cut', () => {
+  const {project, sources, track} = fixture();
+  track.volume = .8;
+  track.automation = [{time: 0, value: .5, curve: 'step'}, {time: .64, value: .25}];
+  for (const format of ['fcpxml', 'xmeml'] as const) {
+    const plan = reviewSelectivePortable(project, sources, format, 'en', signal, 'editable');
+    expect(plan.renders.items.map(i => i.mode)).toEqual(['clip']);
+    const wet = (format === 'xmeml' ? openXmeml : openFcpxml)(plan.timeline).read(0);
+    const first = wet.tracks.find(t => t.clips[0].startTime === .04)!;
+    expect(first.mix?.automation[0].value).toBeCloseTo(.4, 12);
+    expect(wet.tracks.filter(t => t.mix?.automation.some(p => p.time === .64 && Math.abs(p.value - .2) < 1e-12)))
+      .toHaveLength(2);
+  }
+});
+
+it('renders a jump at frame 3 of 24 when it falls halfway through a 44.1 kHz source sample', () => {
+  const {project, sources, track, first, src} = fixture();
+  Object.assign(project, {frameRate: 24, duration: .5, markers: []});
+  sources.set(src.id, {...src, sampleRate: 44100, buffer: recallFixture(44100, 1).make(88200)});
+  Object.assign(first, {startTime: 0, sourceOffset: 0, duration: .5, effects: []});
+  track.segments = [first];
+  track.automation = [{time: 0, value: .8, curve: 'step'}, {time: .125, value: .5}];
+  const plan = reviewSelectivePortable(project, sources, 'xmeml', 'en', signal, 'editable');
+  expect(plan.renders.gainFallback).toEqual([1]);
+  expect(plan.renders.items.map(r => r.mode)).toEqual(['track']);
+  expect(openXmeml(plan.originals).read(0).tracks[0].clips).toHaveLength(1);
+  track.automation[1].time = .25;
+  expect(reviewSelectivePortable(project, sources, 'xmeml', 'en', signal, 'editable')
+    .renders.gainAutomation).toMatchObject([{splits: 1}]);
+});
+
+it('prints a linked xmeml strip if a jump would multiply its link group', () => {
+  const {project, sources, track, first, next} = fixture();
+  first.effects = [];
+  first.linkGroup = next.linkGroup = 'pair';
+  track.automation = [{time: 0, value: .8, curve: 'step'}, {time: .4, value: .5}];
+  const xml = reviewSelectivePortable(project, sources, 'xmeml', 'en', signal, 'editable');
+  expect(xml.renders.gainFallback).toEqual([1]);
+  expect(xml.renders.items.map(r => r.mode)).toEqual(['track']);
+  const dry = openXmeml(xml.originals).read(0).tracks[0].clips;
+  expect(dry[0].linkGroup).toBeTruthy();
+  expect(dry[0].linkGroup).toBe(dry[1].linkGroup);
+  const modern = reviewSelectivePortable(project, sources, 'fcpxml', 'en', signal, 'editable');
+  expect(modern.renders.gainAutomation).toMatchObject([{track: 1, splits: 0}]);
+});
+
+it('renders an entire strip when guards and subdivisions would exceed the per-clip key budget', () => {
+  const {project, sources, track, first} = fixture();
+  first.effects = [];
+  track.automation = Array.from({length: 1000}, (_, i) => ({time: (1920 + 24 * i) / rate, value: i % 2 ? 1 : .2}));
+  const plan = reviewSelectivePortable(project, sources, 'fcpxml', 'en', signal, 'editable');
+  expect(plan.renders.gainFallback).toEqual([1]);
+  expect(plan.renders.gainAutomation).toBeUndefined();
+  expect(plan.renders.items.map(r => r.mode)).toEqual(['track']);
+});

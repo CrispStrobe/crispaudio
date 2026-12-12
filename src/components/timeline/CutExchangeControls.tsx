@@ -186,6 +186,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [originalSpeed, setOriginalSpeed] = useState(false);
   const [processing, setProcessing] = useState<ReturnType<typeof processingReview>>();
   const [selective, setSelective] = useState(false);
+  const [xmlGain, setXmlGain] = useState<'render' | 'editable'>();
   const [renderSession, setRenderSession] = useState<{signal: AbortSignal; assets: AudioSource[]}>();
   const renders = renderSession?.assets ?? [];
   const [hasSpeed, setHasSpeed] = useState(false);
@@ -283,6 +284,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setAllowSpeed(false);
     setOriginalSpeed(false);
     setSelective(false);
+    setXmlGain(undefined);
     setProcessing(undefined);
     setRenderSession(undefined);
     setHasSpeed(false);
@@ -583,7 +585,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   }
 
   async function preview(format: ExportFormat, laneIndex?: number, mode: AafLevels = 'separate',
-    originals = false, render = false) {
+    originals = false, render = false, gain: 'render' | 'editable' = 'render') {
     reset();
     setSchema(format);
     setAafLevels(mode);
@@ -597,6 +599,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       assets: [...sources.values()].filter(src => speedIds.has(src.id) && !src.filePath)});
     setOriginalSpeed(originals);
     setSelective(render);
+    if (desktop && render && (format === 'fcpxml' || format === 'xmeml') &&
+        project.tracks.some(t => !t.muted && t.segments.length && t.automation?.length)) setXmlGain(gain);
     const summary = {
       name: project.name, fps: project.frameRate ?? 25, dropFrame: !!project.sequenceDropFrame,
       start: project.sequenceStartSeconds ?? 0,
@@ -656,10 +660,11 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       } else if (format === 'hierarchy') {
         setOutput({...summary, ...writeFcpxmlHierarchy(project, sources, language)});
       } else if (desktop && render && portableFormat(format)) {
-        const result = reviewSelectivePortable(project, sources, format, language, token.signal);
+        const result = reviewSelectivePortable(project, sources, format, language, token.signal, gain);
         const {name, tracks, clips, markers} = result;
         const warnings = [t('otio.portableRenderPrivacy'),
-          t(result.format === 'otio' ? 'otio.portableRenderOtio' : 'otio.portableRenderXml'),
+          t(result.format === 'otio' ? 'otio.portableRenderOtio'
+            : gain === 'editable' ? 'otio.portableEditableXml' : 'otio.portableRenderXml'),
           ...result.warnings, ...(result.speed ? [t('otio.aafRenderSpeed')] : [])];
         setOutput({...summary, name, tracks, clips, markers, text: '', warnings,
           folder: {review: result, signal: token.signal, id: crypto.randomUUID()}});
@@ -742,7 +747,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       otioz: output.archive && {bytes: output.archive.size, zip64: output.archive.zip64, files: output.archive.files,
         fullRecordings: true, sampleFormat: 'float32', warning: t('otio.otiozPrivacy')},
       portableDelivery: pair && {
-        timeline: 'Timeline.' + pair.extension, originals: 'Originals.' + pair.extension, originalTracks: pair.originalTracks,
+        xmlGain, timeline: 'Timeline.' + pair.extension, originals: 'Originals.' + pair.extension, originalTracks: pair.originalTracks,
         files: pair.files, handles: pair.handles, wavBytes: pair.size, fullRecordings: true, sampleFormat: 'pcm32',
         history: 'processing.json', references: pair.format === 'otio' ? 'relative' : 'absolute', warning: renderNote,
       },
@@ -1027,6 +1032,14 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       {processing && <ProcessingReview key={[schema, aafLevels, originalSpeed, selective].join('-')}
         analysis={processing} note={renderNote} rendered={renderHistory} disabled={busy} selected={selective}
         onChange={value => void preview(schema, undefined, aafLevels, false, value)}/>}
+      {xmlGain && <div className="space-y-1">
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" disabled={busy} checked={xmlGain === 'editable'}
+            onChange={e => void preview(schema, undefined, aafLevels, false, true, e.target.checked ? 'editable' : 'render')}/>
+          {t('otio.editableXmlGain')}
+        </label>
+        <p className="text-sm text-gray-300">{t('otio.editableXmlNote')}</p>
+      </div>}
       {!originalSpeed && !selective && schema !== 'otioz1' && schema !== 'otioz2' && schema !== 'edl' && renders.length > 0 && renderSession &&
         <RenderedWavs assets={renders} disabled={busy} signal={renderSession.signal}
           setBusy={setBusy} onError={() => setError(t('otio.saveError'))}/>}

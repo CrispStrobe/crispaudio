@@ -339,7 +339,10 @@ Relink sources and review omissions before exporting OTIO Clip.1/Clip.2,
 xmeml v5 or FCPXML 1.10. For audio-only desktop sessions, [render affected
 audio](docs/DELIVERY.md#render-affected-audio-for-xml-and-loose-otio) to
 deliver the processed timeline and editable originals as two files sharing
-one WAV folder. This includes full recordings and unused passages. The
+one WAV folder. This includes full recordings and unused passages. For XML,
+select [**Keep compatible gain automation editable**](docs/DELIVERY.md#editable-xml-gain-automation)
+to export clip keyframes. Leave it off for a rendered stereo track when
+the receiving editor's volume behavior is unknown. The
 [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 distinguishes local tests from pending commercial editor checks. **Review Export** plays the actual saved file and
 shows its audio measurements and file information.

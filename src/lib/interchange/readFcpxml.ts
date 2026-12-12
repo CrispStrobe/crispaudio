@@ -4,6 +4,7 @@ import { readFcpxVolume, trimFcpxVolume } from './fcpxmlLevels';
 import type { CutContainer, CutItem, CutKind, CutMedia, CutTimeline, CutTrack } from './model';
 import { supportsDropFrame } from './xmemlTime';
 import { children, preflight } from './xmlPreflight';
+import { restoreXmlGain } from './xmlGain';
 
 const epsilon = 1e-9;
 const maxSeconds = 7 * 86400;
@@ -139,6 +140,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
     const warnings = new Set<string>();
     const assets: string[] = [];
     let canReturn = true;
+    let keyframed = false;
     function levelWarning(en: string, de: string) {
       canReturn = false;
       warn(en, de);
@@ -528,6 +530,12 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
             startTime: at + left, sourceOffset: local - media.sourceStart! + left, duration: duration - left - right,
           };
           if (isAudio) {
+            // Subtracting a long timecode can leave an aligned sample
+            // fractionally early, incorrectly selecting the resampler.
+            if (media.sampleRate) {
+              const aligned = Math.round(cut.sourceOffset * media.sampleRate) / media.sampleRate;
+              if (Math.abs(aligned - cut.sourceOffset) <= epsilon) cut.sourceOffset = aligned;
+            }
             const config = component ?? el;
             if (config.hasAttribute('outCh') || (component && (
                 children(component).some(c => !['adjust-volume', 'mute'].includes(c.tagName)) ||
@@ -553,7 +561,11 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
                 muted = true;
               }
             }
-            const volume = adjustment && readFcpxVolume(adjustment, duration, charge, levelWarning, fail);
+            const volume = adjustment && readFcpxVolume(adjustment, duration, charge, levelWarning, fail, local);
+            if (volume?.keys) {
+              keyframed = true;
+              canReturn = false;
+            }
             trimFcpxVolume(cut, volume, left, right, scope.gain, muted, levelWarning, fail);
           }
           add(kind, lane, role, active, media, cut);
@@ -655,6 +667,11 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
         if (graph.angleDefinitions.length) readProject(index, graph.angleDefinitions);
         result.fcpxmlHierarchy = {template: graph.text, assets};
       } catch { /* The Delivery review offers only flat export. */ }
+    }
+    if (keyframed) {
+      restoreXmlGain(result, warn);
+      warn('Check volume interpolation in Final Cut against a reference mix.',
+        'Pegelverlauf in Final Cut mit einer Referenzmischung vergleichen.');
     }
     result.warnings = [...warnings];
     return result;

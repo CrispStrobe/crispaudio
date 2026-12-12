@@ -38,6 +38,19 @@ import { applyDistortion } from '../effects/Distortion';
 import { createBitCrush } from '../effects/BitCrush';
 import { createEQ } from '../effects/Filter';
 
+// A trim just above an integer frame (e.g. 0.28 × 48000) can play
+// one extra sample in Chromium. Bound an aligned grain on the context
+// clock as well. The stop is upstream of inserts, so their tails survive.
+function startClip(node: AudioBufferSourceNode, hz: number, when: number, offset: number, duration: number) {
+  node.start(when, offset, duration);
+  if (!Number.isFinite(hz) || node.buffer?.sampleRate !== hz) return;
+  const end = (when + duration) * hz;
+  const aligned = (frame: number) => Math.abs(frame - Math.round(frame)) <=
+    8 * Number.EPSILON * Math.max(1, frame);
+  if (aligned(when * hz) && aligned(offset * hz) && aligned(duration * hz))
+    node.stop(Math.round(end) / hz);
+}
+
 // ── TimelineEngine ────────────────────────────────────────────────────────────
 
 export class TimelineEngine {
@@ -282,7 +295,7 @@ export class TimelineEngine {
     const output = engine.applyEffects(ctx, gain, clip.effects, undefined, clip.startTime);
     const fade = ctx.createGain(); output.connect(fade);
     engine.applyFade(fade, clip, 0, 0); fade.connect(ctx.destination);
-    input.start(0, clip.sourceOffset, clip.duration);
+    startClip(input, ctx.sampleRate, 0, clip.sourceOffset, clip.duration);
     return ctx.startRendering();
   }
 
@@ -490,7 +503,7 @@ export class TimelineEngine {
           const bufSrc = ctx.createBufferSource();
           bufSrc.buffer = source.buffer;
           bufSrc.connect(segGain);
-          bufSrc.start(contextStartTime, bufferOffset, playDuration);
+          startClip(bufSrc, ctx.sampleRate, contextStartTime, bufferOffset, playDuration);
           this.activeSources.push(bufSrc);
         }
       }
@@ -679,7 +692,7 @@ export class TimelineEngine {
 
         fadeGain.connect(trackFade);
 
-        bufSrc.start(scheduleAt, bufferOffset, playDuration);
+        startClip(bufSrc, offCtx.sampleRate, scheduleAt, bufferOffset, playDuration);
 
         // Offline rendering has not started: wall-clock yields cannot shift audio.
         // Bound multi-segment setup tasks without delaying inexpensive graphs.

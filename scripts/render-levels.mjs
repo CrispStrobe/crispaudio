@@ -12,6 +12,7 @@ import {writeFcpxml} from '../src/lib/interchange/writeFcpxml.ts';
 import {writeXmeml} from '../src/lib/interchange/writeXmeml.ts';
 import {aafWarnings, fromAaf, toAaf} from '../src/lib/interchange/aaf.ts';
 import {projectCuts} from '../src/lib/interchange/projectCuts.ts';
+import {reviewSelectivePortable} from '../src/lib/interchange/selectivePortable.ts';
 
 function base64(bytes) {
   let raw = '';
@@ -19,7 +20,39 @@ function base64(bytes) {
   return btoa(raw);
 }
 
-export async function exchange({project, wav, name, linkedPath}) {
+async function editableXml(project, sources, format, ctx) {
+  // Silence has no finite dB representation. Isolate that cut so a
+  // full-track print cannot make the automation test pass by accident.
+  const [track] = project.tracks;
+  const tracks = [
+    {...track, segments: track.segments.filter(c => c.gain !== 0)},
+    {...track, id: 'silent', name: 'Mute', volume: 1, automation: [],
+      segments: track.segments.filter(c => !c.gain).map(c => ({...c, trackId: 'silent'}))},
+  ];
+  const signal = new AbortController().signal;
+  const plan = reviewSelectivePortable({...project, tracks}, sources, format, 'en', signal, 'editable');
+  const {gainAutomation, items} = plan.renders;
+  if (gainAutomation?.length !== 1 || gainAutomation[0].splits !== (format === 'xmeml' ? 2 : 0) ||
+      items.some(r => r.mode !== 'clip')) throw Error('Expected editable XML gain');
+  const files = plan.files.map(file => new Uint8Array(file.size));
+  await plan.stream(signal, (number, offset, block) => files[number - 1].set(new Uint8Array(block), offset));
+  const {text, paths} = await window.publishXml(format, project.sampleRate, plan.timeline, plan.originals,
+    plan.history, files.map(base64));
+  // Render only the delivered PCM, including xmeml's two printed fades.
+  const published = new Map();
+  for (const [index, filePath] of paths.entries()) {
+    const buffer = await ctx.decodeAudioData(files[index].buffer);
+    const id = plan.files[index].name;
+    published.set(id, {id, name: id, filePath, buffer, sampleRate: buffer.sampleRate,
+      duration: buffer.duration, channels: buffer.numberOfChannels});
+  }
+  const cuts = (format === 'fcpxml' ? openFcpxml(text) : openXmeml(text)).read(0);
+  if (cuts.tracks.reduce((n, t) => n + (t.mix?.automation.length ?? 0), 0) !== gainAutomation[0].keyframes)
+    throw Error('Lost editable XML points');
+  return {text, sources: published, cuts, warnings: [...plan.warnings, ...cuts.warnings]};
+}
+
+export async function exchange({project, wav, name, linkedPath, xml}) {
   const ctx = new OfflineAudioContext(2, 1, project.sampleRate);
   const input = Uint8Array.from(atob(wav), c => c.charCodeAt(0));
   const buffer = await ctx.decodeAudioData(input.buffer);
@@ -29,10 +62,11 @@ export async function exchange({project, wav, name, linkedPath}) {
   }]]);
   const clean = {...project, tracks:[], duration:0, minimumDuration:0};
   const results = {};
-  const targets = ['fcpxml', 'xmeml', 'Clip.1', 'Clip.2', 'OTIOZ-Clip.1', 'OTIOZ-Clip.2'];
-  if (linkedPath) targets.push('aaf', 'combined');
+  const targets = xml ? [xml + '-editable'] : ['fcpxml', 'xmeml', 'Clip.1', 'Clip.2', 'OTIOZ-Clip.1', 'OTIOZ-Clip.2'];
+  if (linkedPath && !xml) targets.push('aaf', 'combined');
   for (const target of targets) {
     const engine = new TimelineEngine(ctx);
+    let media = sources;
     let text, cuts, warnings, archive, restored;
     if (target.startsWith('OTIOZ-')) {
       const signal = new AbortController().signal;
@@ -50,6 +84,8 @@ export async function exchange({project, wav, name, linkedPath}) {
       const edit = await window.exchangeAaf(JSON.stringify(toAaf(inputCuts, mode)), target);
       warnings = aafWarnings(inputCuts, 'en', mode);
       cuts = fromAaf(edit, '');
+    } else if (xml) {
+      ({text, warnings, cuts, sources: media} = await editableXml(project, sources, xml, ctx));
     } else if (target === 'fcpxml') {
       ({text, warnings} = writeFcpxml(projectCuts(project, sources)));
       cuts = openFcpxml(text).read(0);
@@ -63,8 +99,8 @@ export async function exchange({project, wav, name, linkedPath}) {
       cuts = readOtio(text);
     }
     if (!restored) {
-      engine.setSources(sources);
-      restored = applyCuts(cuts, clean, sources, matchCutMedia(cuts, clean, sources));
+      engine.setSources(media);
+      restored = applyCuts(cuts, clean, media, matchCutMedia(cuts, clean, media));
     }
     const rendered = await engine.renderMixRange(restored, 0, 2);
     const pcm = [];

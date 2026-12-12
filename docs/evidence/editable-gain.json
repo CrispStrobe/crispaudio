@@ -1,0 +1,147 @@
+{
+  "profile": "IX-09e.2",
+  "date": "2026-12-12",
+  "platform": "Linux x86-64, synthetic audio",
+  "versions": {
+    "playwright": "1.62.0",
+    "opentimelineio": "0.18.1",
+    "otio-fcp-adapter": "1.0.0",
+    "chromium": "158.0.8127.0",
+    "node": "v24.24.0",
+    "rust": "rustc 1.95.0 (59807616e 2026-04-14)"
+  },
+  "pairedXml": {
+    "script": "scripts/verify-selective-portable.py",
+    "projectRateHz": 48000,
+    "sourceRatesHz": [
+      44100,
+      48000
+    ],
+    "frameRate": 25,
+    "originalCuts": 12,
+    "tailFrames": 6000,
+    "trailingSilenceFrames": 1680,
+    "maximumAbsoluteSampleError": 1e-06,
+    "reference": "Streaming mix before export, padded to the end of the final picture frame. Reference.wav is its PCM32 representation.",
+    "controls": "Independent XML parser checked each gain window including both endpoints. Optional FCPXML 1.10 DTD enabled. The dB calculation simulates an alternative interpolation law.",
+    "results": {
+      "fcpxml-editable": {
+        "input": "linked",
+        "frames": 67200,
+        "peakAbsoluteSampleError": 4.470348358154297e-08,
+        "peakTail": 0.031687501817941666,
+        "wavs": 8,
+        "renders": 6,
+        "originalTracksWithKeys": [
+          7,
+          8,
+          9,
+          11
+        ],
+        "gainFallback": [
+          10
+        ],
+        "logicalKeys": 267,
+        "physicalKeys": 267,
+        "pointsAfterApply": 267,
+        "splits": 0,
+        "referenceWavSha256": "62ffa6ab5e1ff12566fa34d290f75ae74bb13be48de29f030d270cb774b6b57e",
+        "simulatedLinearDbPeakGainError": 9.838187300825751e-06
+      },
+      "xmeml-editable": {
+        "input": "resident",
+        "frames": 67200,
+        "peakAbsoluteSampleError": 4.470348358154297e-08,
+        "peakTail": 0.031687501817941666,
+        "wavs": 10,
+        "renders": 8,
+        "originalTracksWithKeys": [
+          7,
+          8,
+          9
+        ],
+        "gainFallback": [
+          10,
+          11
+        ],
+        "logicalKeys": 9,
+        "physicalKeys": 12,
+        "pointsAfterApply": 9,
+        "splits": 1,
+        "referenceWavSha256": "62ffa6ab5e1ff12566fa34d290f75ae74bb13be48de29f030d270cb774b6b57e"
+      }
+    }
+  },
+  "webAudio": {
+    "script": "scripts/verify-level-renders.py --native aaf/target/debug/examples/exchange",
+    "reference": "Independent sample equations. Ordinary XML exchanges scalar settings. Both editable XML profiles, both AAF modes and both loose and packed OTIO schemas include a step 40 ms into a fade. The split xmeml clip must stop on the first silent sample at 0.88 s.",
+    "maximumAbsoluteSampleError": 1e-05,
+    "returns": 30,
+    "totalStereoFrames": 3762000,
+    "ratesHz": {
+      "44100": {
+        "stereoFramesPerReturn": 88200,
+        "peakAbsoluteSampleError": {
+          "fcpxml": 8.672070342385929e-08,
+          "xmeml": 0.0,
+          "Clip.1": 9.28332205551996e-08,
+          "Clip.2": 9.28332205551996e-08,
+          "OTIOZ-Clip.1": 9.28332205551996e-08,
+          "OTIOZ-Clip.2": 9.28332205551996e-08,
+          "aaf": 9.28332205551996e-08,
+          "combined": 1.6269635183530085e-07,
+          "fcpxml-editable": 1.7477186761705177e-07,
+          "xmeml-editable": 1.6269635183530085e-07
+        }
+      },
+      "48000": {
+        "stereoFramesPerReturn": 96000,
+        "peakAbsoluteSampleError": {
+          "fcpxml": 1.0624062268815848e-07,
+          "xmeml": 0.0,
+          "Clip.1": 1.3842322613144553e-07,
+          "Clip.2": 1.3842322613144553e-07,
+          "OTIOZ-Clip.1": 1.3842322613144553e-07,
+          "OTIOZ-Clip.2": 1.3842322613144553e-07,
+          "aaf": 1.3842322613144553e-07,
+          "combined": 7.506772298909725e-08,
+          "fcpxml-editable": 2.079848200053913e-07,
+          "xmeml-editable": 2.0787864921101296e-07
+        }
+      },
+      "96000": {
+        "stereoFramesPerReturn": 192000,
+        "peakAbsoluteSampleError": {
+          "fcpxml": 1.5771171699152653e-07,
+          "xmeml": 0.0,
+          "Clip.1": 1.3063972194304885e-07,
+          "Clip.2": 1.3063972194304885e-07,
+          "OTIOZ-Clip.1": 1.3063972194304885e-07,
+          "OTIOZ-Clip.2": 1.3063972194304885e-07,
+          "aaf": 1.3063972194304885e-07,
+          "combined": 3.496650606282792e-07,
+          "fcpxml-editable": 1.8221908248960972e-07,
+          "xmeml-editable": 1.7026613931270251e-07
+        }
+      }
+    }
+  },
+  "productionUi": {
+    "script": "scripts/verify-exchange-browser.py",
+    "locales": [
+      "en",
+      "de"
+    ],
+    "width": 375,
+    "editableXmlTransfers": 4,
+    "verifiedOriginalStereoFramesEach": 240000,
+    "renderWavsEach": 0,
+    "approvalReset": true,
+    "pickerAndIpc": "simulated",
+    "publication": "native Rust queue"
+  },
+  "excluded": [
+    "Commercial editor imports, playback and returns",
+    "Physical storage and native picker acceptance"
+  ]
+}
