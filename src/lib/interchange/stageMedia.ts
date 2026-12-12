@@ -115,7 +115,7 @@ export async function chooseCutMedia(
 function bindCutImport(review: CutReview, audioOnly: boolean, keepLevels = true) {
   const { project, cuts } = review;
   const selected = audioOnly ? {
-    ...cuts,
+    ...cuts, captions: undefined,
     tracks: cuts.tracks.filter(t => t.kind === 'Audio'),
     media: cuts.media.filter(m => m.kind === 'Audio'),
   } : cuts;
@@ -151,10 +151,11 @@ function bindCutImport(review: CutReview, audioOnly: boolean, keepLevels = true)
   return {edit, project: video === project.video ? project : {...project, video}, sources, bindings};
 }
 
-export function assembleCutImport(review: CutReview, audioOnly: boolean, keepLevels = true, keepHierarchy = true) {
+export function assembleCutImport(review: CutReview, audioOnly: boolean, keepLevels = true, keepHierarchy = true,
+  keepCaptions = true) {
   const {edit, project, sources, bindings} = bindCutImport(review, audioOnly, keepLevels);
   const complete = audioOnly || !keepLevels || !keepHierarchy ? {...edit, fcpxmlHierarchy: undefined} : edit;
-  const next = applyCuts(complete, project, sources, bindings);
+  const next = applyCuts(keepCaptions ? complete : {...complete, captions: undefined}, project, sources, bindings);
   return {project: next, sources: sources.size === review.sources.size ? review.sources : sources};
 }
 

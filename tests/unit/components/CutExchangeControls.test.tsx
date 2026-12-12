@@ -1848,3 +1848,45 @@ it('keeps identities in source order when a path-based RF64 take is picked befor
     expect(screen.queryByText('otio.aafPublishEmbedded')).toBeNull();
   } finally {vi.unstubAllGlobals();}
 });
+
+it('adds picture and captions in one Undo step and resets text sharing after a format change', async () => {
+  const before = useProjectStore.getState().project;
+  const xml = `<fcpxml version="1.10"><resources><format id="f" frameDuration="1/25s"/>
+    <asset id="v" name="Film" hasVideo="1" duration="2s">
+      <media-rep src="file:///Camera.mov"/></asset></resources>
+    <project name="Subtitles"><sequence format="f" duration="2s"><spine>
+      <asset-clip ref="v" duration="2s"><caption lane="1" offset="1s" duration="1/25s">
+        <text>Private line</text></caption></asset-clip>
+    </spine></sequence></project></fcpxml>`;
+  open.mockResolvedValueOnce('/picked.mov');
+  invoke.mockResolvedValueOnce({duration: 2, channels: 0, has_video: true, sample_rate: 48000});
+  saveText.mockResolvedValue(undefined);
+  render(<CutExchangeControls desktop/>);
+  fireEvent.change(document.querySelector('input[accept=".fcpxml"]')!, {target: {files: [
+    {size: xml.length, text: async () => xml},
+  ]}});
+  await screen.findByText('Subtitles');
+  expect(screen.getByLabelText('otio.keepCaptions')).toBeChecked();
+  fireEvent.click(screen.getByRole('button', {name: /otio.locate/}));
+  await screen.findByText('/picked.mov');
+  fireEvent.click(button('otio.apply'));
+  const imported = useProjectStore.getState().project;
+  expect(imported.video?.captions?.cues[0]).toMatchObject({start: 1, end: 1.04, text: 'Private line'});
+  expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
+  act(() => useProjectStore.temporal.getState().undo());
+  expect(useProjectStore.getState().project).toBe(before);
+  act(() => useProjectStore.temporal.getState().redo());
+  expect(useProjectStore.getState().project).toBe(imported);
+
+  fireEvent.click(button('delivery.reviewCuts'));
+  selectFormat('fcpxml');
+  fireEvent.click(screen.getByLabelText('otio.includeCaptions'));
+  fireEvent.click(button('otio.saveFcpx'));
+  expect(saveText.mock.calls[0][0]).toContain('<text>Private line</text>');
+  selectFormat('Clip.1');
+  expect(screen.queryByLabelText('otio.includeCaptions')).toBeNull();
+  selectFormat('fcpxml');
+  expect(screen.getByLabelText('otio.includeCaptions')).not.toBeChecked();
+  fireEvent.click(button('otio.saveFcpx'));
+  expect(saveText.mock.calls[1][0]).not.toContain('Private line');
+});

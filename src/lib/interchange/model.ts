@@ -73,7 +73,14 @@ export interface CutTrack {
   enabled: boolean;
   clips: CutItem[];
 }
+export interface CutCaption {
+  start: number;
+  end: number;
+  text: string;
+}
 export interface CutTimeline {
+  /** Flat FCPXML only. One visible, plain text lane on the picture clock. */
+  captions?: CutCaption[];
   /** Restricted return graph. Asset IDs parallel media, including both parts of one A/V source. */
   fcpxmlHierarchy?: {template: string; assets: string[]};
   containers?: CutContainer[];

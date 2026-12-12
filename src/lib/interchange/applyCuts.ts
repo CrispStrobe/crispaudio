@@ -6,6 +6,8 @@ import type { CutItem, CutKind, CutTimeline } from './model';
 import {validCutAudio, validCutMix} from './audioLevels';
 import type {PreparedSpeed} from './otioSpeed';
 import { fitsDissolve } from './dissolves';
+import {TITLE_PRESETS} from '../graphics';
+import {validCaptions} from './fcpxmlCaptions';
 
 interface Choice {
   id: string;
@@ -61,7 +63,7 @@ export function matchCutMedia(cuts: CutTimeline, project: TimelineProject, sourc
 
 /** Keep a graph only when it describes the complete destination edit. */
 export function canRetainFcpxHierarchy(cuts: CutTimeline, project: TimelineProject) {
-  return !!cuts.fcpxmlHierarchy && !project.tracks.some(t => t.segments.length) &&
+  return !!cuts.fcpxmlHierarchy && !cuts.captions?.length && !project.tracks.some(t => t.segments.length) &&
     !videoClips(project.video).length && !project.video?.tracks?.length &&
     !project.markers?.length && !project.sections?.length &&
     (project.minimumDuration ?? 0) <= cuts.duration &&
@@ -169,6 +171,16 @@ export function applyCuts(
     if (!validPictureTracks(video) || validateVideoClips(clips, video.duration, video.sources)) {
       throw new Error('otio.invalidVideo');
     }
+  }
+
+  if (cuts.captions?.length) {
+    if (!video || video.captions || video.locked) throw new Error('otio.captionUnavailable');
+    if (!validCaptions(cuts)) throw new Error('otio.bounds');
+    video = {...video, captions: {
+      id: crypto.randomUUID(), name: cuts.name || 'FCPXML', visible: true, locked: false, rippleEnabled: true,
+      style: {...TITLE_PRESETS.caption}, burnIn: false,
+      cues: cuts.captions.map(({start, end, text}) => ({id: crypto.randomUUID(), start, end, text})),
+    }};
   }
 
   const next: TimelineProject = {

@@ -1,4 +1,5 @@
-import type {CutItem, CutMedia, CutTimeline, CutTrack} from './model';
+import type {CutCaption, CutItem, CutMedia, CutTimeline, CutTrack} from './model';
+import {validCaptions} from './fcpxmlCaptions';
 import {fcpxTime} from './fcpxmlTime';
 import {writeFcpxVolume} from './fcpxmlLevels';
 import {mixLossWarnings} from './audioLevels';
@@ -20,6 +21,7 @@ interface Anchor {
   duration: number;
   entry?: Entry;
   connected: Entry[];
+  captions?: CutCaption[];
   markers: CutTimeline['markers'];
 }
 
@@ -181,6 +183,14 @@ export function writeFcpxml(cuts: CutTimeline, language: 'en' | 'de' = 'en') {
   for (const entry of entries) {
     if (entry.lane && !entry.combined) anchor(entry.clip.startTime).connected.push(entry);
   }
+  if (cuts.captions?.length) {
+    if (!validCaptions(cuts)) fail(
+      'Captions need picture and non-overlapping, frame-aligned ranges within the sequence.',
+      'Untertitel benötigen Bild und überlappungsfreie, bildgenaue Bereiche innerhalb der Sequenz.');
+    for (const cue of cuts.captions) (anchor(cue.start).captions ??= []).push(cue);
+    warn('Check the caption language and appearance in Final Cut. Only text and timing transfer.',
+      'Untertitelsprache und Darstellung in Final Cut prüfen. Nur Text und Zeitangaben werden übertragen.');
+  }
   for (const m of cuts.markers) {
     if (validTime(m.start) >= duration || validTime(m.duration) + m.start > duration + epsilon) {
       fail('Marker outside the storyline.', 'Marker außerhalb der Handlung.');
@@ -295,6 +305,11 @@ export function writeFcpxml(cuts: CutTimeline, language: 'en' | 'de' = 'en') {
     for (const child of base.connected) {
       const {tag, adjustment, component} = item(child, local(child.clip.startTime));
       emit(tag + (adjustment || component ? '>' + adjustment + component + '</asset-clip>\n' : '/>\n'));
+    }
+    for (const cue of base.captions ?? []) {
+      const lane = video.length + (primary ? 0 : 1);
+      emit(`<caption lane="${lane}" offset="${fcpxTime(local(cue.start), fps)}" ` +
+        `duration="${fcpxTime(cue.end - cue.start, fps)}"><text>${attr(cue.text, 4000)}</text></caption>\n`);
     }
     for (const marker of base.markers) {
       const span = marker.duration ? ` duration="${fcpxTime(marker.duration, fps)}"` : '';

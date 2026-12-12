@@ -29,15 +29,24 @@ PROFILE = {
     'project': ('sequence', 'name'),
     'sequence': ('spine', 'format duration tcStart tcFormat audioLayout audioRate'),
     'spine': ('gap asset-clip', ''),
-    'gap': ('asset-clip marker', 'name offset start duration'),
-    'asset-clip': ('asset-clip marker', 'ref name lane enabled srcEnable videoRole audioRole audioStart audioDuration offset start duration tcFormat'),
+    'gap': ('asset-clip caption marker', 'name offset start duration'),
+    'asset-clip': ('asset-clip caption marker', 'ref name lane enabled srcEnable videoRole audioRole audioStart audioDuration offset start duration tcFormat'),
+    'caption': ('text', 'lane offset duration'),
+    'text': ('', ''),
     'marker': ('', 'start duration value'),
 }
 
 
 def check(node, depth=0):
     tags, attrs = PROFILE[node.tag]
-    if depth > 6 or set(node.attrib).difference(attrs.split()) or (node.text or '').strip():
+    if node.tag == 'caption' and (depth != 5 or len(node) != 1 or set(node.attrib) != set(attrs.split())):
+        raise ValueError('Expected one caption block on a primary clip or gap')
+    if node.tag == 'text':
+        if not (node.text or '').strip() or len(node.text.encode('utf-16-le')) > 8000:
+            raise ValueError('Expected 1 to 4000 caption characters')
+    elif (node.text or '').strip():
+        raise ValueError('Unexpected FCPXML text')
+    if depth > 6 or set(node.attrib).difference(attrs.split()):
         raise ValueError('Unsupported FCPXML content')
     for child in node:
         if child.tag not in tags.split() or (child.tail or '').strip():
@@ -65,14 +74,19 @@ def read_export(path):
     with path.open('rb') as source:
         raw = source.read(MAX_BYTES + 1)
     body = raw[len(HEADER):]
+    # A plain caption adds exactly four tags. Keep the original budget
+    # for the rest of the edit and check the parsed cue count as well.
+    cues = body.count(b'<caption ')
     if (len(raw) > MAX_BYTES or not raw.startswith(HEADER) or b'<!' in body or b'<?' in body
-            or body.count(b'<') > 40000 or body.count(b'=') > 200000):
+            or cues > 10000 or body.count(b'<') > 40000 + 4 * cues or body.count(b'=') > 200000):
         raise ValueError('Expected a bounded CrispAudio FCPXML export')
     root = ET.fromstring(body.decode('utf-8'))
     if (root.tag != 'fcpxml' or root.get('version') != '1.10' or [e.tag for e in root] != ['resources', 'project']
             or len(root[1]) != 1 or len(root[1][0]) != 1):
         raise ValueError('Expected a single FCPXML 1.10 project')
     check(root)
+    if len(root.findall('.//caption')) != cues:
+        raise ValueError('Unexpected caption markup')
     assets = root.findall('resources/asset')
     ids = {a.get('id') for a in assets}
     if (not 1 <= len(assets) <= 512 or len(ids) != len(assets) or not all(ids)
@@ -124,7 +138,8 @@ def package(source, output, selected=None):
     copies = {}
     if selected is not None:
         copies = plan(root, selected, target)
-        raw = HEADER + ET.tostring(root, encoding='utf-8') + b'\n'
+        # Literal CR in element content would normalize to LF on reimport.
+        raw = HEADER + ET.tostring(root, encoding='utf-8').replace(b'\r', b'&#13;') + b'\n'
         size = sum(info.st_size for _, info in copies.values())
         print(f'Copying {size} bytes of full recordings, including unused takes and discarded audio.', file=sys.stderr)
         if len(raw) > MAX_BYTES or size + len(raw) > shutil.disk_usage(target.parent).free:
