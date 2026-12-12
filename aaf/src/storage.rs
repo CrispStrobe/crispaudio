@@ -167,6 +167,7 @@ impl Storage {
     pub fn embedded(file: &File) -> Result<Storage<impl Read + Seek + '_>> {
         let meta = file.metadata()?;
         check(meta.is_file() && meta.len() <= MAX_EMBEDDED)?;
+        compound::preflight(file, meta.len())?;
         let remaining = Rc::new(Cell::new(MAX_BYTES));
         let db = Storage::from_reader(Input {
             reader: BufReader::new(file),
@@ -204,7 +205,7 @@ impl<T: Read + Seek> Storage<T> {
     }
     pub fn check_size(&self, path: &str, size: u64) -> Result<()> {
         let entry = self.cfb.entry(path)?;
-        check(entry.is_stream() && size <= MAX_PCM && entry.len() == size)
+        check(entry.is_stream() && riff_payload(size) && entry.len() == size)
     }
 
     pub fn samples(&mut self, item: &Essence) -> Result<impl Read + '_> {

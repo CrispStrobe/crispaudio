@@ -167,6 +167,7 @@ impl Wave {
         src: &Source,
         fill: impl FnOnce(&mut File) -> Result<()>,
     ) -> Result<Vec<u8>> {
+        check(riff_payload(self.payload()))?;
         let mut output = File::create_new(path)?;
         let header = self.header();
         output.write_all(&header)?;
@@ -328,7 +329,7 @@ pub fn preview_with(
                     bits: pcm.stride as u32 * 8 / src.channels,
                     frames: stop - first,
                 };
-                check(wave.bytes() - 8 <= u32::MAX as u64)?;
+                check(riff_payload(wave.payload()))?;
                 preview.pcm_bytes += wave.payload();
                 if embedded {
                     if preview.pcm_bytes > MAX_PCM {
@@ -460,12 +461,18 @@ impl Plan {
     fn embed(&self, aaf: &Path, cancelled: &impl Fn() -> bool) -> Result<()> {
         let windows = &self.preview.media;
         let bits = windows.iter().map(|w| w.wave.bits).collect::<Vec<_>>();
-        write::embedded(aaf, &self.edit, &bits, |i, stream| {
-            let win = &windows[i];
-            win.blocks(&self.inputs[win.source], cancelled, |block| {
-                stream.write_all(block)
-            })
-        })?;
+        write::embedded(
+            aaf,
+            platform::available(&self.parent)?,
+            &self.edit,
+            &bits,
+            |i, stream| {
+                let win = &windows[i];
+                win.blocks(&self.inputs[win.source], cancelled, |block| {
+                    stream.write_all(block)
+                })
+            },
+        )?;
         self.verify_embedded(aaf, cancelled)
     }
 

@@ -72,10 +72,12 @@ def run(*args, data=None):
 
 class IndependentAaf(unittest.TestCase):
     native = None
+    probe = None
 
     @classmethod
     def setUpClass(cls):
-        cls.probe = build_probe()
+        if cls.probe is None:
+            cls.probe = build_probe()
 
     def check_composition(self, aaf, original, hz, handles, captured=None, media_dir=None):
         actual = json.loads(run(self.probe, 'read', aaf))
@@ -305,5 +307,8 @@ class IndependentAaf(unittest.TestCase):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--native', type=Path)
-    IndependentAaf.native = parser.parse_args().native
+    parser.add_argument('--probe', type=Path, help='Reuse a prebuilt crispaudio-craft-qualification binary')
+    args = parser.parse_args()
+    IndependentAaf.native = args.native
+    IndependentAaf.probe = args.probe
     unittest.main(argv=['verify-craft-aaf'], verbosity=2)

@@ -46,13 +46,15 @@ fn inspect(bytes: &[u8]) -> Result<Value> {
 }
 
 // The turnover reader is for external files. Use the seekable preview for
-// embedded fixtures, with a new directory for the independently decoded PCM.
-fn preview(input: &str, output: &Path) -> Result<Value> {
+// embedded fixtures. Large comparisons stream to the test process instead of
+// materializing each original and each cut again on the same test volume.
+fn preview(input: &str, output: Option<&Path>) -> Result<()> {
     let mut report = Report::default();
     let file = fs::File::open(input)?;
     let meta = file.metadata()?;
-    if !meta.is_file() || meta.len() > (64 << 20) {
-        return Err("Expected a fixture up to 64 MiB".into());
+    let limit = if output.is_some() { 64 << 20 } else { 9 << 30 };
+    if !meta.is_file() || meta.len() > limit {
+        return Err("Invalid fixture or above comparison limit".into());
     }
     let view = aaf::preview::Preview::open(file, &aaf::ReadOptions::default(), &mut report)?;
     let doc = view.document();
@@ -69,12 +71,16 @@ fn preview(input: &str, output: &Path) -> Result<Value> {
         }
         Ok(n.try_into()?)
     };
-    fs::create_dir(output)?;
+    if let Some(dir) = output {
+        fs::create_dir(dir)?;
+    }
     let mut sources = Vec::new();
     for (i, source) in doc.sources.iter().enumerate() {
         let pcm = view.pcm(i).ok_or("Expected raw embedded PCM")?;
-        let file = fs::File::create_new(output.join(format!("{i}.pcm")))?;
-        view.copy_pcm(i, 0, pcm.frames, file)?;
+        if let Some(dir) = output {
+            let file = fs::File::create_new(dir.join(format!("{i}.pcm")))?;
+            view.copy_pcm(i, 0, pcm.frames, file)?;
+        }
         sources.push(json!({
             "frames": pcm.frames, "stride": pcm.block_align, "channels": source.file_channels,
             "rate": source.sample_rate, "bits": source.bits, "path": source.path,
@@ -88,12 +94,14 @@ fn preview(input: &str, output: &Path) -> Result<Value> {
             let length = units(item.len())?;
             if let CItem::Clip(clip) = item {
                 let offset = units(clip.start)?;
-                let file = fs::File::create_new(output.join(format!(
-                    "{}-{}.cut",
-                    tracks.len(),
-                    cuts.len()
-                )))?;
-                view.copy_pcm(clip.source, offset, length, file)?;
+                if let Some(dir) = output {
+                    let file = fs::File::create_new(dir.join(format!(
+                        "{}-{}.cut",
+                        tracks.len(),
+                        cuts.len()
+                    )))?;
+                    view.copy_pcm(clip.source, offset, length, file)?;
+                }
                 cuts.push(
                     json!({"source": clip.source, "start": at, "offset": offset, "length": length}),
                 );
@@ -102,10 +110,20 @@ fn preview(input: &str, output: &Path) -> Result<Value> {
         }
         tracks.push(json!({"name": track.name, "cuts": cuts, "length": at}));
     }
-    Ok(
-        json!({"name": comp.name, "startTC": comp.start_tc, "drop": comp.drop,
-              "rate": comp.sample_rate, "tracks": tracks, "sources": sources}),
-    )
+    let summary = json!({"name": comp.name, "startTC": comp.start_tc, "drop": comp.drop,
+                         "rate": comp.sample_rate, "tracks": tracks, "sources": sources});
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    writeln!(out, "{summary}")?;
+    // In stream mode a single JSON line precedes the exact, unpadded payloads
+    // in document source order. The caller checks lengths, hashes and EOF.
+    if output.is_none() {
+        for i in 0..doc.sources.len() {
+            let pcm = view.pcm(i).ok_or("Missing PCM layout")?;
+            view.copy_pcm(i, 0, pcm.frames, &mut out)?;
+        }
+    }
+    out.flush()?;
+    Ok(())
 }
 
 // Author a separate PCMDescriptor composition without translating any input AAF.
@@ -217,7 +235,10 @@ fn main() -> Result<()> {
             println!("{}", inspect(&fs::read(path)?)?);
         }
         [action, input, output] if action == "preview" => {
-            println!("{}", preview(input, Path::new(output))?);
+            preview(input, Some(Path::new(output)))?;
+        }
+        [action, input] if action == "stream" => {
+            preview(input, None)?;
         }
         [action, output, media, hz, channels] if action == "write" => {
             let bytes = author(Some(media), hz.parse()?, channels.parse()?)?;
@@ -229,7 +250,7 @@ fn main() -> Result<()> {
         }
         _ => {
             return Err(
-                "Use read AAF, preview AAF DIR, write AAF OFFLINE_WAV_PATH HZ CHANNELS or embed AAF HZ CHANNELS".into(),
+                "Use read AAF, preview AAF DIR, stream AAF, write AAF OFFLINE_WAV_PATH HZ CHANNELS or embed AAF HZ CHANNELS".into(),
             );
         }
     }

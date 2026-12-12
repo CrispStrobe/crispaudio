@@ -253,8 +253,9 @@ class EmbeddedAaf(unittest.TestCase):
                 self.assertEqual(set(self.folder.iterdir()), before)
 
     def test_large_streams_round_trip_under_smaller_memory_limit(self):
-        # One non-periodic stream beyond both former limits. Exercise the
-        # exact maximum on demand. In CI cross a buffer boundary by one sample.
+        # One non-periodic stream beyond both former in-memory limits. Keep
+        # the former 1984 MiB boundary reproducible on demand. For larger
+        # files use verify-large-aaf.py with both independent AAF readers.
         mib = 1984 if self.max_stream else 72
         expected = hashlib.sha256()
         with wave.open(str(self.mono), 'wb') as wav:
@@ -295,9 +296,9 @@ class EmbeddedAaf(unittest.TestCase):
             self.assertEqual(actual.digest(), expected.digest())
 
     def test_embedded_limit_applies_to_aggregate(self):
-        # Repeated windows of one sparse WAV. The sum lands exactly at 1984 MiB,
+        # Repeated windows of one sparse WAV. The sum lands exactly at 8 GiB,
         # then exceeds the cap by one 32-bit sample. Preview reads headers only.
-        frames = (8 << 20) // 4 + 1
+        frames = (32 << 20) // 4 + 1
         with self.mono.open('r+b') as f:
             f.seek(4)
             f.write(struct.pack('<I', 36 + frames * 4))
@@ -306,10 +307,10 @@ class EmbeddedAaf(unittest.TestCase):
             f.truncate(44 + frames * 4)
         self.edit['sources'] = self.edit['sources'][1:]
         self.edit['sources'][0]['frames'] = frames
-        self.edit['tracks'][0].update(length=248 * frames, clips=[
-            dict(name='Long', source=0, start=i * frames, offset=0, length=frames - 1) for i in range(248)])
+        self.edit['tracks'][0].update(length=256 * frames, clips=[
+            dict(name='Long', source=0, start=i * frames, offset=0, length=frames - 1) for i in range(256)])
         args = ('preview-embed', self.output, '0', 'keep', self.mono)
-        self.assertEqual(self.invoke(*args, edit=self.edit)['pcmBytes'], 1984 << 20)
+        self.assertEqual(self.invoke(*args, edit=self.edit)['pcmBytes'], 8 << 30)
         self.edit['tracks'][0]['clips'][1]['length'] += 1
         self.invoke(*args, edit=self.edit, reject=True)
         self.assertFalse(self.output.exists())
@@ -319,7 +320,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
     parser.add_argument('--max-stream', action='store_true',
-                        help='Exercise the full 1984 MiB payload (allow 4 GiB temporary space).')
+                        help='Exercise the former 1984 MiB maximum (allow 4 GiB temporary space).')
     args = parser.parse_args()
     EmbeddedAaf.binary = args.binary.absolute()
     EmbeddedAaf.max_stream = args.max_stream
