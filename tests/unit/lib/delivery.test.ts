@@ -28,3 +28,43 @@ it('summing stems preserve upstream routing and ducking while isolating master c
 it('restores interrupted jobs for deliberate retry without running them or changing outputs',()=>{const [plan]=planDelivery(project(),sources,DELIVERY_DEFAULTS),queue=new DeliveryQueue(async()=>{throw new Error('must not run');},()=>{});queue.restore([{id:'saved',plan,output:'original.wav',status:'running',phase:'encoding'}]);expect(queue.jobs[0].status).toBe('failed');expect(queue.jobs[0].error).toBe('delivery.interrupted');expect(queue.jobs[0].output).toBe('original.wav');queue.dispose();});
 it('history cleanup preserves active and failed jobs and cannot alter completed snapshots',async()=>{const [plan]=planDelivery(project(),sources,DELIVERY_DEFAULTS);let release!:()=>void;const queue=new DeliveryQueue(async()=>{await new Promise<void>(r=>{release=r;});},()=>{});queue.restore([{id:'failed',plan,output:'missing.wav',status:'failed',phase:'failed'},{id:'done',plan,output:'finished.wav',status:'done',phase:'done'},{id:'cancelled',plan,output:'cancelled.wav',status:'cancelled',phase:'queued'}]);const active=queue.add(plan,'active.wav');expect(()=>queue.remove(active.id)).toThrow(/active/);expect(()=>queue.replacePlan('done',plan)).toThrow(/change/);queue.clearFinished();expect(queue.jobs.map(j=>j.id)).toEqual(['failed',active.id]);const changed={...plan,name:'Relinked'};queue.replacePlan('failed',changed);expect(queue.jobs[0].plan).toBe(changed);queue.remove('failed');expect(queue.jobs.map(j=>j.id)).toEqual([active.id]);release();await new Promise(r=>setTimeout(r,0));queue.dispose();});
 it('dithers only 16-bit WAV deliveries, defaulting older settings to on and rejecting invalid values',()=>{const wav16={...DELIVERY_DEFAULTS,bitDepth:16 as const};expect(deliveryDither(wav16)).toBe(true);const legacy:typeof wav16={...wav16};delete legacy.dither;expect(deliveryDither(legacy)).toBe(true);expect(deliveryDither({...wav16,dither:false})).toBe(false);expect(deliveryDither(DELIVERY_DEFAULTS)).toBe(false);expect(deliveryDither({...wav16,format:'flac'})).toBe(false);expect(()=>planDelivery(project(),sources,{...wav16,dither:'yes' as unknown as boolean})).toThrow(/invalid/);});
+
+it.each(['srt', 'vtt'] as const)('keeps %s cue times on the project clock even with another movie rate', captions => {
+  const p = project(), fps = p.frameRate = 24000 / 1001;
+  p.video!.captions!.cues = [
+    {id: 'dragged', start: 36 / fps, end: 37 / fps, text: 'Later'},
+    {id: 'first', start: 12 / fps, end: 13 / fps, text: 'First'},
+  ];
+  const [plan] = planDelivery(p, sources, {...DELIVERY_DEFAULTS, format: 'mp4', frameRate: 25, captions});
+  expect(plan.sidecar?.text.replaceAll(',', '.')).toContain(
+    '1\n00:00:00.501 --> 00:00:00.542\nFirst\n\n2\n00:00:01.502 --> 00:00:01.543\nLater\n');
+  expect(p.video!.captions!.cues[0].id).toBe('dragged');
+});
+
+it.each(['srt', 'vtt'] as const)('rounds %s after clipping a free-time range and normalizes each text line', captions => {
+  const p = project();
+  p.editRange = {start: 1.0048, end: 2.0642};
+  p.video!.captions!.cues = [
+    {id: 'first', start: .1, end: 1.2452, text: '  First\r\nline  '},
+    {id: 'next', start: 1.7777, end: 2.2, text: 'Next'},
+  ];
+  const [plan] = planDelivery(p, sources, {...DELIVERY_DEFAULTS, scope: 'range', captions});
+  expect(plan.sidecar?.text.replaceAll(',', '.')).toContain(
+    '1\n00:00:00.000 --> 00:00:00.240\n  First\nline  \n\n2\n00:00:00.773 --> 00:00:01.059\nNext\n');
+});
+
+it.each(['srt', 'vtt'] as const)('rejects lossy %s cue boundaries before queueing delivery', captions => {
+  const p = project(), cue = p.video!.captions!.cues[0];
+  const plan = () => planDelivery(p, sources, {...DELIVERY_DEFAULTS, captions});
+  for (const text of ['First\n\nLast', 'First\r \rLast', 'A\u0000B', 'A\ud800']) {
+    cue.text = text;
+    expect(plan).toThrow('otio.captionSidecarInvalid');
+  }
+  cue.text = 'Too short';
+  cue.end = cue.start + .0001;
+  expect(plan).toThrow('otio.captionSidecarInvalid');
+  cue.end = 2;
+  cue.text = '<i>literal</i>';
+  if (captions === 'srt') expect(plan).toThrow('otio.captionSrtMarkup');
+  else expect(plan()[0].sidecar?.text).toContain('&lt;i&gt;literal&lt;/i&gt;');
+});

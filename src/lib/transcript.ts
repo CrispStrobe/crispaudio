@@ -1,3 +1,4 @@
+import {writeSubtitles} from './subtitles';
 import type { TranscriptCue } from '../types/audio';
 function clock(value:string):number {
   const parts=value.trim().replace(',','.').split(':').map(Number);
@@ -36,28 +37,8 @@ export function parseTranscript(text:string,offset=0):TranscriptCue[]{
   return cues.map(c=>({...c,id:crypto.randomUUID(),start:c.start+offset,end:c.end+offset,words:c.words?.map(w=>({...w,start:w.start+offset,end:w.end+offset}))})).sort((a,b)=>a.start-b.start);
 }
 
-function milliseconds(time: number) {
-  return Math.round(time * 1000);
-}
-
-/** Format timing independently from dialogue. Frame-accurate interchange
- * supplies a rational millisecond conversion for its reviewed endpoints. */
-export function subtitleBlock(
-  {start, end, text}: Pick<TranscriptCue, 'start' | 'end' | 'text'>, index: number,
-  format: 'srt' | 'vtt', toMillis = milliseconds,
-): string {
-  const vtt = format === 'vtt';
-  function timestamp(time: number) {
-    const ms = toMillis(time);
-    const hms = [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60];
-    return hms.map(n => String(n).padStart(2, '0')).join(':') + (vtt ? '.' : ',') + String(ms % 1000).padStart(3, '0');
-  }
-  const payload = vtt ? text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') : text;
-  return String(index + 1) + '\n' + timestamp(start) + ' --> ' + timestamp(end) + '\n' + payload + '\n';
-}
-
-export function transcriptSrt(cues: TranscriptCue[]): string {
-  return cues.map((cue, i) => subtitleBlock(cue, i, 'srt')).join('\n');
+export function transcriptSrt(cues: TranscriptCue[], frameRate?: number): string {
+  return writeSubtitles(cues, 'srt', frameRate);
 }
 
 export async function saveText(text:string,name:string,extension:string){

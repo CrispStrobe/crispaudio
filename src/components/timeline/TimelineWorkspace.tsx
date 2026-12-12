@@ -17,7 +17,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 import { open } from '../../lib/nativeDialog';
-import { Library, Settings2, Captions, SlidersHorizontal, X, Film, Link2, Unlink, BookmarkPlus, Trash2, Scissors, Download } from 'lucide-react';
+import { Library, Settings2, Captions, SlidersHorizontal, X, Film, Link2, Unlink, BookmarkPlus, Trash2, Scissors } from 'lucide-react';
 import { ToolButton } from '../common/ToolButton';
 import { SegmentEffectsPanel } from './SegmentEffectsPanel';
 import { VideoClipSettings } from './VideoClipSettings';
@@ -25,7 +25,8 @@ import { useProjectStore } from '../../stores/projectStore';
 import { videoSources, videoClips, frameTime } from '../../lib/videoEditing';
 import { linkClips, slipClips, trimClips, rippleRange, projectClips } from '../../lib/projectEdits';
 import { importVideo } from '../../lib/mediaBin';
-import { transcriptSrt, saveText } from '../../lib/transcript';
+import { saveText } from '../../lib/transcript';
+import { writeSubtitles } from '../../lib/subtitles';
 import { suggestMicSections, micAutomation, type MicSection } from '../../lib/mixAutomation';
 import { isIOSApp } from '../../lib/native';
 export type WorkspaceTab='media'|'edit'|'mix'|'text';
@@ -41,7 +42,7 @@ export function TimelineWorkspace({tab,onTab,onClose}:{tab:WorkspaceTab;onTab:(t
   useEffect(()=>{localStorage.setItem('crispaudio-inspector-width',String(width));},[width]);
   const ids=selection?.segmentIds??[],audio=project.tracks.flatMap(t=>t.segments).find(c=>ids.includes(c.id)),video=videoClips(project.video).find(c=>ids.includes(c.id));
   const native='__TAURI_INTERNALS__' in window&&!isIOSApp();
-  const run=async(task:()=>Promise<void>|void)=>{setError('');try{await task();}catch(err){setError(err instanceof RangeEditError?t(err.message):String(err));}};
+  const run=async(task:()=>Promise<void>|void)=>{setError('');try{await task();}catch(err){setError(err instanceof RangeEditError||(err instanceof Error&&err.message.startsWith('otio.caption'))?t(err.message):String(err));}};
   const perform=async(task:(signal:AbortSignal)=>Promise<void>)=>{if(busy)return;setBusy(true);const controller=new AbortController();abort.current=controller;await run(()=>task(controller.signal));if(abort.current===controller){abort.current=null;setBusy(false);}};
   const commit=(next:typeof project)=>useProjectStore.setState({project:next,isPlaying:false});
   const step=1/(project.frameRate??25),chosenTrack=project.tracks.find(t=>t.id===trackId)??project.tracks[0];
@@ -112,7 +113,18 @@ export function TimelineWorkspace({tab,onTab,onClose}:{tab:WorkspaceTab;onTab:(t
         </>}
       </>}
       {tab==='text'&&<>
-        <div className="flex items-center gap-1 flex-wrap"><TranscriptImportButton label={t('workspace.importText')} help={t('spoken.importHelp')} onImport={(text,snapshot)=>commit(withTimelineTranscript(snapshot,text,offset))}/><ToolButton icon={Download} label={t('workspace.exportText')} disabled={!project.transcript?.length} onClick={()=>void run(()=>saveText(transcriptSrt(project.transcript??[]),project.name,'srt'))}/></div>
+        <div className="flex items-center gap-1 flex-wrap">
+          <TranscriptImportButton label={t('workspace.importText')} help={t('spoken.importHelp')}
+            onImport={(text,snapshot)=>commit(withTimelineTranscript(snapshot,text,offset))}/>
+          {(['srt', 'vtt'] as const).map(format => (
+            <button key={format} type="button" className="timeline-tool min-h-11"
+              aria-label={t(format === 'srt' ? 'workspace.exportText' : 'otio.saveVtt')}
+              disabled={!project.transcript?.length}
+              onClick={() => void run(() => saveText(
+                writeSubtitles(project.transcript ?? [], format, project.frameRate), project.name, format,
+              ))}>{format === 'srt' ? 'SRT' : 'WebVTT'}</button>
+          ))}
+        </div>
         <TranscriptionPanel disabled={busy} getAudio={async()=>{const rate=16000,frames=Math.max(1,Math.round(project.duration*rate));return {rate,frames,read:async(a,b,s)=>{const current=engine?.current;if(!current)throw new Error('crisp.noEngine');const buffer=await current.renderMixRange(project,a/rate,b/rate,s);const mono=await analysisPcm(buffer,rate);const out=new Float32Array(b-a);out.set(mono.subarray(0,Math.min(mono.length,out.length)));return [out];}};}} onResult={result=>{const current=useProjectStore.getState().project;if(current!==project)throw new Error('crisp.changed');commit(withTimelineTranscript(current,JSON.stringify(result),0));}}/>
         <label>{t('workspace.offset')}<NumberField label={t('workspace.offset')} min={-Infinity} step={.001} width="w-24 mx-2" value={offset} onCommit={next=>{setOffset(next);return true;}}/></label>
         <SpokenEditor/>

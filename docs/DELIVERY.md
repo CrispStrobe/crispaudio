@@ -15,6 +15,19 @@ sound and picture together when both are needed. Selected-clip exports exclude
 unselected titles/captions. Range exports render the earlier DSP history before
 cropping to the range. Caption sidecars are clipped and shifted to start at zero.
 
+SRT and WebVTT use the same subtitle writer in the **Transcript** tab,
+**Titles and captions**, the queue and the [FCPXML review](#editable-fcpxml-captions). Cues appear
+in playback order. Each endpoint rounds independently to the nearest
+millisecond after trimming. At 24000/1001 fps, frame 12 becomes 501 ms,
+even when you export a 25 fps movie. You can also use subframe times in
+the editor and the queue.
+
+Remove blank lines and control characters within a cue. If both ends
+round to the same millisecond, lengthen the cue or adjust the range
+before saving. Choose WebVTT for literal text that an SRT player could
+treat as formatting. **Copy edited transcript** requires a nonempty
+transcript. Closing the caption editor cancels a pending subtitle import.
+
 WAV supports 16/24/32-bit integer PCM, stereo or mono. Mono averages the two rendered
 channels. Linked 48 kHz projects on macOS also support FLAC and AAC with an export
 bitrate. Other desktop projects use Web Audio for WAV. MP4/MOV picture delivery

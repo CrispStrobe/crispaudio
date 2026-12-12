@@ -1,7 +1,7 @@
 import type {GraphicClip,TimelineProject,TitleStyle,TranscriptCue,VideoClip} from '../types/audio';
 import {validPicture,DEFAULT_PICTURE} from './pictureComposition';
 import {validCaptionRole} from './captionRole';
-import {subtitleBlock} from './transcript';
+import {writeSubtitles} from './subtitles';
 export const TITLE_FONTS=['Arial','Helvetica','Helvetica Neue','Avenir Next','Avenir','Futura','Gill Sans','Optima','Georgia','Baskerville','Palatino','Times New Roman','Courier New','Menlo','Verdana','Trebuchet MS','Arial Narrow'] as const;
 export const DEFAULT_TITLE:TitleStyle={font:'Arial',size:.06,align:'center',color:'#ffffff',background:'#000000',backgroundOpacity:.65,boxWidth:.8,lineHeight:1.2,slant:0};
 export const TITLE_PRESETS={
@@ -21,8 +21,8 @@ export function validGraphics(video:TimelineProject['video']):boolean{
  return !caption||(track(caption)&&typeof caption.burnIn==='boolean'&&validTitle(caption.style)&&Array.isArray(caption.cues)&&caption.cues.length<=10000&&caption.cues.every(c=>add(c.id)&&Number.isFinite(c.start)&&c.start>=0&&Number.isFinite(c.end)&&c.end>c.start&&typeof c.text==='string'&&c.text.trim().length>0&&c.text.length<=4000));
 }
 export function graphicAsVideo(clip:GraphicClip):VideoClip{return {id:clip.id,startTime:clip.startTime,duration:clip.duration,sourceOffset:0,fadeIn:0,fadeOut:0,transition:'cut',transitionDuration:0,composition:clip.composition};}
-export function captionVtt(cues: TranscriptCue[]): string {
-  return 'WEBVTT\n\n' + cues.map((cue, i) => subtitleBlock(cue, i, 'vtt')).join('\n');
+export function captionVtt(cues: TranscriptCue[], frameRate?: number): string {
+  return writeSubtitles(cues, 'vtt', frameRate);
 }
 /** Shared deterministic word wrapping; long words wrap at Unicode code points. */
 export function wrapTitle(text:string,width:number,measure:(s:string)=>number):string[]{

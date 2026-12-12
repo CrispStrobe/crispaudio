@@ -1,8 +1,7 @@
 import type {AudioSource,TimelineProject} from '../types/audio';
 import {timelineDuration} from './timelineView';
 import {videoClips} from './videoEditing';
-import {transcriptSrt} from './transcript';
-import {captionVtt} from './graphics';
+import {writeSubtitles} from './subtitles';
 export interface DeliverySettings {
  format:'wav'|'flac'|'aac'|'mp4'|'mov';scope:'project'|'range'|'selection'|'stems'|'regions';
  stemMode?:'solo'|'summing';nameTemplate?:string;metadata?:{title?:string;artist?:string;comment?:string};
@@ -38,7 +37,9 @@ export function planDelivery(project:TimelineProject,sources:Map<string,AudioSou
  for(const track of snapshot.tracks)for(const clip of track.segments)if(!sources.has(clip.sourceId))throw new Error('delivery.mediaMissing');
  if(video){snapshot.frameRate=s.frameRate;snapshot.video={...snapshot.video!,width:s.width,height:s.height,inPoint:start,outPoint:end,captions:snapshot.video?.captions?{...snapshot.video.captions,burnIn:s.captions==='burn'}:undefined};}
  const cues=(snapshot.video?.captions?.cues??[]).filter(c=>c.end>start&&c.start<end).map(c=>({...c,start:Math.max(start,c.start)-start,end:Math.min(end,c.end)-start}));
- const sidecar=s.captions==='srt'?{extension:'srt',text:transcriptSrt(cues)}:s.captions==='vtt'?{extension:'vtt',text:captionVtt(cues)}:undefined;
+ // Preserve the edit clock even if the movie is delivered at another frame rate.
+ const sidecar=s.captions==='srt'||s.captions==='vtt'
+   ? {extension:s.captions,text:writeSubtitles(cues,s.captions,project.frameRate)} : undefined;
  snapshot.duration=Math.max(snapshot.duration,timelineDuration(snapshot));
  const make=(name:string,p:TimelineProject):DeliveryPlan=>({name,project:p,sources:new Map(sources),settings:s,range:{start,end},sidecar});
  if(s.scope==='stems'){if(!stems.length||new Set(stems).size!==stems.length||stems.some(id=>!snapshot.tracks.some(t=>t.id===id)))throw new Error('delivery.stemsMissing');return stems.map((id,index)=>make(deliveryName(s.nameTemplate??'{track}',{project:project.name,region:'',track:snapshot.tracks.find(t=>t.id===id)!.name,index:index+1}),s.stemMode==='summing'?summingStem(snapshot,id):{...snapshot,tracks:snapshot.tracks.map(t=>({...t,solo:t.id===id}))}));}

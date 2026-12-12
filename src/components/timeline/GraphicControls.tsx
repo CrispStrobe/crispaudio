@@ -1,6 +1,6 @@
 import {Captions, ChevronDown, ChevronUp, Eye, EyeOff, ImagePlus, Lock, Plus, RefreshCw, Save, Trash2, Type, Unlock} from 'lucide-react';
 import type {ReactNode} from 'react';
-import {useState,useEffect} from 'react';
+import {useState,useEffect,useRef} from 'react';
 import {useTranslation} from 'react-i18next';
 import {ToolButton} from '../common/ToolButton';
 import {open} from '../../lib/nativeDialog';
@@ -46,19 +46,45 @@ function TitleStyleFields({style,onChange}:{style:TitleStyle;onChange:(style:Tit
  </div>;
 }
 
-function CaptionEditor({caption,update}:{caption:CaptionTrack;update:(caption:CaptionTrack)=>void}){
+function CaptionEditor({caption,update}:{caption:CaptionTrack;update:(caption:CaptionTrack)=>boolean}){
  const {t}=useTranslation(),project=useProjectStore(s=>s.project),[error,setError]=useState('');
- const action=async(task:()=>Promise<void>)=>{try{await task();setError('');}catch(e){setError(String(e));}};
+ const request=useRef(0);
+ useEffect(()=>()=>{ request.current++; },[]);
+ const action=async(task:(id:number)=>Promise<void>)=>{
+   const id=++request.current;
+   setError('');
+   try { await task(id); }
+   catch(e) { if(request.current===id)setError(t(e instanceof Error?e.message:String(e))); }
+ };
  // A wholesale replacement can be in a different language. Preserve the
  // original FCPXML role only for edits to the existing cues.
- const replaceCues=(cues:CaptionTrack['cues'])=>update({...caption,fcpxRole:undefined,
-   cues:cues.map(({start,end,text})=>({id:crypto.randomUUID(),start,end,text}))});
+ const replaceCues=(cues:CaptionTrack['cues'])=>{
+   if(!cues.length||!update({...caption,fcpxRole:undefined,
+     cues:cues.map(({start,end,text})=>({id:crypto.randomUUID(),start,end,text}))}))
+     throw new Error('graphics.captionReplacementInvalid');
+ };
+ const importCaptions=async(id:number)=>{
+   const path=await open({filters:[{name:'SRT / VTT',extensions:['srt','vtt']}]});
+   if(typeof path!=='string'||request.current!==id)return;
+   const text=await readTextFile(path);
+   if(request.current!==id)return;
+   if(useProjectStore.getState().project!==project)throw new Error('usability.importProjectChanged');
+   let cues:CaptionTrack['cues'];
+   try { cues=parseTranscript(text); }
+   catch { throw new Error('graphics.captionReplacementInvalid'); }
+   replaceCues(cues);
+ };
  return <fieldset disabled={caption.locked} className="space-y-3">
   <div className="gfx-actions">
    <label className="gfx-inline-check"><input type="checkbox" checked={caption.burnIn} onChange={e=>update({...caption,burnIn:e.target.checked})}/>{t('graphics.burnIn')}</label>
-   <button className="timeline-tool" onClick={()=>replaceCues(project.transcript??[])}>{t('graphics.fromTranscript')}</button>
-   <button className="timeline-tool" onClick={()=>void action(async()=>{const path=await open({filters:[{name:'SRT / VTT',extensions:['srt','vtt']}]});if(typeof path==='string')replaceCues(parseTranscript(await readTextFile(path)));})}>{t('graphics.importCaptions')}</button>
-   {(['srt','vtt'] as const).map(format=><button key={format} className="timeline-tool" onClick={()=>void action(()=>saveText(format==='srt'?transcriptSrt(caption.cues):captionVtt(caption.cues),project.name,format))}>{format.toUpperCase()}</button>)}
+   <button className="timeline-tool" disabled={!project.transcript?.length}
+     onClick={()=>void action(async()=>replaceCues(project.transcript??[]))}>{t('graphics.fromTranscript')}</button>
+   <button className="timeline-tool" onClick={()=>void action(importCaptions)}>{t('graphics.importCaptions')}</button>
+   {(['srt','vtt'] as const).map(format=><button key={format} className="timeline-tool" disabled={!caption.cues.length}
+     onClick={()=>void action(()=>{
+       const write=format==='srt'?transcriptSrt:captionVtt;
+       return saveText(write(caption.cues,project.frameRate),project.name,format);
+     })}>{format.toUpperCase()}</button>)}
   </div>
   <details className="gfx-details"><summary>{t('graphics.style')}</summary><TitleStyleFields style={caption.style} onChange={style=>update({...caption,style})}/></details>
   <div className="gfx-actions"><button className="timeline-tool" onClick={()=>{const start=useProjectStore.getState().playheadPosition;update({...caption,cues:[...caption.cues,{id:crypto.randomUUID(),start,end:start+2,text:t('graphics.newCaption')}].sort((a,b)=>a.start-b.start)});}}><Plus/>{t('graphics.addCue')}</button></div>
