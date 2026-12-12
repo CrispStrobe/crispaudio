@@ -87,6 +87,12 @@ Select a clip and open **Source Editor** for detailed work on its source window.
   and output protection affect listening only. FX changes refresh a labelled
   source-rate waveform snapshot after a short pause, within a memory limit;
   playback continues. Analysis and Apply use explicitly prepared audio. [Details and limits](docs/SOURCE_EDITING.md#native-external-effect-preview).
+- On Mac, **Render preview** uses the decoded audio shown in the editor for both
+  imported and generated sources. It supports mono/stereo clips up to two minutes
+  at integer sample rates from 8 to 192 kHz, keeping the source rate and exact clip
+  length. It processes the visible clip before applying your selected ranges and
+  channels; other samples stay unchanged. Closing or changing the edit discards an
+  unfinished preview. [Rendered effect previews](docs/SOURCE_EDITING.md#rendered-external-effect-preview).
 - On Mac, revise a saved external effect under **External effects → Edit saved effect**.
   Expand **Ranges & channels** for exact sample boundaries, separate ranges or one channel.
   Render from the retained original and Apply one undoable replacement. Trimmed

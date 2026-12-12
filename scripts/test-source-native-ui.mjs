@@ -39,15 +39,27 @@ try{
   if(command==='fixture_fault')return bridge.native('bridge_fault',{session:lastSession,kind:'helper'});
   if(command==='fixture_hold'){gateCommand=args.command;held=false;return null;}if(command==='fixture_gate')return held;if(command==='fixture_release'){gateCommand=undefined;releaseGate?.();held=false;return null;}
   if(command==='recording_conversion_begin'){conversions.set(args.token,[]);return null;}
-  if(command==='recording_conversion_write'){const path=join(root,`snapshot-input-${++serial}.wav`);writeFileSync(path,Buffer.from(args.bytes));assert.ok(conversions.has(args.token));conversions.get(args.token).push(path);if(command===gateCommand){held=true;await new Promise(resolve=>{releaseGate=resolve;});}return path;}
+  if(command==='recording_conversion_write'){const path=join(root,`owned-input-${++serial}.wav`);writeFileSync(path,Buffer.from(args.bytes));assert.ok(conversions.has(args.token));conversions.get(args.token).push(path);if(command===gateCommand){held=true;await new Promise(resolve=>{releaseGate=resolve;});}return path;}
   if(command==='recording_conversion_protect'){assert.ok(conversions.has(args.token));protectedConversions.add(args.token);return null;}
   if(command==='recording_conversion_finish'){if(args.keep){assert.ok(protectedConversions.has(args.token));for(const path of conversions.get(args.token)??[])retainedConversions.add(path);}else for(const path of conversions.get(args.token)??[])unlinkSync(path);conversions.delete(args.token);protectedConversions.delete(args.token);return null;}
   if(command==='relocate_resource_paths'){assert.ok(args.paths.every(path=>path.startsWith(root)));return {};}
   if(command==='plugin:fs|stat'){assert.ok(args.path.startsWith(root));return {isFile:true,isDirectory:false,isSymlink:false,size:statSync(args.path).size,mtime:null,atime:null,birthtime:null};}
   if(command==='audio_unit_plugin'){
-   if(args.operation==='plugin-scan')return {plugins:[limiter,delay],warnings:[]};const request={...args.request};if(args.operation==='plugin-render')request.output=join(root,`render-${++serial}.wav`);
-   if(args.operation==='plugin-render'&&request.path.includes('snapshot-input-')&&failSnapshot){failSnapshot=false;throw new Error('Injected snapshot-only failure');}
-   const result=JSON.parse((await execute(request.id.startsWith('vst3:')?vst:au,[args.operation,JSON.stringify(request)],{timeout:20000,maxBuffer:2*1024*1024})).stdout);if(args.operation==='plugin-render'){if(request.path.includes('snapshot-input-')){snapshotRenders.push({request,result});lastSnapshotBytes=readFileSync(result.path);lastSnapshotInputBytes=readFileSync(request.path);snapshotInputs.push({id:request.id,bytes:lastSnapshotInputBytes});if(snapshotInputs.length>8)snapshotInputs.shift();}else{prepared.push({request,result});lastPreparedBytes=readFileSync(result.path);}}if(args.operation==='plugin-info')infos.set(request.id,result);if(args.operation===gateCommand){held=true;await new Promise(resolve=>{releaseGate=resolve;});}return result;
+   if(args.operation==='plugin-scan')return {plugins:[limiter,delay],warnings:[]};const request={...args.request},purpose=args.fixtureRenderPurpose??'reference';
+   if(args.operation==='plugin-render'){
+    assert.ok(['preview','snapshot','recall','reference'].includes(purpose));
+    if(purpose!=='reference'){assert.ok([...conversions.values()].some(paths=>paths.includes(request.path)),'App effects must use owned decoded input');assert.equal(request.offset,0);}
+    request.output=join(root,`render-${++serial}.wav`);
+   }
+   if(args.operation==='plugin-render'&&purpose==='snapshot'&&failSnapshot){failSnapshot=false;throw new Error('Injected snapshot-only failure');}
+   const result=JSON.parse((await execute(request.id.startsWith('vst3:')?vst:au,[args.operation,JSON.stringify(request)],{timeout:20000,maxBuffer:2*1024*1024})).stdout);
+   if(args.operation==='plugin-render'){
+    if(purpose==='snapshot'||purpose==='recall'){
+     if(purpose==='snapshot')snapshotRenders.push({request,result});
+     lastSnapshotBytes=readFileSync(result.path);lastSnapshotInputBytes=readFileSync(request.path);snapshotInputs.push({id:request.id,bytes:lastSnapshotInputBytes});if(snapshotInputs.length>8)snapshotInputs.shift();
+    }else if(purpose==='preview'){prepared.push({request,result});lastPreparedBytes=readFileSync(result.path);}
+   }
+   if(args.operation==='plugin-info')infos.set(request.id,result);if(args.operation===gateCommand){held=true;await new Promise(resolve=>{releaseGate=resolve;});}return result;
   }
   if(command==='plugin:fs|read_file'){assert.ok(args.path.startsWith(root));return [...readFileSync(args.path)];}
   if(command==='plugin:fs|remove'){assert.ok(args.path.startsWith(root));unlinkSync(args.path);return null;}
@@ -68,7 +80,19 @@ try{
   class SilentContext extends OfflineAudioContext {constructor(){super(2,48000,48000);}get state(){return 'running';}async resume(){}async close(){}}
   window.AudioContext=SilentContext;window.webkitAudioContext=SilentContext;
   Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{enumerateDevices:async()=>[],getUserMedia:async()=>{throw new Error('Microphone forbidden in source UI fixture');},addEventListener(){},removeEventListener(){}}});
-  window.__TAURI_INTERNALS__={metadata:{currentWebview:{label:'main'},currentWindow:{label:'main'}},transformCallback:()=>1,convertFileSrc:p=>p,invoke:(command,args,options)=>window.sourceNative(command,command==='native_snapshot_write'?Array.from(new Uint8Array(args)):command==='recording_conversion_write'?{bytes:Array.from(new Uint8Array(args)),token:options.headers['x-conversion-token']}:args)};
+  window.__TAURI_INTERNALS__={metadata:{currentWebview:{label:'main'},currentWindow:{label:'main'}},transformCallback:()=>1,convertFileSrc:p=>p,invoke:(command,args,options)=>{
+   if(command==='native_snapshot_write')return window.sourceNative(command,Array.from(new Uint8Array(args)));
+   if(command==='recording_conversion_write')return window.sourceNative(command,{bytes:Array.from(new Uint8Array(args)),token:options.headers['x-conversion-token']});
+   if(command==='audio_unit_plugin'&&args.operation==='plugin-render'){
+    // Capture the UI purpose at dispatch, before awaiting the helper. Ordinary
+    // preview leaves native mode before staging; direct reference calls bypass
+    // this adapter. Input filenames no longer distinguish the shared owned paths.
+    const editor=document.querySelector('[data-source-editor]'),recall=document.querySelector('[data-source-recall]');
+    if(!editor&&!recall)throw new Error('App helper render has no source editor owner');
+    return window.sourceNative(command,{...args,fixtureRenderPurpose:recall?'recall':editor.dataset.sourceNative==='off'?'preview':'snapshot'});
+   }
+   return window.sourceNative(command,args);
+  }};
   window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
  });
  const url=process.env.CRISPAUDIO_TEST_URL||'http://127.0.0.1:5197';await page.route('**/source-editor-fixture',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><body><div id="fixture"></div></body></html>'}));await page.goto(url+'/source-editor-fixture');

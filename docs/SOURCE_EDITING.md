@@ -157,6 +157,48 @@ remains the default: a completed preview replaces the audition buffer at its
 current position. Rendering preserves the source window's length; extend it first
 if you need effect tails.
 
+## Rendered external-effect preview
+
+On macOS, **External effects → Render preview** prepares Audio Unit or VST3 output
+from the decoded audio currently shown in the source editor. Imported files and
+generated sources follow the same path. A retained original file's sample rate or
+source offset cannot substitute different audio for that visible window.
+
+The existing source-helper limits remain **mono or stereo, integer sample rates
+from 8 to 192 kHz, and a visible clip up to 120 seconds**. The helper processes the
+whole visible window from its beginning, using the restored effect state and a
+snapshot of the current parameters. The editor then applies the selected ranges
+and channels. This preserves processing history before a selection and leaves
+samples outside its mask unchanged. Extend the visible clip first if an effect
+needs a longer tail.
+
+The returned audio must have the same sample rate, channel count and exact frame
+count. Both the helper's reported format and the actual WAV header are checked
+before decoding, so decoding cannot hide a rate mismatch by resampling. Apply
+uses the prepared source-rate samples and retains the original recording and one
+Undo step.
+
+Ordinary previews, saved-effect replay and automatic waveform snapshots share one
+queue, including when the editor is replaced. A new preview waits for the previous
+helper and its file cleanup, and the editor joins competing playback owners before
+staging audio. Temporary input and output files are released after a successful
+preview, failure or cancellation. Closing the editor, changing its source/project,
+starting playback or recording, changing parameters or replacing the selection
+prevents an old result from becoming the prepared edit. Repeated renders always
+start from the same restored base; see [repeatable previews](#repeatable-external-effect-previews).
+
+The staged input file has the existing **256 MiB file limit**. At the maximum
+120 seconds, 192 kHz and stereo, its Float32 WAV occupies **184,320,056 bytes**.
+This bounds that file, not peak memory or a plug-in's internal allocations.
+Automatic waveform snapshots and saved-effect replay retain their separate
+admission and memory estimates; this change does not expand Native audition.
+
+The [owned-pass tests](../tests/unit/audio/SourcePluginPreview.test.ts) and
+[browser staging exercise](../scripts/test-source-plugin-staging.mjs) cover this
+path with generated audio and a simulated desktop/helper bridge. Actual Mac helper
+processing, Wry file permissions, physical listening, sustained load and
+signed/mobile checks remain separate acceptance for this checkpoint.
+
 ## Native external-effect preview
 
 Since **0.13.54** (mono added in **0.13.60**, contiguous selections in **0.13.61**, 44.1 kHz in **0.13.62**), the editor offers **Native · 48 kHz** beside the shared Play/Stop

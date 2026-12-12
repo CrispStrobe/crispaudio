@@ -83,7 +83,11 @@ function SourceEditorBody({clipId,onRecall}:{clipId:string;onRecall:()=>void}){
  const waveform=useSourceFilterWaveform(channels,ranges,channel,rate,liveFilter,!disabled&&!filterPreparing&&!arrangementPlaying,waveformIdentity);
  const pluginWaveform=useSourcePluginWaveform(nativeInput,nativeMode&&nativeSupported&&!disabled&&!pluginPreparing&&!arrangementPlaying&&!original,waveformIdentity);
  const pausePluginWaveform=pluginWaveform.pause;
- const preparePlugin=useCallback(async()=>{await pausePluginWaveform();await stopNative();},[pausePluginWaveform,stopNative]);
+ const preparePlugin=useCallback(async(signal:AbortSignal,current:()=>boolean)=>{
+  const check=()=>{signal.throwIfAborted();if(!alive.current||!current())throw new Error(t('sourceEditor.changed'));};
+  check();useProjectStore.getState().setIsPlaying(false);const engine=main?.current;engine?.stop();await engine?.closeNativeOwned();check();
+  await pausePluginWaveform();check();await stopNative();check();
+ },[main,pausePluginWaveform,stopNative,t]);
  const waveformPcm=nativeMode&&!original?(pluginWaveform.pcm??channels):liveFilter&&!original?(waveform.pcm??channels):shown,waveformChannels=useMemo(()=>editorChannels(waveformPcm,channel),[waveformPcm,channel]),processedWaveform=!original&&!!(nativeMode?pluginWaveform.pcm:draft||liveFilter&&waveform.pcm);
  const stats=useMemo(()=>analysis?sourceStatistics(selectedChannels,ranges):{peak:0,rms:0,dc:0,clipped:0,clipping:[],samples:selected.reduce((n,r)=>n+r.end-r.start,0)},[analysis,selectedChannels,ranges,selected]);
  const analyzed=useMemo(()=>analysis?auditionSamples(selectedChannels,ranges)[0]??null:null,[analysis,selectedChannels,ranges]);
