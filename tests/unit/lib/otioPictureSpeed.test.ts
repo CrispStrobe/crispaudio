@@ -11,7 +11,11 @@ import {withFrameRate} from '../../../src/lib/interchange/projectClock';
 
 const invoke = vi.fn();
 beforeEach(() => {
-  invoke.mockReset().mockResolvedValue('/render.mp4');
+  invoke.mockReset().mockImplementation(async (command, args) => {
+    if (command === 'cancel_media_job') return true;
+    expect(command).toBe('otio_picture_assets');
+    return args.existing ?? args.requests.map((_: unknown, i: number) => i ? '/second.mp4' : '/render.mp4');
+  });
   vi.stubGlobal('__TAURI_INTERNALS__', {invoke});
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -64,13 +68,18 @@ it.each([[23.976, 24000/1001], [24, 24], [25, 25], [29.97, 30000/1001],
     input.staged.set('media-0', {kind: 'Video', info: {path: '/chosen.avi', has_video: true,
       channels: 0, sample_rate: 0, duration: probed}});
     const {project, sources} = await apply(input);
-    expect(invoke.mock.calls[0][1].settings).toMatchObject({rate: .5, frameRate: rate, offset: 160/rate, duration: 4/rate});
+    expect(invoke.mock.calls[0][1].requests[0].settings).toMatchObject({rate: .5, frameRate: rate, offset: 160/rate, duration: 4/rate});
     expect(project.video!.duration).toBe(probed);
     const id = project.video!.clips![0].id;
     const split = splitClips(project, [id], 7/rate);
-    await verifySpeedExport(split, sources, new AbortController().signal);
+    const loaded = await deserializeProject(serializeProject(split, sources), {} as AudioContext);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    await verifySpeedExport(loaded.project, loaded.sources, new AbortController().signal);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls[1][1].requests).toEqual(invoke.mock.calls[0][1].requests);
+    expect(invoke.mock.calls[1][1].existing).toEqual(['/render.mp4']);
     for (const schema of ['Clip.1', 'Clip.2'] as const) {
-      const {document} = cutInterchange(split, sources, schema, 'en', true);
+      const {document} = cutInterchange(loaded.project, loaded.sources, schema, 'en', true);
       const returned = readOtio(JSON.stringify(document));
       expect(returned.frameRate).toBe(rate);
       expect(returned.dropFrame).toBe(input.cuts.dropFrame);
@@ -104,9 +113,11 @@ it('reviews independent frame counts, derives from the chosen camera and can res
   expect((await assembleTimedCutImport(input, true, true, new AbortController().signal)).project.video).toBeUndefined();
   expect(invoke).not.toHaveBeenCalled();
   const {project, sources} = await apply(input);
-  expect(invoke).toHaveBeenCalledWith('retime_media_asset', expect.objectContaining({path: '/chosen.avi',
-    settings: {offset: 5/fps, duration: 16/fps, rate: 2, frameRate: fps, video: true,
-      otioPicture: true, reverse: false, semitones: 0, preservePitch: false}}), undefined);
+  expect(invoke).toHaveBeenCalledWith('otio_picture_assets', expect.objectContaining({
+    requests: [expect.objectContaining({path: '/chosen.avi', cameraDuration: 4, sourceStart: 7200,
+      settings: {offset: 5/fps, duration: 16/fps, rate: 2, frameRate: fps, video: true,
+        otioPicture: true, reverse: false, semitones: 0, preservePitch: false}})],
+  }), undefined);
   expect(input.project.video).toBeUndefined();
   const item = project.video!.clips![0];
   expect(item).toMatchObject({sourceId: project.video!.sources![0].id, sourceOffset: 0, duration: 8/fps,
@@ -145,7 +156,7 @@ it.each([.25, .5, .75, 1.25, 1.5, 2.5, 3.75])('renders and returns an exact %d×
   const item = {...clip(speed), source_range: range(origin + 100 - 8*speed, 8)};
   const input = review(read([item]));
   const {project, sources} = await apply(input);
-  expect(invoke.mock.calls[0][1].settings).toMatchObject({rate: speed, duration: 8*speed/fps,
+  expect(invoke.mock.calls[0][1].requests[0].settings).toMatchObject({rate: speed, duration: 8*speed/fps,
     offset: (100 - 8*speed)/fps});
   expect(project.video!.clips![0].duration).toBe(8/fps);
   await verifySpeedExport(project, sources, new AbortController().signal);
@@ -241,11 +252,65 @@ it('rejects a short replacement, frame-rate conflict and missing native backend 
 
 it('never applies a partial picture edit on failure or cancellation', async () => {
   const input = review(read([clip(), clip()]));
-  invoke.mockResolvedValueOnce('/first.mp4').mockRejectedValueOnce(new Error('fail'));
+  invoke.mockResolvedValueOnce(['/first.mp4']);
+  await expect(apply(input)).rejects.toThrow('otio.pictureSpeedMedia');
+  invoke.mockRejectedValueOnce(new Error('fail'));
   await expect(apply(input)).rejects.toThrow('otio.pictureSpeedMedia');
   const cancel = new AbortController();
-  invoke.mockImplementationOnce(() => { cancel.abort(); return Promise.resolve('/unused.mp4'); });
+  invoke.mockImplementationOnce(() => { cancel.abort(); return Promise.resolve(['/unused.mp4']); });
   await expect(apply(input, cancel.signal)).rejects.toMatchObject({name: 'AbortError'});
   expect(input.project.video).toBeUndefined();
   expect(input.sources.size).toBe(0);
+});
+
+it('revokes a previous check and leaves the rendered edit available on native failure or cancellation', async () => {
+  const edit = await apply();
+  const {project, sources} = await deserializeProject(serializeProject(edit.project, edit.sources), {} as AudioContext);
+  const verify = (signal = new AbortController().signal) => verifySpeedExport(project, sources, signal);
+  const original = () => cutInterchange(project, sources, 'Clip.2', 'en', true);
+  expect(original).toThrow('otio.pictureSpeedChanged');
+  await verify();
+  expect(original).not.toThrow();
+  invoke.mockRejectedValueOnce(new Error('file contents changed'));
+  await expect(verify()).rejects.toThrow('otio.pictureSpeedChanged');
+  expect(original).toThrow('otio.pictureSpeedChanged');
+  invoke.mockResolvedValueOnce(['/other.mp4']);
+  await expect(verify()).rejects.toThrow('otio.pictureSpeedChanged');
+  const cancel = new AbortController();
+  invoke.mockImplementationOnce(async () => {
+    cancel.abort();
+    return ['/render.mp4'];
+  });
+  await expect(verify(cancel.signal)).rejects.toMatchObject({name: 'AbortError'});
+  expect(original).toThrow('otio.pictureSpeedChanged');
+  expect(JSON.stringify(cutInterchange(project, sources).document)).toContain('/render.mp4');
+});
+
+it('refuses conflicting split metadata and ambiguous sources before reading files', async () => {
+  const {project, sources} = await apply();
+  const split = splitClips(project, [project.video!.clips![0].id], 8/fps);
+  const verify = () => verifySpeedExport(split, sources, new AbortController().signal);
+  const second = split.video!.clips![1];
+  second.sourceClock = {...second.sourceClock!, sourceStart: 0};
+  await expect(verify()).rejects.toThrow('otio.pictureSpeedChanged');
+  second.sourceClock = {...split.video!.clips![0].sourceClock!};
+  const copy = split.video!.sources![0];
+  split.video!.sources!.push({...copy});
+  await expect(verify()).rejects.toThrow('otio.pictureSpeedChanged');
+  split.video!.sources!.pop();
+  split.video!.sources!.push({...copy, id: 'legacy-video'});
+  await expect(verify()).rejects.toThrow('otio.pictureSpeedChanged');
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+
+it('verifies both complete originals together and publishes no partial batch', async () => {
+  const {project, sources} = await apply(review(read([clip(), clip(.5)])));
+  const restored = await deserializeProject(serializeProject(project, sources), {} as AudioContext);
+  invoke.mockResolvedValueOnce(['/render.mp4']);
+  await expect(verifySpeedExport(restored.project, sources, new AbortController().signal))
+    .rejects.toThrow('otio.pictureSpeedChanged');
+  expect(invoke.mock.calls[1][1].existing).toEqual(['/render.mp4', '/second.mp4']);
+  const video = restored.project.video!;
+  const first = {...restored.project, video: {...video, clips: video.clips!.slice(0, 1)}};
+  expect(() => cutInterchange(first, sources, 'Clip.2', 'en', true)).toThrow('otio.pictureSpeedChanged');
 });

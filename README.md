@@ -365,9 +365,11 @@ and faster picture from **0.25× to 4×** at **23.976, 24, 25, 29.97, 30,
 50, 59.94 or 60 fps**. Match the project rate to the camera and the edit.
 CrispAudio uses the exact fractional rates behind the three decimal labels.
 The default export references silent MP4 copies. Sound follows its own track.
-To [return editable speed effects](docs/OTIO_PICTURE_SPEED.md) in the
-same session, keep the camera originals and trim on whole frames in both
-versions. At half speed, trim in steps of two output frames.
+To [return editable speed effects](docs/OTIO_PICTURE_SPEED.md) after
+reopening a project, keep the original camera file and its CrispAudio
+MP4 in place. Desktop checks both files before referencing the original.
+Trim on whole frames in both versions. At half speed, trim in steps of
+two output frames.
 
 **Editable captions.** When a Final Cut sequence has several subtitle
 languages, select one **Caption role** or skip captions. Edit the selected

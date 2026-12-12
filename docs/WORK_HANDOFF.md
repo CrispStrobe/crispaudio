@@ -1,5 +1,16 @@
 # Engineering checkpoint and remaining work
 
+### 12 December 2026 · Editable OTIO after reopening
+
+- Import a speed edit and save the project. Restart the desktop app,
+  reopen and check both loose schemas with editable speed enabled.
+  Split on aligned frames and check both halves against the camera.
+  Using disposable fixtures, replace the original or its MP4 with a
+  same-size file. Confirm editable review stops and the rendered edit
+  remains selectable. Cancel a long check and repeat. Compare native
+  desktop path handling on macOS and Windows, including bookmarks.
+  The Chromium harness simulates the desktop bridge.
+
 ### 12 December 2026 · OMF 2 test files
 
 - Repeat the [OMF 2 checks](OMF_QUALIFICATION.md) when changing the Craft

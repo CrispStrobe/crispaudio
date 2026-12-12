@@ -1,6 +1,6 @@
 # Constant picture speed in OTIO
 
-The picture profile (IX-09g.1–3) accepts one enabled
+The picture profile (IX-09g.1–4) accepts one enabled
 `LinearTimeWarp.1` per independent picture clip in loose OTIO Clip.1 and
 Clip.2 documents. Use the desktop app with the optional FFmpeg backend.
 On macOS, launch CrispAudio with `CRISPAUDIO_MEDIA_BACKEND=ffmpeg` and
@@ -46,15 +46,31 @@ after the speed change. A file that uses the literal decimal rate
    finished MP4 derivatives can remain in desktop application storage.
 3. Play the default exported files at normal speed. Replacing a rendered
    MP4 with the original camera file would change the frames shown.
-4. For an editable return during the same session, choose either loose OTIO
-   version and enable **Export original picture and sound with editable
-   OTIO speed effects**. This references the original camera files. It
-   checks the session's source identities, paths and ranges. File contents
-   replaced externally at the same path are not detected. Retimed audio
-   also has to pass its existing PCM replay check. After reopening the
-   project, relinking a camera or changing the speed, use the default
-   rendered export. Check picture and sound together in the receiving
-   editor. Third-party interpretation remains unverified.
+4. For an editable return, including after saving and reopening the
+   project, choose loose Clip.1 or Clip.2 and enable **Export original
+   picture and sound with editable OTIO speed effects**. Wait for
+   verification before saving. Keep all media unchanged until delivery.
+   Check playback in the receiving editor. Third-party interpretation
+   remains unverified.
+
+## Verify an original after reopening
+
+Keep the camera file and its CrispAudio MP4 in their original locations
+on the same desktop. Each new MP4 name includes SHA-256 digests that
+bind the camera path, duration, source timecode, drop-frame setting,
+reel, render settings and contents of both files. Editable review
+checks the entire camera file once per path, even for a short cut.
+It also reads each distinct MP4 in full. Reads use 1 MiB blocks and can
+be cancelled. The check runs when you request the editable version.
+Opening a project or choosing the rendered version skips this check.
+
+A split reuses the full MP4 check for both halves. The source frame
+boundaries are checked separately for each half. Retimed audio must
+still pass its PCM replay check. If a file moved, a digest differs or
+the copy predates this check, use the rendered version or reimport from
+OTIO with the intended camera. A failed check never regenerates or
+replaces media. These checks establish file consistency at review time.
+They cannot detect subsequent changes or establish who created a file.
 
 ## Trim or split a speed clip
 

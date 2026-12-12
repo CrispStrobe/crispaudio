@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Keep new OTIO picture speed effects editable after a desktop project
+  reopen. Check both files and the original render settings before
+  referencing a camera. Retain rendered export when verification fails.
+
 - Extend OTIO picture speed to 23.976, 29.97, 50, 59.94 and 60 fps.
   Review flags a conflicting project rate before rendering. Fix rejected
   last-frame trims when the camera duration rounds down by a fraction of

@@ -45,9 +45,22 @@ BRIDGE = """async ({text, camera, microphone, duration, fps, frames, samples, tr
   const {assembleTimedCutImport} = await import('/src/lib/interchange/stageMedia.ts');
   const {TimelineEngine} = await import('/src/audio/engine/TimelineEngine.ts');
   const {trimClips} = await import('/src/lib/projectEdits.ts');
-  window.__TAURI_INTERNALS__ = {invoke: (command, args) => {
-    if (command !== 'retime_media_asset') throw Error(command);
-    return window.derivePicture(args.path, args.settings);
+  const {serializeProject, deserializeProject} = await import('/src/lib/projectFile.ts');
+  const known = new Map();
+  window.__TAURI_INTERNALS__ = {invoke: async (command, {requests, existing}) => {
+    if (command !== 'otio_picture_assets') throw Error(command);
+    if (existing) {
+      if (existing.length !== requests.length || requests.some((job, i) =>
+          known.get(existing[i]) !== JSON.stringify(job))) throw Error('Different camera recipe');
+      return existing;
+    }
+    const paths = [];
+    for (const job of requests) {
+      const path = await window.derivePicture(job.path, job.settings);
+      known.set(path, JSON.stringify(job));
+      paths.push(path);
+    }
+    return paths;
   }};
   const ctx = new OfflineAudioContext(2, 1, 48000);
   const buffer = await ctx.decodeAudioData(Uint8Array.from(atob(samples), c => c.charCodeAt(0)).buffer);
@@ -84,11 +97,15 @@ BRIDGE = """async ({text, camera, microphone, duration, fps, frames, samples, tr
     if (right) trimmed = trimClips(trimmed,ids,'right',-right/fps,sources);
   }
   const outputs = [];
-  for (const edit of [project,trimmed]) {
-    await verifySpeedExport(edit,sources,signal);
+  for (const current of [project,trimmed]) {
+    const saved = serializeProject(current,sources);
+    const {project: edit, sources: reopened} = await deserializeProject(saved,ctx);
+    // Portable PCM embeds the audio. Keep the chosen mic link for loose OTIO.
+    reopened.get('mic').filePath = microphone;
+    await verifySpeedExport(edit,reopened,signal);
     const returns = [];
     for (const schema of ['Clip.1','Clip.2']) {
-      const output = JSON.stringify(cutInterchange(edit,sources,schema,'en',true).document);
+      const output = JSON.stringify(cutInterchange(edit,reopened,schema,'en',true).document);
       const returned = await apply(output);
       if (returned.pcm!==pcm) throw Error('Different PCM after '+schema);
       returns.push({output, images:returned.images});

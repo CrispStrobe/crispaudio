@@ -2,6 +2,9 @@
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+
+pub mod picture_assets;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
