@@ -145,6 +145,15 @@ export function planSelective(project: TimelineProject, sources: Map<string, Aud
       // A split multiplies every physical link in the group. Keep the
       // linked original cuts intact and print the automated track instead.
       if (!keys || (c.linkGroup && keys.length > 1)) return false;
+      // A whole picture frame can still fall between two source samples.
+      // Never restart a dry recording on a fractional sample at a through edit.
+      if (!voice && keys.length > 1) {
+        const hz = sources.get(c.sourceId)!.sampleRate;
+        for (const part of keys.slice(1)) {
+          const offset = c.sourceOffset + (part[0].time - keys[0][0].time);
+          if (Math.abs(Math.round(offset * hz) / hz - offset) > 1e-9) return false;
+        }
+      }
       const n = keys.reduce((sum, part) => sum + part.length, 0);
       const channels = voice?.channels ?? sources.get(c.sourceId)!.channels;
       physicalKeys += n * (format === 'xmeml' ? channels : 1);

@@ -297,6 +297,22 @@ it('keeps gain editable after printing a voice, through its echo and its overlap
   }
 });
 
+it('renders a jump at frame 3 of 24 when it falls halfway through a 44.1 kHz source sample', () => {
+  const {project, sources, track, first, src} = fixture();
+  Object.assign(project, {frameRate: 24, duration: .5, markers: []});
+  sources.set(src.id, {...src, sampleRate: 44100, buffer: recallFixture(44100, 1).make(88200)});
+  Object.assign(first, {startTime: 0, sourceOffset: 0, duration: .5, effects: []});
+  track.segments = [first];
+  track.automation = [{time: 0, value: .8, curve: 'step'}, {time: .125, value: .5}];
+  const plan = reviewSelectivePortable(project, sources, 'xmeml', 'en', signal, 'editable');
+  expect(plan.renders.gainFallback).toEqual([1]);
+  expect(plan.renders.items.map(r => r.mode)).toEqual(['track']);
+  expect(openXmeml(plan.originals).read(0).tracks[0].clips).toHaveLength(1);
+  track.automation[1].time = .25;
+  expect(reviewSelectivePortable(project, sources, 'xmeml', 'en', signal, 'editable')
+    .renders.gainAutomation).toMatchObject([{splits: 1}]);
+});
+
 it('prints a linked xmeml strip if a jump would multiply its link group', () => {
   const {project, sources, track, first, next} = fixture();
   first.effects = [];

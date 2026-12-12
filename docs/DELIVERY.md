@@ -1055,8 +1055,9 @@ omit track automation.
 - **Premiere and Resolve via FCP 7 XML** use Audio Levels in linear units.
   Points must fit whole source frames. For a jump, the timeline splits
   the clip at the exact frame, preserving the source offset on each side.
-  A jump between sequence frames or a split of a linked clip requires a
-  track render. Zero remains zero. Independent fades are in the media.
+  CrispAudio renders the track if the jump falls between sequence frames
+  or source samples, or if the split would break a link group. Zero
+  remains zero. Independent fades are in the media.
 - **Both** use the original project clock to compute gain at trim boundaries.
   A clip render includes its own effects, gain and unsupported fades. The
   track envelope and fader then apply once, including during the tail.
