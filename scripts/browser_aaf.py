@@ -36,7 +36,7 @@ def verify_aaf(browser, url, folder, lang, native):
     extracted = root / 'edit-PCM'
     extracted_files = [extracted / f'{i:04}.wav' for i in range(1, 5)]
     verified_output = root / 'Verified'
-    renamed = [root / 'First channel.wav', root / 'Second channel.wav']
+    renamed = [root / 'First channel.wave', root / 'Second channel.bwf']
     pending = {}
     with wave.open(str(source), 'wb') as file:
         file.setparams((2, 2, 48000, 0, 'NONE', ''))
@@ -77,7 +77,9 @@ def verify_aaf(browser, url, folder, lang, native):
                 return [str(path) for path in reversed(extracted_files)]
             if name == 'PCM' and not options['multiple']:
                 index, = (i for i, p in enumerate(extracted_files) if p.name in options['title'])
-                return str(renamed[index // 2])
+                path = renamed[index // 2]
+                assert path.suffix[1:] in options['filters'][0]['extensions']
+                return str(path)
             if name == 'PCM' and options['multiple']:
                 return [str(moved)]
         if cmd == 'plugin:dialog|save' and args['options']['filters'][0]['extensions'] == ['aaf']:

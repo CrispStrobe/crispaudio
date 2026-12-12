@@ -1,4 +1,4 @@
-# Delivery, portable media and cut exchange — local 0.9.1
+# Delivery, portable media and cut exchange
 
 Open **Delivery** in the timeline toolbar. Choose a built-in archive, landscape,
 portrait or review preset, then adjust the settings for this export. Named presets
@@ -914,10 +914,15 @@ unused samples outside the cuts.
 When you [link an entire recording](#link-an-entire-recording) or
 [link extracted WAVs](#embedded-pcm-and-split-mono), the project keeps an
 audio fingerprint. For embedded export choose **Select original for** each
-listed recording. You can select a renamed copy. Repeated uses of the same
-audio with different reel clocks share a selection. Choose any ordinary
-path-based originals separately. **Preview** reads headers and shows the
-retained windows. **Save** verifies every sample of each reselected original
+listed recording. You can select a renamed copy with a `.wav`, `.wave`,
+`.bwf` or `.rf64` extension. The audio format and samples must match.
+Repeated uses of the same audio with different reel clocks share a
+selection. If a project also uses recordings with known file paths,
+choose those under **Select original recordings**. Either selection
+can come first. Changing a selection clears the preview.
+
+**Preview** reads headers and shows the retained windows.
+**Save** verifies every sample of each reselected original
 before writing those windows. Even a change outside the cuts stops the save.
 Select the matching recording and preview again. You can cancel during
 verification. A recording inside an OTIOZ archive or a floating-point link

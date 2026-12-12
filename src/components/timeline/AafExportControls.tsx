@@ -35,6 +35,9 @@ export interface AafDelivery extends Options {
 }
 
 const packageErrors = new Set(['otio.aafCancelled', 'otio.aafChanged', 'otio.aafSpace', 'otio.aafExists', 'otio.aafEmbeddedLimit', 'otio.aafIdentity']);
+// Match the extensions offered when relinking a project recording.
+const waveExtensions = ['wav', 'wave', 'bwf'];
+const embeddedExtensions = [...waveExtensions, 'rf64'];
 const cancel = (token: string) => invoke<boolean>('cancel_aaf_package', {token});
 
 type Source = AafEdit['sources'][number];
@@ -111,7 +114,8 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
     setBusy(true);
     setError('');
     try {
-      const paths = await open({multiple: true, directory: false, filters: [{name: 'PCM', extensions: ['wav', 'aif', 'aiff']}]});
+      const extensions = [...(options?.embedded ? embeddedExtensions : waveExtensions), 'aif', 'aiff'];
+      const paths = await open({multiple: true, directory: false, filters: [{name: 'PCM', extensions}]});
       if (!paths || signal.aborted) return;
       const next = new Map(approved);
       for (const path of Array.isArray(paths) ? paths : [paths]) {
@@ -133,7 +137,7 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
     setError('');
     try {
       const path = await open({directory: false, multiple: false, title: t('otio.aafReselect', {name}),
-        filters: [{name: 'PCM', extensions: ['wav', 'rf64']}]});
+        filters: [{name: 'PCM', extensions: embeddedExtensions}]});
       if (!path || signal.aborted) return;
       if (!/^file:\/\/\/[^/]/.test(mediaUrl(path) ?? '')) return setError('otio.aafSelection');
       invalidate(options);

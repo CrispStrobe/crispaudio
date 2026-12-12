@@ -1725,3 +1725,49 @@ it('reselects a renamed PCM take once for two reel clocks, verifies on Save and 
     expect(saveText.mock.calls.at(-1)![0]).not.toMatch(/take.*rf64|private-token/);
   } finally {vi.unstubAllGlobals();}
 });
+
+it('keeps identities in source order when a path-based RF64 take is picked before a verified WAV', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  try {
+    const {edit, files} = extractedAaf(1, 5000);
+    const chooseFiles = await extractedReview(edit);
+    chooseFiles(files);
+    await screen.findByText('otio.aafLinkReady');
+    fireEvent.click(button('otio.apply'));
+    const {project, sources} = useProjectStore.getState();
+    const [track] = project.tracks, [first] = track.segments;
+    const second = {...first, sourceId: 's', id: 'field', startTime: 1};
+    const updated = new Map(sources);
+    updated.set('s', {...updated.get('s')!, filePath: '/Field.rf64'});
+    act(() => useProjectStore.setState({sources: updated, project: {...project, duration: 2,
+      tracks: [{...track, segments: [first, second]}]}}));
+    fireEvent.click(button('delivery.reviewCuts'));
+    fireEvent.change(screen.getByRole('combobox'), {target: {value: 'aaf'}});
+    open.mockResolvedValueOnce(['/Field.rf64']).mockResolvedValueOnce('/Mic.wave').mockResolvedValueOnce('/dest');
+    fireEvent.click(button('otio.aafPick'));
+    await waitFor(() => expect(button('otio.aafReselect')).toBeEnabled());
+    expect(open.mock.calls.at(-1)![0].filters[0].extensions).toContain('rf64');
+    expect(button('otio.aafPreview')).toBeDisabled();
+    fireEvent.click(button('otio.aafReselect'));
+    await waitFor(() => expect(button('otio.aafPreview')).toBeEnabled());
+    expect(open.mock.calls.at(-1)![0].filters[0].extensions).toEqual(expect.arrayContaining(['wav', 'wave', 'bwf', 'rf64']));
+    invoke.mockResolvedValueOnce({...plan, embedded: true, copiedWavBytes: 0});
+    fireEvent.click(button('otio.aafPreview'));
+    await screen.findByText('otio.aafEmbedEstimate');
+    expect(invoke).toHaveBeenLastCalledWith('preview_aaf_package', expect.objectContaining({
+      embedded: true, selected: ['/Field.rf64', '/Mic.wave'],
+      identities: [{bits: 16, sha256: edit.pcmLinks![0].sha256}, null],
+      edit: expect.objectContaining({sources: [
+        expect.objectContaining({url: 'file:///Mic.wave'}),
+        expect.objectContaining({url: 'file:///Field.rf64'}),
+      ]}),
+    }));
+    // A replacement revokes the approval even if the PCM might match.
+    open.mockResolvedValueOnce('/Mic.bwf');
+    invoke.mockResolvedValueOnce(true);
+    fireEvent.click(button('otio.aafReselect'));
+    await screen.findByText('/Mic.bwf');
+    expect(invoke).toHaveBeenLastCalledWith('cancel_aaf_package', {token: plan.token});
+    expect(screen.queryByText('otio.aafPublishEmbedded')).toBeNull();
+  } finally {vi.unstubAllGlobals();}
+});
