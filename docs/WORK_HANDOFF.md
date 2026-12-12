@@ -1,5 +1,19 @@
 # Engineering checkpoint and remaining work
 
+### 12 December 2026 · Owned ordinary source-effect previews
+
+- Ordinary external-effect previews now stage the decoded visible clip and share
+  one queued owner with waveform snapshots and saved-effect replay. The retained
+  file's rate/path cannot change the preview input. Read the
+  [checkpoint](#owned-ordinary-effect-previews--12-december-2026-checkpoint) before
+  changing this path.
+- Repeat the [browser staging exercise](../scripts/test-source-plugin-staging.mjs)
+  for generated and file-associated audio, trims/masks, held owner close and stale
+  helper replies. Check real Mac helpers and Wry file permissions separately.
+- Next source work is current-format chain/filter/restoration replay and measured
+  larger-history working sets. Keep physical/signed/mobile acceptance separate;
+  legacy migration remains out of scope.
+
 ### 12 December 2026 · Reverse speeds and explicit picture interpretation
 
 - IX-09g.8 extends IX-09g.7 to reverse speeds from 0.25× through 4× on
@@ -391,9 +405,11 @@ adds modern FCPXML documents and bundle manifest selection. The new
 [editor return exercise](TIMELINE_INTERCHANGE.md#editor-return-exercise)
 is ready for vendor checks. Keep that evidence separate from local results.
 
-Audio engine checkpoint updated 2026-11-03. This is the entry point for a fresh agent.
-Current checkpoint: [CrispASR audio tools](#crispasr-audio-tools--checkpoint-after-01368)
-(after [owned Source Editor Apply, 0.13.68](#owned-source-editor-apply--01368-checkpoint)). The active product
+Audio engine checkpoint updated 2026-12-12. This is the entry point for a fresh agent.
+Current source checkpoint: [owned ordinary effect previews](#owned-ordinary-effect-previews--12-december-2026-checkpoint)
+after [owned Source Editor Apply, 0.13.68](#owned-source-editor-apply--01368-checkpoint).
+[CrispASR audio tools](#crispasr-audio-tools--checkpoint-after-01368) retain their
+separate pending lanes. The active product
 roadmap is [PLAN.md](../PLAN.md); the broader accepted scope is
 [DAW_GAP_ANALYSIS.md](DAW_GAP_ANALYSIS.md). Old milestone notes in those files are
 historical records, not a current completion checklist.
@@ -408,10 +424,11 @@ assets must remain protected. Existing rejection of unverifiable histories remai
 valid. Do not equate format simplification with permission to delete media.
 This decision supersedes migration proposals in historical checkpoint notes.
 
-Ordinary Apply publication is implemented in 0.13.68. CrispASR audio tools follow
-it (lanes C1–C10 below). The next source implementation is still
-**ordinary SourcePluginEffects owned preview input staging**, scoped below. Then broaden current-format
-ordered replay and continue the accepted workstation roadmap.
+Ordinary Apply publication is implemented in 0.13.68, and the December checkpoint
+adds **owned ordinary external-effect preview staging**. Next broaden current-format
+ordered replay to chains, filters and restoration with processor-specific validation
+and measured larger-history costs, then continue the accepted workstation roadmap.
+CrispASR audio-tool lanes C1–C10 below remain independent.
 
 ## Start here
 
@@ -429,7 +446,9 @@ ordered replay and continue the accepted workstation roadmap.
 
 ## What is ready
 
-The installed baseline remains 0.13.33. Source 0.13.67 adds bounded ordered saved-effect replay; see the latest checkpoint below. Source 0.13.66 records source operation windows and validates retained audio; see the latest checkpoint below. Source 0.13.65 adds editable saved-effect masks; source 0.13.64 adds a bounded original-based saved-effect editor; see the latest checkpoint below. Source 0.13.63 adds automatic bounded native FX waveform snapshots; see the latest checkpoint below. Source 0.13.62 adds 44.1-kHz source audition
+The installed baseline remains 0.13.33. The December source checkpoint adds owned
+ordinary preview staging; source 0.13.68 owns ordinary Apply publication. Source
+0.13.67 adds bounded ordered saved-effect replay; see the latest checkpoint below. Source 0.13.66 records source operation windows and validates retained audio; see the latest checkpoint below. Source 0.13.65 adds editable saved-effect masks; source 0.13.64 adds a bounded original-based saved-effect editor; see the latest checkpoint below. Source 0.13.63 adds automatic bounded native FX waveform snapshots; see the latest checkpoint below. Source 0.13.62 adds 44.1-kHz source audition
 on the native 48-kHz clock; see the latest checkpoint below. Source 0.13.61 admits one contiguous native
 source selection; see the latest checkpoint below. Source 0.13.60 extends opt-in native source
 audition to whole mono 48-kHz clips; see the latest checkpoint below. Source 0.13.59 combines actual command
@@ -2496,6 +2515,72 @@ sessions; synthetic IPC/FS wrappers are not actual Wry/device acceptance. Source
 logic was frozen before final checks; no Rust/DSP/native rebuild or installed-app
 changes. Previous 0.13.67 workflows were cancelled by the newer documentation push;
 0.13.66 both passed. Refresh current push workflows rather than assuming green CI.
+
+## Owned ordinary effect previews — 12 December 2026 checkpoint
+
+This completes the next source staging step recorded after 0.13.68 without changing
+the package version. `SourcePluginEffects` sends its actual decoded visible window
+to `SourcePluginPreview`, with the decoded sample clock, rounded start/length and
+existing EOF clamp. Generated sources and sources with a retained file use the
+same PCM path. The file's clock/path is no longer an alternate source of preview
+samples, and temporary input is never published through `persist_recording`.
+
+`SourcePluginPass` serializes ordinary previews, saved-effect replay and automatic
+waveform snapshots, including across editor replacement. Each caller retains its
+own admission policy. Ordinary previews preserve the helper's mono/stereo, integer
+8–192-kHz and <=120-second visible-window scope, without importing narrower recall,
+waveform or live-automation packet limits. The conversion has a 256 MiB file bound;
+the largest admitted input WAV is **184,320,056 bytes**. This is a staged-file size,
+not measured peak memory or a bound on plug-in internals.
+
+After competing playback owners close, a pass stages the full visible window as
+Float32 WAV and invokes the helper with offset zero. It restores the selected base
+state and copied parameters each time; returned DSP history never seeds another
+render. Channel/range masks are applied after processing the full visible window.
+Helper rate/frame metadata, actual WAV rate/frame/channel fields and decoded
+format must all agree. Checking the WAV before decoding prevents implicit resampling
+from hiding a wrong helper rate. Reject wrong length/channels/rate, nonfinite samples
+or invalid latency rather than padding, truncating or converting the result.
+
+The queue keeps ownership until helper completion and cleanup. It rolls back owned
+input and removes known output after success, failure and cancellation, including
+late successful helper replies. Project/source-map/playback/recording transitions
+latch cancellation even across immediate state round trips. Parameters, selection,
+disable, close and explicit Cancel also reject stale previews. The playback barrier
+rechecks cancellation/generation after awaits before stopping another owner or
+allocating input. Apply remains the separate 0.13.68 protect/publish transaction,
+with retained originals, sibling clips, mask coordinates and one Undo/Redo.
+
+Verification entry points:
+
+- [Owned-pass unit tests](../tests/unit/audio/SourcePluginPreview.test.ts): decoded
+  formats, bounded staging, exact WAV headers, metadata/PCM mismatches, failures,
+  cancellation, late replies and queued ownership.
+- [Component regressions](../tests/unit/components/SourcePluginEffects.test.tsx):
+  generated/file-associated input, visible trims, stable state/parameters, sticky
+  transitions and held owner close.
+- [Browser staging exercise](../scripts/test-source-plugin-staging.mjs): real
+  editor/store/codec behavior with generated audio and a simulated desktop/helper
+  bridge. It does not establish real AU/VST3 DSP or Wry file permissions.
+
+Actual Mac helpers, native window/file grants, physical listening, sustained load,
+signed packages and mobile acceptance remain open for this checkpoint. Earlier
+native/helper measurements remain historical evidence. No installed app, tag,
+signing or Apple upload is part of this source change.
+
+Next, in order:
+
+1. Broaden verified current-format replay to built-in chains, filters and restoration.
+   Validate processor parameters/state, padding/latency, earlier full windows and
+   later crops. Preserve all unedited operations, masks, originals and one Undo.
+2. Measure responsiveness and working sets before increasing replay window/count
+   limits. Keep Native recall and additional format/channel/range admission separate.
+3. Continue the accepted long-session, monitoring/plug-in, session/delivery and
+   restoration/recorded-audio timing phases. Real-window helper ownership and bounded
+   known-preview cleanup remain open; retained and unknown assets are never cache.
+4. Complete physical/signed/mobile checks in their stated environments. Preserve
+   installed sessions and pending recording checks. Do not add legacy migrations.
+
 
 ## CrispASR audio tools — checkpoint after 0.13.68
 

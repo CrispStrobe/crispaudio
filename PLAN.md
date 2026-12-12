@@ -240,24 +240,38 @@ on 19 October: native acceptance → source FX → long sessions → monitoring/
 → sessions/delivery → restoration/recorded-audio timing. Each phase has concrete
 acceptance criteria; existing partial tools must be extended rather than recreated.
 
+**12 December 2026 — Owned ordinary effect previews** completes the next source
+staging step after 0.13.68. [Rendered previews](docs/SOURCE_EDITING.md#rendered-external-effect-preview)
+use the exact decoded visible window for imported and generated sources. Ordinary
+previews, waveform snapshots and saved-effect replay share one queued file owner.
+The existing mono/stereo, integer 8–192-kHz and 120-second helper scope remains;
+helper metadata and actual WAV headers must retain the source rate, frame count
+and channels. Temporary inputs/outputs are released on completion, failure and
+cancellation. The 256 MiB staging-file bound is separate from peak RAM.
+[Owned-pass tests](tests/unit/audio/SourcePluginPreview.test.ts) and the
+[browser exercise](scripts/test-source-plugin-staging.mjs) cover software behavior;
+real Mac helpers, Wry grants and physical/signed/mobile acceptance remain open.
+**Next:** broaden current-format ordered replay to chains/filters/restoration with
+processor-specific history and memory evidence; then continue the accepted phases.
+No legacy migration. [Current handoff](docs/WORK_HANDOFF.md#owned-ordinary-effect-previews--12-december-2026-checkpoint).
+
 0.13.68 makes **ordinary Source Editor Apply transactional** across built-in,
 restoration, chain and external-effect drafts. New files are protected before one
 project/Undo publication; failed, stale or closed operations roll back their own
 files. Project/source/playback/recording transitions invalidate pending Apply even
 if the state returns before an await completes. Originals, siblings and journal
 coordinates remain intact. No new format/rate admission or legacy migration.
-Next: ordinary external-effect **preview input** still needs owned decoded-PCM
-staging; then broaden current-format replay and continue the accepted phases.
-[Current handoff](docs/WORK_HANDOFF.md#owned-source-editor-apply--01368-checkpoint).
+The December checkpoint above adds owned ordinary preview input staging.
+[Apply checkpoint](docs/WORK_HANDOFF.md#owned-source-editor-apply--01368-checkpoint).
 
 0.13.67 adds **bounded ordered replay** for verified mixed source histories:
 external effects and basic audio/channel utilities, explicit saved-effect selection,
 per-operation crop/history preservation and one owned Apply/Undo. Other operations
 keep their recipes. The first slice admits eight operations, a 30-second first
 window and matched 44.1/48-kHz mono/stereo within a 256 MiB PCM estimate. Legacy,
-retimed and unsupported histories remain gated. Next: ordinary source-preview owned
-staging, explicit chain/restoration and larger-history qualification, then the
-accepted Native and workstation phases.
+retimed and unsupported histories remain gated. At that checkpoint, next work was
+ordinary source-preview staging, chain/restoration and larger-history qualification,
+then the accepted Native and workstation phases.
 
 **Compatibility scope (user decision, 19 October):** no users depend on earlier
 project formats or source-edit histories. Do not build legacy migrations, historical

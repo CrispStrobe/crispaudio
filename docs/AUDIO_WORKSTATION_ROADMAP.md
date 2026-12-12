@@ -12,18 +12,29 @@ editable. Preserve the compact interface: direct controls for common jobs;
 context/desktop menus and collapsed sections for advanced settings; equivalent
 reachable touch actions and accessible numeric entry.
 
+**12 December 2026 source checkpoint:** [ordinary external-effect previews](SOURCE_EDITING.md#rendered-external-effect-preview)
+now stage the exact decoded visible clip through owned temporary files. They share
+a queue with waveform snapshots and saved-effect replay, retain the native helper's
+mono/stereo integer 8–192-kHz and 120-second scope, and verify exact rate/frame/channel
+returns before decode. Temporary inputs and helper outputs are cleaned on completion,
+failure or cancellation. The 256 MiB file limit is not a peak-memory measurement.
+Real Mac helpers, Wry permissions and physical/signed/mobile checks remain separate.
+Next source work is current-format chain/filter/restoration replay, processor-specific
+history/crop checks and measured larger-history memory/responsiveness. No legacy
+migration is planned. [Current handoff](WORK_HANDOFF.md#owned-ordinary-effect-previews--12-december-2026-checkpoint).
+
 Source progress **0.13.68** makes ordinary Source Editor Apply transactional:
 protect derived audio before one publication, roll back unpublished failures and
-stale/closed operations, preserve originals/siblings/Undo. Ordinary external-effect
-preview input staging remains next; this does not complete all helper ownership.
+stale/closed operations, preserve originals/siblings/Undo. The December checkpoint
+adds the ordinary preview input stage; real-window helper ownership remains open.
 
 Source progress **0.13.67** adds bounded ordered replay for verified mixed source
 histories: saved external effects plus basic audio/channel tools, explicit effect
 selection, per-operation windows and one owned replacement/Undo. Initial limits are
 eight operations, a 30-second first window and 44.1/48-kHz mono/stereo within the PCM
-budget. Unverified/retimed and chain/restoration histories stay gated. Next: ordinary
-source-preview owned staging and deliberate admission expansions; the remaining
-workstation/platform phases stay open. Per the user’s 19 October decision, legacy
+budget. Unverified/retimed and chain/restoration histories stay gated. Ordinary
+source-preview staging follows in the December checkpoint; deliberate admission
+expansions and the remaining workstation/platform phases stay open. Per the user’s 19 October decision, legacy
 format compatibility and migration are not required: nobody depends on older
 development projects. Original media and active session/Undo assets stay protected.
 
@@ -85,8 +96,10 @@ independent software work; do not repeat an unanswered recording question.
 - Add bounded effect-aware native waveform snapshots with stale-generation
   rejection. Distinguish source/processed snapshots from instantaneous monitor
   output and track/bus/master scope. Preserve responsive sliders/playback.
-- Recall printed processing recipes and reprocess from retained originals,
-  rather than cumulatively applying the same chain to already processed samples.
+- Broaden current-format ordered replay to built-in chains, filters and restoration.
+  Validate each processor's parameters, latency/padding, full earlier windows and
+  later crops; replay from retained originals and keep other operations unchanged.
+  Qualify larger histories with measured memory and responsiveness before admission.
 - Broaden useful effect chains and live parameters; reduce unnecessary restarts.
 
 Acceptance: position-preserving Original/Processed comparison, monitor gain excluded

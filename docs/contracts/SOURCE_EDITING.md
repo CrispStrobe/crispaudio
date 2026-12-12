@@ -168,5 +168,45 @@ files stay retained for Undo/unsaved projects. No await between final check and
 publication. SourceEditor subscribes to project/source-map/playback/recording during
 Apply and latches abort through transient round trips; unmount aborts and duplicate
 Apply is blocked. Keep subscriptions until finally. Preserve ordinary format support;
-this is separate from recalled-effect admission. Ordinary external-effect preview
-input staging is still pending; do not claim all source-file ownership is complete.
+this is separate from recalled-effect admission. The following December checkpoint
+adds ordinary external-effect input staging; real-window helper ownership remains
+separate acceptance.
+
+## Ordinary external-effect preview ownership — 12 December 2026
+
+`SourcePluginEffects` passes the decoded visible clip window to
+`SourcePluginPreview.ts`. Use the decoded sample clock, rounded visible start/length
+and the editor's EOF clamp. Validate source rate/channel metadata against its
+AudioBuffer. Never substitute a retained original file, cache its path as preview
+input or publish temporary input with `persist_recording`.
+
+`SourcePluginPass.ts` owns one serialized queue shared by ordinary previews,
+saved-effect replay and automatic waveform snapshots, including across editor
+replacement. Each caller retains its own admission policy. Ordinary previews keep
+the native helper's mono/stereo, integer 8–192-kHz and <=120-second visible-window
+scope; do not impose waveform/recall rate, PCM-budget or live-rack state/parameter
+packet limits. The staging transaction has a 256 MiB file bound; the largest
+admitted Float32 input WAV is 184,320,056 bytes. This is not a peak-memory bound.
+
+After competing playback has closed, encode the complete decoded visible window
+into an owned Float32 WAV. Invoke the helper at offset zero for its exact frame
+count, from the restored base state and a copied parameter set. Apply channel/range
+masks only after that full-window pass. Reported helper rate/frame count, the actual
+WAV rate/frame/channel fields and decoded dimensions must agree with the input.
+Check the header before `decodeAudioData`, which would otherwise resample a wrong
+rate. Reject changed dimensions, nonfinite output or invalid latency; never repair
+them by resampling, padding or truncation. Post-render state never seeds another pass.
+
+Keep ownership until the helper and cleanup settle. Roll back owned input on every
+exit and remove known helper output, including a late successful reply after abort.
+Never collect retained original, project/Undo or unknown files. Ordinary preview
+input is not protected/published; `SourceEditCommit` separately owns Apply.
+
+Subscribe throughout a pass to project/source-map/playback/recording transitions;
+abort remains latched even if state returns to its former identity before an await
+completes. Parameter/selection changes, disabled state, unmount and explicit Cancel
+also prevent stale publication. The parent playback barrier receives the pass's
+signal and current-generation check; recheck after each await before stopping a
+replacement owner or allocating PCM. Keep existing original, sibling, mask and
+one-Undo semantics. Actual Mac helper/Wry/device/signed/mobile checks stay separate
+from simulated browser/IPC qualification.

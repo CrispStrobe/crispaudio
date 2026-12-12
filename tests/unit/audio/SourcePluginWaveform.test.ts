@@ -1,6 +1,7 @@
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {renderSourcePluginWaveform,renderSourcePluginPass,sourcePluginWaveformPlan} from '../../../src/audio/engine/SourcePluginWaveform';
 import type {NativeSourceInput} from '../../../src/audio/engine/NativeSourceAudition';
+import {encodeAudioBufferToWav} from '../../../src/audio/utils/audioBufferUtils';
 const mocks=vi.hoisted(()=>({invoke:vi.fn(),read:vi.fn(),remove:vi.fn(),stat:vi.fn(),encode:vi.fn(),job:vi.fn(),decode:vi.fn()}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:mocks.invoke}));
 vi.mock('@tauri-apps/plugin-fs',()=>({readFile:mocks.read,remove:mocks.remove,stat:mocks.stat}));
@@ -10,7 +11,7 @@ const input=(rate=48000,channels=2):NativeSourceInput=>({channels:Array.from({le
 let current:NativeSourceInput,processed:Float32Array[];
 beforeEach(()=>{
  vi.resetAllMocks();current=input();processed=current.channels.map(c=>Float32Array.from(c,v=>v*2));
- mocks.invoke.mockResolvedValue('/owned/input.wav');mocks.encode.mockResolvedValue(new Blob([new Uint8Array(44)]));mocks.job.mockResolvedValue({path:'/owned/output.wav',frames:4800,sampleRate:48000,latency:0,state:'transient'});mocks.stat.mockResolvedValue({isFile:true,size:4800*8+44});mocks.read.mockResolvedValue(new Uint8Array(44));mocks.remove.mockResolvedValue(undefined);
+ mocks.invoke.mockResolvedValue('/owned/input.wav');mocks.encode.mockResolvedValue(new Blob([new Uint8Array(44)]));mocks.job.mockResolvedValue({path:'/owned/output.wav',frames:4800,sampleRate:48000,latency:0,state:'transient'});mocks.stat.mockResolvedValue({isFile:true,size:4800*8+56});mocks.read.mockImplementation(async()=>new Uint8Array(encodeAudioBufferToWav({sampleRate:current.sampleRate,length:4800,numberOfChannels:current.channels.length,getChannelData:(ch:number)=>current.channels[ch]} as AudioBuffer,32,true)));mocks.remove.mockResolvedValue(undefined);
  mocks.decode.mockImplementation(async()=>({sampleRate:current.sampleRate,length:4800,numberOfChannels:processed.length,getChannelData:(ch:number)=>processed[ch]}));
  vi.stubGlobal('OfflineAudioContext',class {decodeAudioData=mocks.decode;});
 });

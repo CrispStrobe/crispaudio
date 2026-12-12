@@ -49,6 +49,10 @@ jobs:
       - run: npx vite build
       - run: python3 -m pip install playwright==1.62.0
       - run: python3 -m playwright install chromium --only-shell
+      - name: Verify decoded source-effect previews and temporary file ownership
+        run: |
+          export CRISPAUDIO_PLAYWRIGHT_MODULE="$(python3 -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package/index.mjs")')"
+          node scripts/test-source-plugin-staging.mjs
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --locked --manifest-path aaf/Cargo.toml --example exchange --example portable --example otioz --example selective
       - run: python3 scripts/verify-native-pressure.py aaf/target/debug/examples/otioz
