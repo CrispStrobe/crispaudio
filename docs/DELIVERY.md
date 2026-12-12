@@ -212,11 +212,15 @@ a 48 kHz stereo render uses 384,000 bytes per second.
 Use **Import OTIO cuts** on desktop with FFmpeg. Match the camera to the
 project at 24, 25 or 30 fps. Check the displayed source frame and frame
 counts. Enable **Render these speed changes when adding tracks** to make
-silent MP4 copies at 1×, 2×, 3× or 4×. Import sound on its own track.
+silent MP4 copies at 0.25× to 4×. Import sound on its own track.
 The default export references the copies. For editable speed in the same
 session choose loose Clip.1 or Clip.2 and enable **Export original picture
-and sound with editable OTIO speed effects**. Keep the camera files
-unchanged. An external replacement at the same path can go undetected.
+and sound with editable OTIO speed effects**. You can split or trim the
+picture when both edges still land on whole camera frames. For example,
+at 1.5× trim two output frames to remove three camera frames. Keep the
+camera files unchanged. An external replacement at the same path can go
+undetected. After relinking a project, a new retime uses the current
+camera path. Use rendered OTIO export after reopening.
 See [picture speed limits and checks](OTIO_PICTURE_SPEED.md).
 
 ### OTIO verification

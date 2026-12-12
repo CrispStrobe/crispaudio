@@ -360,18 +360,22 @@ project. See the [AAF guide](aaf/README.md) for limits and tests.
 For OMF 2, the [workstation test files](docs/OMF_QUALIFICATION.md) are
 available to developers. CrispAudio cannot yet import or export OMF.
 
-**Picture speed in OTIO.** On desktop with FFmpeg, review independent
-1×, 2×, 3× or 4× picture edits at 24, 25 or 30 fps. The default export
-references silent MP4 copies. To return editable speed effects during the
-same session, [reference the camera originals](docs/OTIO_PICTURE_SPEED.md).
-Sound follows its own track. Keep the original recordings unchanged.
+**Picture speed in OTIO.** With FFmpeg on desktop, import slow motion
+and faster picture from **0.25× to 4×** at 24, 25 or 30 fps. Both the
+camera and the edit must use whole frames at the same frame rate. The
+default export references silent MP4 copies. Sound follows its own track.
+To [return editable speed effects](docs/OTIO_PICTURE_SPEED.md) in the
+same session, keep the camera originals and trim on whole frames in both
+versions. At half speed, trim in steps of two output frames.
 
 **Editable captions.** When a Final Cut sequence has several subtitle
 languages, select one **Caption role** or skip captions. Edit the selected
 track in **Titles and captions**. For a flat FCPXML 1.10 return, enable
 [Include caption text and timing](docs/DELIVERY.md#editable-fcpxml-captions).
 This shares the visible track and its original role. **Save SRT** and
-**Save WebVTT** use the same reviewed cues. Check language and appearance
+**Save WebVTT** use the same reviewed cues. You can also export both
+formats directly from a transcript. Choose WebVTT for literal text like
+`<music>` that an SRT player might hide. Check language and appearance
 in Final Cut before delivery.
 
 **Editable volume.** For selective FCPXML 1.10 or xmeml v5 delivery, enable

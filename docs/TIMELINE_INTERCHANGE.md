@@ -1494,22 +1494,34 @@ Set `FCPXML_DTD_DIR` as described above to include syntax validation.
 Final Cut playback, caption language assignment and editor-exported
 returns still need workstation testing.
 
-**IX-09g.1 · [Constant picture speed in OTIO](OTIO_PICTURE_SPEED.md)**
+**IX-09f.3 · Consistent subtitle delivery**
 
-Read and write one positive integer speed per independent picture clip.
-Use the duration on the record clock and consume that many frames times
-the speed on the camera clock. The [synchronization test](../scripts/verify-otio-picture-speed.py)
-decodes the H.264 copies and compares each frame with a generated source
-number. Independent 48 kHz Web Audio pulses land at the expected sample
-in the corresponding frames. The 24, 25 and 30 fps trials covered 96
-decoded frames, 12 pulse positions and both loose OTIO schemas. Each
-trial also rejected a mismatched camera rate. The bridge uses a compiled
-media CLI with simulated desktop calls. Verify playback separately in
-receiving editors.
+The editor, queue and transcript use the [same subtitle writer](../src/lib/subtitles.ts)
+as the FCPXML review. Frame 12 at 24000/1001 fps rounds to 501 ms.
+Clip a range before rounding endpoints and retain free-time edits. Test
+both file formats with [range delivery](../tests/unit/lib/delivery.test.ts)
+and [caption replacement](../tests/unit/components/GraphicControls.test.tsx).
+Use WebVTT to preserve literal markup, including from a speech transcript.
+
+**IX-09g.1–2 · [Constant picture speed in OTIO](OTIO_PICTURE_SPEED.md)**
+
+One independent picture clip can consume a whole number of camera frames
+at a constant speed from 0.25× through 4×. A trim or split can restart
+the effect when both camera edges and both edit edges are whole frames.
+Only the import session can establish which camera produced the copy.
+
+The [synchronization test](../scripts/verify-otio-picture-speed.py)
+checked 264 decoded H.264 frames, their timestamps and 30 independent
+48 kHz pulse positions across 24, 25 and 30 fps. It exercised ten speeds
+per frame rate. OpenTimelineIO 0.18.1 read all 12 returns across Clip.1
+and Clip.2 before and after trimming. The measured Web Audio channel
+matched byte for byte. Each trial rejected a mismatched camera clock.
+The bridge used a compiled media CLI with simulated desktop calls.
+Verify playback separately in receiving editors.
 
 **Further mappings**
 
-- Add transitions, automation, opacity, transforms, fractional picture speeds, reverse, freeze
+- Add transitions, automation, opacity, transforms, speed ramps, reverse, freeze
   frames, parallel caption tracks, styling, titles, multicam choices and nested
   sequences by format. Preserve editable parameters where possible. Offer
   selective rendering and audio stems for other features.
