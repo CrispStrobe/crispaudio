@@ -9,10 +9,12 @@ use std::{
 
 mod extract;
 pub use extract::{extract, extract_with_cancel, ExtractionQueue};
-mod platform;
 pub mod otioz;
+mod platform;
 pub mod portable;
 mod queue;
+pub mod selective;
+mod transfer;
 pub use queue::{Queue, Review};
 
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]

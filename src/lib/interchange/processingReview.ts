@@ -8,6 +8,12 @@ export type ProcessingFormat = 'otioz1' | 'otioz2' | 'hierarchy' | 'Clip.1' | 'C
 export const activeRack = (effects?: EffectConfig[]) => !!effects?.some(e => e.enabled);
 export const clipNeedsRender = (c: AudioSegment) => activeRack(c.effects) ||
   Math.max(c.fadeInDuration ?? 0, c.fadeOutDuration ?? 0) > c.duration + 1e-9;
+// AAF's editable gain operation can describe disjoint linear edges only.
+export function aafRenderFade(c: Pick<AudioSegment, 'fadeInDuration' | 'fadeOutDuration' | 'fadeInCurve' | 'fadeOutCurve' | 'duration'>) {
+  const a = c.fadeInDuration ?? 0, b = c.fadeOutDuration ?? 0;
+  return a + b > c.duration + 1e-9 || (a > 0 && (c.fadeInCurve ?? 'linear') !== 'linear')
+    || (b > 0 && (c.fadeOutCurve ?? 'linear') !== 'linear');
+}
 export const trackNeedsRender = (t: TimelineTrack) => !!(activeRack(t.effects) || t.pan || t.panAutomation?.length ||
   t.fadeInDuration || t.fadeOutDuration || t.ducking || t.sends?.length || (t.output && t.output !== 'master'));
 
@@ -89,7 +95,7 @@ export function processingReview(
     }
     t.segments.forEach((c, j) => {
       const clip = j + 1;
-      canRender ||= clipNeedsRender(c);
+      canRender ||= clipNeedsRender(c) || (aaf && aafRenderFade(c));
       effects(c.effects, c.nativeEffects, track, clip);
       if (c.retime && !(otio && originals)) add('rendered', tr('Speed in source WAV', 'Tempo in der Quell-WAV'), clip);
       if (c.gain !== 1 && (dry || otio || (format === 'xmeml' && c.gain > maxXmlLevel)))
@@ -112,6 +118,6 @@ export function processingReview(
           ' · Clip ' + (j + 1)});
     });
   });
-  return {findings, canRender: canRender && (format === 'otioz1' || format === 'otioz2') && !originals,
+  return {findings, canRender: canRender && (format === 'otioz1' || format === 'otioz2' || (aaf && !dry)) && !originals,
     block: selectiveBlock(project)};
 }

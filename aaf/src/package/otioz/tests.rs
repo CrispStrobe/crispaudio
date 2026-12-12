@@ -169,7 +169,7 @@ fn cancelled_in_flight_write_cannot_replace_the_next_job() {
     };
     let old = begin();
     // Pause exactly between taking the stage and returning it after disk I/O.
-    let mut stage = q.0.lock().unwrap().as_mut().unwrap().stage.take().unwrap();
+    let mut stage = q.take(OWNER, &old).unwrap();
     assert!(send(&q, &old, &parts[..1]).is_err());
     q.cancel(OWNER, &old);
     let new = begin();

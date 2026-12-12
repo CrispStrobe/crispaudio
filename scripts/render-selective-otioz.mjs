@@ -21,23 +21,23 @@ function track(id, ...segments) {
   return {id, name: id, segments, muted: false, solo: false, volume: 1, pan: 0};
 }
 
-async function mix(edit) {
+export async function mix(edit) {
   const plan = streamingMixPlan(edit, true);
   const pair = [new Float32Array(plan.end), new Float32Array(plan.end)];
   await plan.pcm.fill(0, pair, signal);
   return pair;
 }
 
-export async function render(schema) {
-  const sources = new Map(), linked = schema === 'Clip.2';
+export async function scenario(linked, integer = false) {
+  const sources = new Map();
   for (const channels of [1, 2]) {
     const hz = channels === 1 ? 44100 : rate, id = String(channels);
     const buffer = new AudioBuffer({length: hz * 2, numberOfChannels: channels, sampleRate: hz});
     for (let ch = 0; ch < channels; ch++) {
       const a = buffer.getChannelData(ch);
       for (let i = 0; i < a.length; i++) a[i] = .1 * Math.sin(2 * Math.PI * (channels * 317 + ch * 134) * i / hz);
-      a[0] = 1.25;
-      a[a.length - 1] = -1.375;
+      a[0] = integer ? 1 : 1.25;
+      a[a.length - 1] = integer ? -1 : -1.375;
     }
     const name = '/PrivateSession/' + id + '.wav';
     if (linked) {
@@ -58,6 +58,12 @@ export async function render(schema) {
     {...track('Bed', clip('Music', '2', 0, 1.25)), output: 'Bus'},
     {...track('Key', clip('Speech', '1', .25, .5)), sends: [{id:'s', target:'Bus', gain:.25, preFader:true}]},
   ]};
+  return {project, sources};
+}
+
+export async function render(schema) {
+  const linked = schema === 'Clip.2';
+  const {project, sources} = await scenario(linked);
   const reference = await mix({project, sources});
   const plan = reviewSelectiveOtioz(project, sources, schema, linked ? 'de' : 'en', signal, linked ? 'desktop' : 'browser');
   if (plan.files.length !== 5 || plan.files.filter(f => f.rendered).length !== 3) throw Error('Expected three renders');

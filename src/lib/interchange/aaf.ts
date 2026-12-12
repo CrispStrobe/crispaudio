@@ -208,7 +208,7 @@ function setTrackMix(track: Track, mix: CutMix, duration: number, combine: boole
 }
 
 /** Only enabled sound lanes are written. Keep any longer picture/mute tail as filler. */
-export function toAaf(cuts: CutTimeline, mode: AafLevels = 'separate'): AafEdit {
+export function toAaf(cuts: CutTimeline, mode: AafLevels = 'separate', links: 'absolute' | 'numbered' = 'absolute'): AafEdit {
   const dry = mode === 'dry';
   const fps = cuts.frameRate ?? 25;
   const edit: AafEdit = {
@@ -220,7 +220,7 @@ export function toAaf(cuts: CutTimeline, mode: AafLevels = 'separate'): AafEdit 
     const previous = used.get(key);
     if (previous !== undefined) return previous;
     const m = media.get(key);
-    requireAaf(m?.kind === 'Audio' && m.url && /^file:\/\/\/[^/]/.test(m.url)
+    requireAaf(m?.kind === 'Audio' && m.url && (links === 'absolute' ? /^file:\/\/\/[^/]/ : /^media\/[0-9]{4}\.wav$/).test(m.url)
       && m.duration && m.sampleRate && Number.isInteger(m.sampleRate)
       && m.sampleRate >= 8000 && m.sampleRate <= 384000 && (m.channels === 1 || m.channels === 2), 'aafLinks');
     const index = edit.sources.length;
@@ -277,11 +277,14 @@ export function toAaf(cuts: CutTimeline, mode: AafLevels = 'separate'): AafEdit 
 }
 
 /** Report exactly the processing delivered by the chosen desktop profile. */
-export function aafWarnings(cuts: CutTimeline, language: 'en' | 'de', mode: AafLevels = 'separate') {
+export function aafWarnings(cuts: CutTimeline, language: 'en' | 'de', mode: AafLevels = 'separate', printed = false) {
   if (mode === 'dry') return mixLossWarnings(cuts, 'AAF', language);
   const tracks = cuts.tracks.filter(t => t.enabled && t.kind === 'Audio' && t.clips.length);
   if (!tracks.some(t => t.mix || t.clips.some(c => c.audio))) return [];
-  const warnings = [language === 'de'
+  const warnings = [printed ? (language === 'de'
+    ? 'Prüfe die editierbaren Pegel und Blenden im Zielprogramm. Manche Programme ignorieren Stereopegel oder mehrere Pegeländerungen.'
+    : 'Check editable levels and fades in the receiving editor. Some editors ignore stereo gain or stacked operations.')
+    : language === 'de'
     ? 'AAF lässt die PCM-Daten unverändert. Manche Programme ignorieren Stereopegel, Stummschaltung oder mehrere Pegeländerungen. Prüfe die Mischung und teste bei Bedarf getrennte Monospuren.'
     : 'AAF leaves PCM unchanged. Some editors ignore stereo gain, mutes or stacked operations. Check the mix and try split mono tracks if needed.'];
   if (mode === 'combined' && tracks.some(t => t.mix?.automation.length && t.mix.volume !== 1)) {

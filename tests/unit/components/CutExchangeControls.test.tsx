@@ -1355,3 +1355,87 @@ it('requires a new full-recording approval for selective OTIOZ and reports the a
   expect(useProjectStore.getState()).toBe(before);
   expect(invoke).not.toHaveBeenCalled();
 });
+
+function selectiveDesktop() {
+  const {state, clip, source} = recallFixture(48000, 1);
+  clip.fadeInCurve = 'scurve';
+  source.buffer!.getChannelData(0).fill(.25);
+  const tracks = [{...state.project.tracks[0], volume: .8, segments: [clip]}];
+  useProjectStore.getState().loadProjectState({...state.project, name: 'Radio', tracks}, state.sources);
+  const before = useProjectStore.getState();
+  render(<CutExchangeControls desktop/>);
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: 'aaf'}});
+  expect(screen.getByRole('alert')).toHaveTextContent('otio.aafFadeShape');
+  fireEvent.click(screen.getByRole('checkbox', {name: 'otio.selective'}));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText('otio.aafPick')).toBeNull();
+  expect(screen.getByText('otio.aafRenderPrivacy')).toBeVisible();
+  expect(screen.getByText(/otio.render.clip/)).toBeVisible();
+  expect(button('otio.aafRenderSave')).toBeDisabled();
+  expect(invoke).not.toHaveBeenCalled();
+  return before;
+}
+
+it('reviews both AAFs, resets disclosure when levels change, then writes numbered binary WAVs', async () => {
+  vi.stubGlobal('AudioBuffer', RecallBuffer);
+  try {
+    const before = selectiveDesktop();
+    const approve = () => screen.getByRole('checkbox', {name: 'otio.otiozConfirm'});
+    fireEvent.click(approve());
+    fireEvent.click(screen.getByRole('radio', {name: 'otio.aafCombined'}));
+    expect(approve()).not.toBeChecked();
+    expect(button('otio.aafRenderSave')).toBeDisabled();
+    fireEvent.click(approve());
+    fireEvent.change(screen.getByLabelText('otio.aafFolder'), {target: {value: '../unsafe'}});
+    expect(button('otio.aafRenderSave')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('otio.aafFolder'), {target: {value: 'Show'}});
+    saveText.mockResolvedValue(undefined);
+    fireEvent.click(button('otio.report'));
+    const report = JSON.parse(saveText.mock.calls[0][0]);
+    expect(report).toMatchObject({format: 'Selective PCM AAF', aafLevels: 'combined',
+      aafDelivery: {sampleFormat: 'pcm32', fullRecordings: true, history: 'processing.json',
+        originals: {sources: [{url: 'media/0001.wav', frames: 4800}]}},
+      aaf: {sources: [{url: 'media/0002.wav', frames: 2400}]}});
+    expect(saveText.mock.calls[0][0]).not.toMatch(/fixture|saved-base|vst3|file:/i);
+    open.mockResolvedValueOnce('/delivery');
+    invoke.mockResolvedValue('stage');
+    fireEvent.click(button('otio.aafRenderSave'));
+    await screen.findByText('otio.aafSaved');
+    expect(invoke.mock.calls[0]).toEqual(['begin_selective_aaf', {output: '/delivery/Show',
+      edit: report.aaf, originals: report.aafDelivery.originals, history: JSON.stringify(report.audioProcessing.renders)}]);
+    for (const i of [1, 2]) {
+      const [cmd, bytes, options] = invoke.mock.calls[i];
+      expect(cmd).toBe('write_selective_aaf');
+      expect(bytes.byteLength).toBe(44 + (i === 1 ? 4800 : 2400) * 4);
+      expect(options.headers).toEqual({'x-token': 'stage', 'x-file': String(i), 'x-offset': '0'});
+    }
+    expect(invoke).toHaveBeenLastCalledWith('finish_selective_aaf', {token: 'stage'});
+    expect(useProjectStore.getState()).toBe(before);
+    fireEvent.click(screen.getByRole('radio', {name: 'otio.aafDry'}));
+    expect(screen.queryByText('otio.selective')).toBeNull();
+    expect(button('otio.aafPick')).toBeVisible();
+  } finally {vi.unstubAllGlobals();}
+});
+
+it.each([true, false])('waits for native verification to resolve a late cancellation (published %s)', async published => {
+  vi.stubGlobal('AudioBuffer', RecallBuffer);
+  try {
+    selectiveDesktop();
+    fireEvent.click(screen.getByRole('checkbox', {name: 'otio.otiozConfirm'}));
+    open.mockResolvedValueOnce('/delivery');
+    const gate = Promise.withResolvers<void>();
+    invoke.mockImplementation(async cmd => cmd === 'finish_selective_aaf' ? gate.promise : 'ticket');
+    fireEvent.click(button('otio.aafRenderSave'));
+    await screen.findByText('otio.aafStop');
+    expect(button('common.cancel')).toBeDisabled();
+    fireEvent.click(button('otio.aafStop'));
+    expect(button('otio.aafStopping')).toBeDisabled();
+    expect(invoke).toHaveBeenLastCalledWith('cancel_selective_aaf', {token: 'ticket'});
+    expect(screen.queryByText('otio.aafSaved')).toBeNull();
+    expect(screen.queryByText('otio.aafCancelled')).toBeNull();
+    await act(async () => published ? gate.resolve() : gate.reject('otio.aafCancelled'));
+    expect(screen.getByText(published ? 'otio.aafSaved' : 'otio.aafCancelled')).toBeVisible();
+    expect(button('otio.aafRenderSave')).toBeEnabled();
+  } finally {vi.unstubAllGlobals();}
+});
