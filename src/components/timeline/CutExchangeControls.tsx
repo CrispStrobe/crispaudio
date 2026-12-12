@@ -7,6 +7,7 @@ import { cutInterchange } from '../../lib/cutInterchange';
 import { saveText } from '../../lib/transcript';
 import { readOtio, OTIO_MAX_BYTES } from '../../lib/interchange/readOtio';
 import { canRetainFcpxHierarchy, matchCutMedia, mediaChoices } from '../../lib/interchange/applyCuts';
+import {pictureSpeedReport} from '../../lib/interchange/otioPictureSpeed';
 import {speedReport, verifySpeedExport} from '../../lib/interchange/otioSpeed';
 import {RenderedWavs, SpeedReview} from './OtioSpeedControls';
 import type {AudioSource} from '../../types/audio';
@@ -193,6 +194,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [renderSession, setRenderSession] = useState<{signal: AbortSignal; assets: AudioSource[]}>();
   const renders = renderSession?.assets ?? [];
   const [hasSpeed, setHasSpeed] = useState(false);
+  const [pictureExport, setPictureExport] = useState(false);
   const [keepLevels, setKeepLevels] = useState(true);
   const [keepCaptions, setKeepCaptions] = useState(true);
   const [captionChoice, setCaptionChoice] = useState('');
@@ -295,6 +297,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setProcessing(undefined);
     setRenderSession(undefined);
     setHasSpeed(false);
+    setPictureExport(false);
   }
 
   function startPortable(relink: boolean) {
@@ -587,10 +590,10 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     if (!review || !pending.current || busy || invalidClock || state.isPlaying || useUIStore.getState().timelineRecording ||
       review.project !== state.project || review.sources !== state.sources) return setError(t('otio.stale'));
     const token = pending.current;
-    if (needCaptionChoice || (speeds.length && !allowSpeed)) return;
+    if (needCaptionChoice || unavailableSpeed || (timed && !allowSpeed)) return;
     try {
-      if (speeds.length) setBusy(true);
-      const next = speeds.length
+      if (timed) setBusy(true);
+      const next = timed
         ? await assembleTimedCutImport(review, audioOnly, keepLevels, token.signal)
         : assembleCutImport(review, audioOnly, keepLevels, keepHierarchy,
           includeCaptions && (captionTracks ? Number(captionChoice) : true));
@@ -622,7 +625,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     const {project, sources} = useProjectStore.getState();
     const token = pending.current;
     const speedIds = new Set(project.tracks.flatMap(t => t.segments.filter(c => c.retime).map(c => c.sourceId)));
-    setHasSpeed(speedIds.size > 0);
+    const pictureSpeed = (format === 'Clip.1' || format === 'Clip.2') && !!project.video?.clips?.some(c => c.retime);
+    setHasSpeed(speedIds.size > 0 || pictureSpeed);
+    setPictureExport(pictureSpeed);
     setRenderSession({signal: token.signal,
       assets: [...sources.values()].filter(src => speedIds.has(src.id) && !src.filePath)});
     setOriginalSpeed(originals);
@@ -751,6 +756,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
 
   const cuts = review?.cuts;
   const speeds = cuts ? speedReport(cuts) : [];
+  const pictures = cuts && !audioOnly ? pictureSpeedReport(cuts) : [];
+  const timed = speeds.length + pictures.length > 0;
+  const unavailableSpeed = pictures.length > 0 && !desktop;
   const media = cuts?.media.filter(m => !audioOnly || m.kind === 'Audio') ?? [];
   const missing = media.filter(m => !review?.bindings.has(m.key) && !review?.staged.has(m.key)).length;
   const hasAudio = cuts?.tracks.some(track => track.kind === 'Audio' && track.clips.length);
@@ -832,6 +840,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       } : undefined,
       fcpxml: containerReport(cuts!.containers, tracks, media),
       retainHierarchy: cuts!.containers?.length ? canKeepHierarchy && keepHierarchy : undefined,
+      pictureSpeeds: pictures.length ? pictures : undefined,
       audioSpeeds: speeds.length ? {pitchFollowsSpeed: true, clips: speeds} : undefined,
       audioLevels: hasLevels ? {enabled: keepLevels, ...levels, tracks: tracks.filter(track =>
         track.mix || track.clips.some(c => c.audio)).map(track => ({
@@ -978,7 +987,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         <p>{t('otio.summary', {tracks: tracks.length, clips, markers: cuts.markers.length, seconds: cuts.duration.toFixed(3)})}</p>
         <p className="text-gray-300">{t('otio.clock', {start: cuts.globalStart.toFixed(3), fps: cuts.frameRate ? frameRateLabel(cuts.frameRate) : '–', mode: cuts.dropFrame ? 'DF' : 'NDF'})}</p>
         <p>{t('otio.append')}</p>
-        {speeds.length > 0 && <SpeedReview items={speeds} disabled={busy} checked={allowSpeed} onChange={setAllowSpeed}/>}
+        {timed && <SpeedReview items={speeds} pictures={pictures} disabled={busy || unavailableSpeed}
+          checked={allowSpeed} onChange={setAllowSpeed}/>}
+        {unavailableSpeed && <p className="text-amber-200">{t('otio.pictureSpeedDesktop')}</p>}
         {captionTracks ? <label className="flex flex-wrap items-center gap-2">
           {t('otio.captionRole')}
           <select aria-label={t('otio.captionRole')} className="min-h-11 min-w-0 max-w-full rounded bg-gray-800 px-2"
@@ -1007,7 +1018,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         </div>}
         {hasPicture && hasAudio && <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" disabled={busy} checked={audioOnly} onChange={e => {
-            setAudioOnly(e.target.checked); setPage(0); setError('');
+            setAudioOnly(e.target.checked); setAllowSpeed(false); setPage(0); setError('');
           }}/>{t('otio.audioOnly')}
         </label>}
         <details><summary className="min-h-11 cursor-pointer content-center">{t('otio.tracks')}</summary>
@@ -1107,7 +1118,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       {hasSpeed && (schema === 'Clip.1' || schema === 'Clip.2' || schema === 'otioz1' || schema === 'otioz2') &&
         <label className="flex min-h-11 items-center gap-2">
         <input type="checkbox" checked={originalSpeed} disabled={busy || selective}
-          onChange={e => void preview(schema, {originals: e.target.checked})}/>{t('otio.originalSpeed')}
+          onChange={e => void preview(schema, {originals: e.target.checked})}/>{t(pictureExport ? 'otio.originalPictureSpeed' : 'otio.originalSpeed')}
       </label>}
       {processing && <ProcessingReview key={[schema, aafLevels, originalSpeed, selective].join('-')}
         analysis={processing} note={renderNote} rendered={renderHistory} disabled={busy} selected={selective}
@@ -1175,7 +1186,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     {(busy || portable || review || extraction || edl || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">
       <button className="timeline-tool" disabled={publishing} onClick={reset}>{t('common.cancel')}</button>
       {(output || review) && <button className="timeline-tool" disabled={busy || invalidClock} onClick={report}>{t('otio.report')}</button>}
-      {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || needCaptionChoice || missing > 0 || (speeds.length > 0 && !allowSpeed)} onClick={apply}>{t('otio.apply')}</button>}
+      {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || needCaptionChoice || missing > 0 || unavailableSpeed || (timed && !allowSpeed)} onClick={apply}>{t('otio.apply')}</button>}
       {output && !output.aaf && !output.archive && !folder && <button className="timeline-tool" disabled={busy}
         onClick={() => save(output.text, output.name, formats[schema][1])}>
         {t(formats[schema][3])}

@@ -1,5 +1,13 @@
 # Engineering checkpoint and remaining work
 
+### 12 December 2026 · OTIO picture speed
+
+- Keep [the generated camera and microphone](OTIO_PICTURE_SPEED.md#repeat-the-synchronization-check)
+  with the two OTIO versions. Verify the silent MP4 references and the
+  separate editable return at each rate. Check the first, pulse and last
+  frames. Compare the 48 kHz peaks before and after an editor return.
+  Include a changed camera path, project reopen and a cancelled import.
+
 ### 12 December 2026 · Multilingual FCPXML review
 
 - Repeat the [role and sidecar checks](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).

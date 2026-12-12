@@ -1,3 +1,4 @@
+import {pictureWindow} from './otioPictureSpeed';
 import {maxSpeedClips, speedWindow} from './otioSpeed';
 import {supportsDropFrame} from './xmemlTime';
 import {validCutAudio, validCutMix} from './audioLevels';
@@ -137,7 +138,7 @@ export function readOtio(
       'Schnittzeiten geändert. Spurpegel bleibt erhalten, veraltete Pegelautomation entfällt.');
     return {volume: mix.volume, automation: []};
   }
-  let speeds = 0;
+  let speeds = 0, pictures = 0, pictureFrames = 0;
   const rates = new Map<Node, number>();
   function checkItem(item: Node, scope: 'Stack' | 'Track' | CutKind) {
     const isTrack = scope === 'Track', isStack = scope === 'Stack';
@@ -153,16 +154,18 @@ export function readOtio(
     for (const effect of effects) {
       const fx = node(effect);
       if (fx.OTIO_SCHEMA === 'LinearTimeWarp.1') {
-        if (scope !== 'Audio' || (item.OTIO_SCHEMA !== 'Clip.1' && item.OTIO_SCHEMA !== 'Clip.2') ||
+        if ((scope !== 'Audio' && scope !== 'Video') || (item.OTIO_SCHEMA !== 'Clip.1' && item.OTIO_SCHEMA !== 'Clip.2') ||
             item.source_range == null || effects.length !== 1 || (fx.enabled !== undefined && fx.enabled !== true) ||
             (fx.effect_name !== undefined && fx.effect_name !== 'LinearTimeWarp') ||
             (fx.metadata !== undefined && Object.keys(node(fx.metadata)).length !== 0) ||
             typeof fx.time_scalar !== 'number' || !(fx.time_scalar >= .25 && fx.time_scalar <= 4) ||
             Object.keys(fx).some(k => !['OTIO_SCHEMA', 'effect_name', 'name', 'metadata', 'enabled', 'time_scalar'].includes(k))) {
-          fail('Use one enabled constant audio speed from 0.25× to 4× and an explicit source range.',
-            'Nur eine aktive konstante Audiogeschwindigkeit von 0,25× bis 4× mit explizitem Quellbereich ist zulässig.');
+          fail('Use one enabled constant speed from 0.25× to 4× and an explicit source range.',
+            'Nur eine aktive konstante Geschwindigkeit von 0,25× bis 4× mit explizitem Quellbereich ist zulässig.');
         }
-        if (++speeds > maxSpeedClips) limit();
+        if (scope === 'Video') pictures++;
+        else speeds++;
+        if (pictures + speeds > maxSpeedClips) limit();
         rates.set(item, fx.time_scalar);
         continue;
       }
@@ -362,7 +365,24 @@ export function readOtio(
           }
           clip.speed = speed;
           const media = result.media.find(m => m.key === key)!;
-          try {
+          if (track.kind === 'Video') {
+            if (!available || available.rate !== result.frameRate || available.start.rate !== result.frameRate ||
+              source.rate !== result.frameRate || source.start.rate !== result.frameRate ||
+              media.duration !== available.duration || ref.OTIO_SCHEMA !== 'ExternalReference.1' || !media.url) {
+              fail('Picture speed needs a matching camera and sequence clock. Use audio speed only on audio tracks.',
+                'Bildtempo erfordert gleiche Kamera- und Sequenzbildraten. Audiotempo nur auf Tonspuren verwenden.');
+            }
+            try {
+              const span = pictureWindow(clip, media, result.frameRate);
+              clip.duration = span.output / span.frameRate;
+              clip.sourceOffset = span.offset / span.frameRate;
+              pictureFrames += span.offset + span.input;
+            } catch {
+              fail('Use whole frames at 24, 25 or 30 fps and 1×, 2×, 3× or 4× speed within the first 3,600 frames.',
+                'Ganze Bilder bei 24, 25 oder 30 fps und 1×, 2×, 3× oder 4× innerhalb der ersten 3.600 Bilder verwenden.');
+            }
+            if (pictureFrames > 14400) limit();
+          } else try {
             // Subtracting two large file clocks can leave a few ULPs of
             // the original timestamps on an otherwise integral trim.
             const hz = media.sampleRate!;
@@ -422,6 +442,12 @@ export function readOtio(
     fail('The number of audio speed effects changed. Check the returned edit before importing.',
       'Die Anzahl der Tempoeffekte hat sich geändert. Zurückgegebenen Schnitt vor dem Import prüfen.');
   }
+  if (settings.picture_speed_clips !== undefined && settings.picture_speed_clips !== pictures) {
+    fail('The number of picture speed effects changed. Check the returned edit before importing.',
+      'Die Anzahl der Bildtempoeffekte hat sich geändert. Zurückgegebenen Schnitt vor dem Import prüfen.');
+  }
+  if (pictures) warn('Picture speed requires desktop FFmpeg and creates silent MP4 copies. Sound follows its own track.',
+    'Bildtempo benötigt FFmpeg auf dem Desktop und erzeugt stumme MP4-Kopien. Ton folgt der eigenen Spur.');
   if (speeds) warn('Audio speed changes pitch. Apply creates separate PCM copies and retains the original recordings.',
     'Die Tonhöhe folgt dem Tempo. Beim Übernehmen entstehen eigene PCM-Kopien. Die Originalaufnahmen bleiben erhalten.');
   result.warnings = audioClips || mixTracks ? otioAudioWarnings(language, [...warnings]) : [...warnings];

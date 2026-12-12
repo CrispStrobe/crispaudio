@@ -12,6 +12,9 @@ pub struct Settings {
     pub preserve_pitch: bool,
     pub semitones: f64,
     pub video: bool,
+    /// Strict OTIO edit. Check the actual source timestamps before selecting frames by index.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub otio_picture: bool,
     pub frame_rate: f64,
 }
 impl Settings {
@@ -33,8 +36,131 @@ impl Settings {
         {
             return Err("Invalid retime settings (rate 0.25..4, pitch -24..24)".into());
         }
+        if self.otio_picture {
+            self.picture_window()?;
+        }
         Ok(())
     }
+
+    fn picture_window(&self) -> Result<(usize, usize, usize)> {
+        let fps = self.frame_rate;
+        let offset = self.offset * fps;
+        let input = self.duration * fps;
+        let stride = self.rate as usize;
+        if !self.video
+            || self.reverse
+            || self.preserve_pitch
+            || self.semitones != 0.0
+            || ![24.0, 25.0, 30.0].contains(&fps)
+            || !(1..=4).contains(&stride)
+            || self.rate != stride as f64
+            || (offset - offset.round()).abs() > 1e-7
+            || (input - input.round()).abs() > 1e-7
+            || input.round() < 1.0
+            || offset.round() + input.round() > 3600.0
+            || (input.round() as usize).checked_rem(stride) != Some(0)
+        {
+            return Err("Invalid OTIO picture speed window".into());
+        }
+        Ok((offset.round() as usize, input.round() as usize, stride))
+    }
+}
+
+/// A plain setpts/fps chain can collapse several frames to one timestamp.
+/// For example at 2× a 1/25 source time base would select 1,3,5,… instead of
+/// 0,2,4,… . Require a zero-based CFR prefix, then address decoded frames.
+fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
+    let (offset, input, stride) = settings.picture_window()?;
+    let fps = settings.frame_rate as u64;
+    let end = offset + input;
+    let backend = crate::apple::Backend::configured()?;
+    if backend == crate::apple::Backend::Apple
+        || (cfg!(target_os = "macos") && backend != crate::apple::Backend::Ffmpeg)
+    {
+        return Err("OTIO picture speed requires the optional FFmpeg backend".into());
+    }
+    let bytes = crate::run(
+        "ffprobe",
+        &crate::strings(&[
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-read_intervals",
+            &format!("%+#{}", end + 32),
+            "-show_entries",
+            "stream=time_base,width,height:frame=pts:frame_side_data=",
+            "-of",
+            "json",
+            path,
+        ]),
+    )?;
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let stream = &doc["streams"][0];
+    let (numerator, denominator) = stream["time_base"]
+        .as_str()
+        .and_then(|s| s.split_once('/'))
+        .and_then(|(n, d)| Some((n.parse::<u32>().ok()?, d.parse::<u32>().ok()?)))
+        .filter(|(n, d)| *n != 0 && *d != 0)
+        .ok_or("Unknown picture clock")?;
+    let pixels = stream["width"]
+        .as_u64()
+        .and_then(|w| w.checked_mul(stream["height"].as_u64()?));
+    if !matches!(pixels, Some(1..=16_384_000)) {
+        return Err("OTIO picture exceeds the 16 MP frame budget".into());
+    }
+    let frames = doc["frames"]
+        .as_array()
+        .ok_or("Missing picture timestamps")?;
+    if frames.len() < end
+        || frames[..end].iter().enumerate().any(|(i, frame)| {
+            frame["pts"]
+                .as_u64()
+                .and_then(|pts| pts.checked_mul(numerator as u64)?.checked_mul(fps))
+                != Some(i as u64 * denominator as u64)
+        })
+    {
+        return Err("Expected a zero-based constant-rate OTIO picture source".into());
+    }
+    let filter = format!("trim=start_frame={offset}:end_frame={end},select='not(mod(n,{stride}))',settb=1/{fps},setpts=N");
+    crate::run(
+        "ffmpeg",
+        &crate::strings(&[
+            "-v",
+            "error",
+            "-xerror",
+            "-nostdin",
+            "-n",
+            "-threads",
+            "2",
+            "-i",
+            path,
+            "-map",
+            "0:v:0",
+            "-an",
+            "-vf",
+            &filter,
+            "-r",
+            &fps.to_string(),
+            "-frames:v",
+            &(input / stride).to_string(),
+            "-c:v",
+            "libx264",
+            "-threads",
+            "2",
+            "-pix_fmt",
+            "yuv420p",
+            &stage.to_string_lossy(),
+        ]),
+    )?;
+    let output = crate::probe(&stage.to_string_lossy())?;
+    if !output.has_video
+        || output.channels != 0
+        || (output.duration * fps as f64 - (input / stride) as f64).abs() > 0.05
+    {
+        return Err("Incomplete OTIO picture render".into());
+    }
+    Ok(())
 }
 /// Stereo-linked WSOLA: a single correlation-selected splice preserves channel phase.
 /// A bounded 21 ms window / 5 ms hop is suited to voiceovers, not archival mastering.
@@ -179,7 +305,9 @@ pub fn derive(path: &str, output: &str, settings: &Settings) -> Result<()> {
     if settings.offset + settings.duration > info.duration + 1.0 / 48000.0 {
         return Err("Retime interval exceeds source".into());
     }
-    if settings.video {
+    if settings.otio_picture {
+        otio_picture(path, &stage, settings)?;
+    } else if settings.video {
         let args = vec![
             "retime-video".into(),
             path.into(),
@@ -308,9 +436,43 @@ mod tests {
             preserve_pitch: true,
             semitones: 0.0,
             video: false,
+            otio_picture: false,
             frame_rate: 25.0,
         }
     }
+    #[test]
+    fn picture_windows_require_exact_source_and_output_frames() {
+        let mut s = settings();
+        // Ordinary retime jobs must retain their existing serialized cache key.
+        assert!(serde_json::to_value(&s)
+            .unwrap()
+            .get("otioPicture")
+            .is_none());
+        s.otio_picture = true;
+        s.video = true;
+        s.preserve_pitch = false;
+        s.rate = 3.0;
+        s.offset = 3576.0 / s.frame_rate;
+        s.duration = 24.0 / s.frame_rate;
+        s.validate().unwrap();
+        assert_eq!(s.picture_window().unwrap(), (3576, 24, 3));
+        for duration in [23.0, 23.5, 25.0, 27.0] {
+            s.duration = duration / s.frame_rate;
+            assert!(s.validate().is_err());
+        }
+        s.duration = 24.0 / s.frame_rate;
+        for rate in [0.25, 0.5, 1.5, 2.5] {
+            s.rate = rate;
+            assert!(s.validate().is_err());
+        }
+        s.rate = 2.0;
+        s.offset = 0.5 / s.frame_rate;
+        assert!(s.validate().is_err());
+        s.offset = 0.0;
+        s.reverse = true;
+        assert!(s.validate().is_err());
+    }
+
     fn frequency(samples: &[[f32; 2]]) -> f64 {
         let a = 4800;
         let b = samples.len() - 4800;

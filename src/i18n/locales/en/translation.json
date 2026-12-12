@@ -1940,6 +1940,14 @@
     "clock": "Check the source timecodes, frame rate and drop-frame labels. End must follow Start on the same day and match any Duration."
   },
   "otio": {
+    "pictureSpeedHelp": "Desktop FFmpeg creates silent MP4 copies. Sound follows its own track. Keep original camera files unchanged. Editable picture export is available during this session only.",
+    "pictureSpeedFrames": "{{startTime}} s · {{frameRate}} fps · source from frame {{offset}} · {{input}} → {{output}} frames",
+    "pictureSpeedDesktop": "Use the desktop app with FFmpeg for picture speed or import audio only.",
+    "pictureSpeedMedia": "Check FFmpeg availability, a constant camera rate matching the timeline, frame zero and the full trim. On macOS select the FFmpeg backend.",
+    "pictureSpeedChanged": "Editable export needs unchanged picture copies from this OTIO import session. Export the rendered version after reopening, relinking or trimming.",
+    "pictureSpeedGrid": "Match project and camera at 24, 25 or 30 fps. Use whole frames within the first 3,600 frames and 1×, 2×, 3× or 4× speed.",
+    "pictureSpeedLimit": "Split the edit. Picture speed can check up to 14,400 source frames in total, counting each trim from frame zero.",
+    "originalPictureSpeed": "Export original picture and sound with editable OTIO speed effects",
     "speedGrid": "Use a single audio speed from 0.25× to 4× with whole sample positions and durations.",
     "speedWav": "Choose a mono or stereo WAV (PCM or 32-bit float) at the stated sample rate.",
     "speedMedia": "Choose a mono or stereo source at the stated sample rate that contains the entire speed range.",

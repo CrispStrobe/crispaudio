@@ -815,6 +815,7 @@ fn retime_project(doc: &Value, selected: &HashSet<String>, op: &Value) -> Result
             preserve_pitch: op["preservePitch"].as_bool().unwrap_or(true),
             semitones: op["semitones"].as_f64().unwrap_or(0.0),
             video: !audio,
+            otio_picture: false,
             frame_rate: doc["project"]["frameRate"].as_f64().unwrap_or(25.0),
         };
         settings.validate()?;

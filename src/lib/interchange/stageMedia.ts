@@ -1,3 +1,4 @@
+import {preparePictureSpeeds} from './otioPictureSpeed';
 import type { AudioSource, TimelineProject } from '../../types/audio';
 import { prepareAudioImport, type AudioImportInput } from '../audioImport';
 import type { MediaInfo } from '../media';
@@ -165,6 +166,7 @@ export async function assembleTimedCutImport(
 ) {
   const {edit, project, sources, bindings} = bindCutImport(review, audioOnly, keepLevels);
   const prepared = await prepareSpeeds(edit, sources, bindings, signal);
+  const staged = await preparePictureSpeeds(edit, project, bindings, prepared, signal);
   signal.throwIfAborted();
-  return {project: applyCuts(edit, project, sources, bindings, prepared), sources};
+  return {project: applyCuts(edit, staged, sources, bindings, prepared), sources};
 }

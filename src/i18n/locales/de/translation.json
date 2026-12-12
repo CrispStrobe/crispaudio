@@ -1953,6 +1953,14 @@
     "clock": "Quell-Timecodes, Bildrate und Drop-Frame-Angaben prüfen. End muss am selben Tag nach Start liegen und zur angegebenen Duration passen."
   },
   "otio": {
+    "pictureSpeedHelp": "FFmpeg erzeugt auf dem Desktop stumme MP4-Kopien. Ton folgt der eigenen Spur. Kameraoriginale unverändert lassen. Bildtempo lässt sich nur in dieser Sitzung bearbeitbar exportieren.",
+    "pictureSpeedFrames": "{{startTime}} s · {{frameRate}} fps · Quelle ab Bild {{offset}} · {{input}} → {{output}} Bilder",
+    "pictureSpeedDesktop": "Für Bildtempo die Desktop-App mit FFmpeg verwenden oder nur Ton importieren.",
+    "pictureSpeedMedia": "FFmpeg, konstante Kamerabildrate passend zur Zeitleiste, Bild null und vollständigen Quellbereich prüfen. Unter macOS FFmpeg als Backend wählen.",
+    "pictureSpeedChanged": "Für den bearbeitbaren Export sind unveränderte Bildkopien aus diesem OTIO-Import in derselben Sitzung nötig. Nach erneutem Öffnen, Neuzuordnung oder Trimmen die gerenderte Fassung exportieren.",
+    "pictureSpeedGrid": "Projekt und Kamera auf 24, 25 oder 30 fps abstimmen. Ganze Bilder innerhalb der ersten 3.600 Bilder bei 1×, 2×, 3× oder 4× verwenden.",
+    "pictureSpeedLimit": "Schnitt aufteilen. Für Bildtempo können insgesamt 14.400 Quellbilder geprüft werden, je Schnitt ab Bild null gezählt.",
+    "originalPictureSpeed": "Originalbild und -ton mit bearbeitbaren OTIO-Tempoeffekten exportieren",
     "speedGrid": "Ein einzelnes Audiotempo von 0,25× bis 4× mit ganzen Samplepositionen und -längen verwenden.",
     "speedWav": "Eine Mono- oder Stereo-WAV (PCM oder 32-Bit-Float) mit der angegebenen Abtastrate auswählen.",
     "speedMedia": "Eine Mono- oder Stereoquelle mit der angegebenen Abtastrate und dem vollständigen Quellbereich auswählen.",

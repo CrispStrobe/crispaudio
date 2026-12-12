@@ -1,3 +1,4 @@
+import {originalPictureClip} from './otioPictureSpeed';
 import {originalSpeedClip} from './otioSpeed';
 import {pcmLink} from '../pcmLinks';
 import type {AudioSegment, AudioSource, TimelineProject, VideoClip} from '../../types/audio';
@@ -60,7 +61,7 @@ export function projectCuts(
     'Effekte, Panorama, Spurblenden, Signalwege, Master-Bearbeitung, Bildkomposition, Titel, Untertitel, Take-Auswahl, Transkripte und Tempoänderungen entfallen.',
   )]);
   if (originalSpeed) {
-    if (profile !== 'flat' || videoClips(project.video).some(c => c.retime)) throw new Error('otio.speedChanged');
+    if (profile !== 'flat') throw new Error('otio.speedChanged');
     warnings.clear();
     warnings.add(message(
       'OTIO references the original recordings with LinearTimeWarp effects. Verify speed and pitch in the receiving editor. Other effects, routing, master processing, picture composition, titles, captions and transcripts are omitted.',
@@ -103,8 +104,9 @@ export function projectCuts(
   const media = new Map<string, CutMedia>();
   const cameras = new Map(videoSources(project.video).map(v => [v.id, v]));
   function item(cut: AudioSegment | VideoClip, kind: CutKind, enabled: boolean): CutItem {
-    const speed = originalSpeed && kind === 'Audio' ? cut.retime?.rate : undefined;
-    if (speed !== undefined) cut = originalSpeedClip(cut as AudioSegment, sources);
+    const speed = originalSpeed ? cut.retime?.rate : undefined;
+    if (speed !== undefined) cut = kind === 'Audio' ? originalSpeedClip(cut as AudioSegment, sources)
+      : originalPictureClip(cut as VideoClip, cameras, fps);
     const sourceId = cut.sourceId ?? 'legacy-video';
     // Two clips may describe the same recording with different reel timecodes.
     // Do not mutate shared sources when importing, nor retarget clocks on replacement.
@@ -239,6 +241,13 @@ export function projectCuts(
   const video = project.video;
   if (video) {
     const clips = videoClips(video);
+    if (clips.some(c => c.retime) && profile === 'flat') warn(originalSpeed ? message(
+      'Picture speed references the camera originals. Check the files, frame selection and sound sync in the receiving editor.',
+      'Bildtempo verweist auf die Kameraoriginale. Dateien, Bildauswahl und Tonsynchronität im Zielprogramm prüfen.',
+    ) : message(
+      'Play the rendered picture files at normal speed. Replacing them with camera originals changes timing.',
+      'Gerenderte Bilddateien bei normaler Geschwindigkeit abspielen. Kameraoriginale ändern das Timing.',
+    ));
     const layers = pictureTracks(video);
     const layerIds = new Set(layers.map(t => t.id));
     if (layerIds.size !== layers.length || clips.some(c => !layerIds.has(pictureTrackId(c)))) {

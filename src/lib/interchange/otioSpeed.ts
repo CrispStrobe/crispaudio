@@ -1,3 +1,5 @@
+import {originalPictureClip} from './otioPictureSpeed';
+import {videoSources} from '../videoEditing';
 import type {AudioSegment, AudioSource, Retime, TimelineProject} from '../../types/audio';
 import type {PcmWav} from '../pcmWav';
 import type {CutItem, CutTimeline} from './model';
@@ -151,6 +153,7 @@ export async function prepareSpeeds(
   let total = 0;
   const media = new Map(edit.media.map(m => [m.key, m]));
   for (const track of edit.tracks) {
+    if (track.kind === 'Video') continue;
     for (const [i, clip] of track.clips.entries()) {
       if (clip.speed === undefined) continue;
       const ref = media.get(clip.mediaKey);
@@ -204,7 +207,10 @@ function originalJob(clip: AudioSegment, sources: Map<string, AudioSource>) {
 
 /** Validate even restored or externally replaced audio before referencing originals. */
 export async function verifySpeedExport(project: TimelineProject, sources: Map<string, AudioSource>, signal: AbortSignal) {
-  requireSpeed(!project.video?.clips?.some(c => c.retime), 'otio.speedChanged');
+  const cameras = new Map(videoSources(project.video).map(v => [v.id, v]));
+  for (const clip of project.video?.clips ?? []) {
+    if (clip.retime) originalPictureClip(clip, cameras, project.frameRate ?? 25);
+  }
   const jobs = project.tracks.flatMap(t => t.segments.filter(c => c.retime).map(c => originalJob(c, sources)));
   requireSpeed(jobs.length <= maxSpeedClips && jobs.reduce((sum, j) =>
     sum + j.job.output * j.job.source.channels, 0) <= maxSamples, 'otio.speedLimit');
@@ -225,7 +231,7 @@ export function originalSpeedClip(clip: AudioSegment, sources: Map<string, Audio
 
 export function speedReport(cuts: CutTimeline) {
   const media = new Map(cuts.media.map(m => [m.key, m]));
-  return cuts.tracks.flatMap(track => track.clips.filter(c => c.speed !== undefined).map(c => {
+  return cuts.tracks.filter(t => t.kind === 'Audio').flatMap(track => track.clips.filter(c => c.speed !== undefined).map(c => {
     const sampleRate = media.get(c.mediaKey)!.sampleRate!;
     const {input, output, offset} = speedWindow(c, sampleRate);
     return {track: track.name, clip: c.name, speed: c.speed!, sampleRate, startTime: c.startTime,

@@ -1,0 +1,79 @@
+import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {CutExchangeControls} from '../../../src/components/timeline/CutExchangeControls';
+import {useProjectStore} from '../../../src/stores/projectStore';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({t: (key: string) => key, i18n: {language: 'en'}}),
+  initReactI18next: {type: '3rdParty', init: () => {}},
+}));
+const {open, invoke, saveText} = vi.hoisted(() => ({open: vi.fn(), invoke: vi.fn(), saveText: vi.fn()}));
+vi.mock('../../../src/lib/nativeDialog', () => ({open}));
+vi.mock('@tauri-apps/api/core', () => ({invoke}));
+vi.mock('../../../src/lib/transcript', async original => ({
+  ...await original<typeof import('../../../src/lib/transcript')>(), saveText,
+}));
+
+const rt = (value: number) => ({OTIO_SCHEMA: 'RationalTime.1', value, rate: 25});
+const range = (start: number, duration: number) => ({
+  OTIO_SCHEMA: 'TimeRange.1', start_time: rt(start), duration: rt(duration),
+});
+async function review(desktop: boolean) {
+  render(<CutExchangeControls desktop={desktop}/>);
+  const video = {OTIO_SCHEMA: 'Track.1', kind: 'Video', children: [{
+    OTIO_SCHEMA: 'Clip.1', name: 'Shot', source_range: range(12, 8),
+    effects: [{OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: 2}],
+    media_reference: {OTIO_SCHEMA: 'ExternalReference.1', target_url: 'file:///offline.avi', available_range: range(0, 100)},
+  }]};
+  const text = JSON.stringify({OTIO_SCHEMA: 'Timeline.1', name: 'Slate', global_start_time: rt(0),
+    tracks: {OTIO_SCHEMA: 'Stack.1', children: [video]}});
+  fireEvent.change(document.querySelector('input[accept=".otio"]')!, {target: {files: [{size: text.length, text: async () => text}]}});
+  await screen.findByText('otio.pictureSpeedFrames');
+}
+const button = (name: string) => screen.getByRole('button', {name});
+beforeEach(() => {
+  vi.clearAllMocks();
+  useProjectStore.getState().loadProjectState({...useProjectStore.getInitialState().project, frameRate: 25}, new Map());
+  useProjectStore.temporal.getState().clear();
+  saveText.mockResolvedValue(undefined);
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('shows desktop requirements in the browser and never tries to render a camera file', async () => {
+  await review(false);
+  expect(screen.getByText('otio.pictureSpeedDesktop')).toBeVisible();
+  expect(screen.getByLabelText('otio.allowSpeed')).toBeDisabled();
+  expect(button('otio.apply')).toBeDisabled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('requires consent, renders once, reports frame counts separately and offers a reversible editable return', async () => {
+  vi.stubGlobal('__TAURI_INTERNALS__', {invoke});
+  open.mockResolvedValue('/picked.avi');
+  invoke.mockResolvedValueOnce({duration: 4, channels: 0, has_video: true, sample_rate: 0})
+    .mockResolvedValueOnce('/render.mp4');
+  const initial = useProjectStore.getState();
+  await review(true);
+  fireEvent.click(button('otio.report'));
+  const report = JSON.parse(saveText.mock.calls[0][0]);
+  expect(report.pictureSpeeds).toMatchObject([{input: 16, output: 8, offset: 12, frameRate: 25}]);
+  expect(report.audioSpeeds).toBeUndefined();
+  fireEvent.click(screen.getByRole('button', {name: /otio.locate/}));
+  await screen.findByText('/picked.avi');
+  expect(button('otio.apply')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('otio.allowSpeed'));
+  fireEvent.click(button('otio.apply'));
+  await screen.findByText('otio.done');
+  expect(invoke.mock.calls.map(args => args[0])).toEqual(['probe_media', 'retime_media_asset']);
+  fireEvent.click(button('delivery.reviewCuts'));
+  fireEvent.click(button('delivery.saveCuts'));
+  expect(saveText.mock.calls[1][0]).toContain('file:///render.mp4');
+  fireEvent.click(screen.getByLabelText('otio.originalPictureSpeed'));
+  fireEvent.click(await screen.findByRole('button', {name: 'delivery.saveCuts'}));
+  const result = JSON.parse(saveText.mock.calls[2][0]).tracks.children[0].children[0];
+  expect(result.effects[0].time_scalar).toBe(2);
+  expect(result.media_reference.target_url).toBe('file:///picked.avi');
+  expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
+  act(() => useProjectStore.temporal.getState().undo());
+  expect(useProjectStore.getState().project).toBe(initial.project);
+});

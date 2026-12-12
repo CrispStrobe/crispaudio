@@ -101,8 +101,15 @@ export function applyCuts(
       throw new Error('otio.channels');
     }
     const prepared = speeds?.get(item);
-    if (item.speed !== undefined && (kind !== 'Audio' || !prepared || prepared.retime.original.sourceId !== id ||
-        !sources.has(prepared.sourceId))) throw new Error('otio.speedMedia');
+    if (item.speed !== undefined) {
+      if (kind === 'Video') {
+        if (!prepared || (prepared.retime.original.sourceId ?? 'legacy-video') !== id ||
+          prepared.retime.rate !== item.speed || prepared.retime.renderDuration !== duration ||
+          prepared.retime.original.offset !== sourceOffset || !videoById.has(prepared.sourceId))
+          throw new Error('otio.pictureSpeedMedia');
+      } else if (!prepared || prepared.retime.original.sourceId !== id ||
+        !sources.has(prepared.sourceId)) throw new Error('otio.speedMedia');
+    }
     if (![startTime, sourceOffset, duration, source.duration, startTime + duration].every(Number.isFinite)
         || startTime < 0 || sourceOffset < 0 || duration <= 0
         || sourceOffset + (prepared?.retime.original.duration ?? duration) > source.duration + 1e-6) throw new Error('otio.bounds');
