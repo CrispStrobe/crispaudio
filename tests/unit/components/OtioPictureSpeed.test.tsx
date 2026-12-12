@@ -18,11 +18,11 @@ const rt = (value: number) => ({OTIO_SCHEMA: 'RationalTime.1', value, rate: 25})
 const range = (start: number, duration: number) => ({
   OTIO_SCHEMA: 'TimeRange.1', start_time: rt(start), duration: rt(duration),
 });
-async function review(desktop: boolean) {
+async function review(desktop: boolean, speed = 2) {
   render(<CutExchangeControls desktop={desktop}/>);
   const video = {OTIO_SCHEMA: 'Track.1', kind: 'Video', children: [{
     OTIO_SCHEMA: 'Clip.1', name: 'Shot', source_range: range(12, 8),
-    effects: [{OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: 2}],
+    effects: [{OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: speed}],
     media_reference: {OTIO_SCHEMA: 'ExternalReference.1', target_url: 'file:///offline.avi', available_range: range(0, 100)},
   }]};
   const text = JSON.stringify({OTIO_SCHEMA: 'Timeline.1', name: 'Slate', global_start_time: rt(0),
@@ -47,16 +47,16 @@ it('shows desktop requirements in the browser and never tries to render a camera
   expect(invoke).not.toHaveBeenCalled();
 });
 
-it('requires consent, renders once, reports frame counts separately and offers a reversible editable return', async () => {
+it.each([.25, 1.5, 2])('reviews and returns %d× after consent in one undo step', async speed => {
   vi.stubGlobal('__TAURI_INTERNALS__', {invoke});
   open.mockResolvedValue('/picked.avi');
   invoke.mockResolvedValueOnce({duration: 4, channels: 0, has_video: true, sample_rate: 0})
     .mockResolvedValueOnce('/render.mp4');
   const initial = useProjectStore.getState();
-  await review(true);
+  await review(true, speed);
   fireEvent.click(button('otio.report'));
   const report = JSON.parse(saveText.mock.calls[0][0]);
-  expect(report.pictureSpeeds).toMatchObject([{input: 16, output: 8, offset: 12, frameRate: 25}]);
+  expect(report.pictureSpeeds).toMatchObject([{input: 8 * speed, output: 8, offset: 12, frameRate: 25}]);
   expect(report.audioSpeeds).toBeUndefined();
   fireEvent.click(screen.getByRole('button', {name: /otio.locate/}));
   await screen.findByText('/picked.avi');
@@ -71,7 +71,7 @@ it('requires consent, renders once, reports frame counts separately and offers a
   fireEvent.click(screen.getByLabelText('otio.originalPictureSpeed'));
   fireEvent.click(await screen.findByRole('button', {name: 'delivery.saveCuts'}));
   const result = JSON.parse(saveText.mock.calls[2][0]).tracks.children[0].children[0];
-  expect(result.effects[0].time_scalar).toBe(2);
+  expect(result.effects[0].time_scalar).toBe(speed);
   expect(result.media_reference.target_url).toBe('file:///picked.avi');
   expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
   act(() => useProjectStore.temporal.getState().undo());

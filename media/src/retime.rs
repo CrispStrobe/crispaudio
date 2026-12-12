@@ -46,23 +46,26 @@ impl Settings {
         let fps = self.frame_rate;
         let offset = self.offset * fps;
         let input = self.duration * fps;
-        let stride = self.rate as usize;
+        let output = (input.round() / self.rate).round();
         if !self.video
             || self.reverse
             || self.preserve_pitch
             || self.semitones != 0.0
             || ![24.0, 25.0, 30.0].contains(&fps)
-            || !(1..=4).contains(&stride)
-            || self.rate != stride as f64
+            || !(1.0..=3600.0).contains(&output)
+            || self.rate != input.round() / output
             || (offset - offset.round()).abs() > 1e-7
             || (input - input.round()).abs() > 1e-7
             || input.round() < 1.0
             || offset.round() + input.round() > 3600.0
-            || (input.round() as usize).checked_rem(stride) != Some(0)
         {
             return Err("Invalid OTIO picture speed window".into());
         }
-        Ok((offset.round() as usize, input.round() as usize, stride))
+        Ok((
+            offset.round() as usize,
+            input.round() as usize,
+            output as usize,
+        ))
     }
 }
 
@@ -70,7 +73,7 @@ impl Settings {
 /// For example at 2× a 1/25 source time base would select 1,3,5,… instead of
 /// 0,2,4,… . Require a zero-based CFR prefix, then address decoded frames.
 fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
-    let (offset, input, stride) = settings.picture_window()?;
+    let (offset, input, output_frames) = settings.picture_window()?;
     let fps = settings.frame_rate as u64;
     let end = offset + input;
     let backend = crate::apple::Backend::configured()?;
@@ -122,7 +125,16 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
     {
         return Err("Expected a zero-based constant-rate OTIO picture source".into());
     }
-    let filter = format!("trim=start_frame={offset}:end_frame={end},select='not(mod(n,{stride}))',settb=1/{fps},setpts=N");
+    // Source frame i starts on output frame ceil(i * output / input).
+    // Keep this ratio exact until the fps filter. Rounding starts up makes
+    // frame j show floor(j * input / output), even on a coarse AVI clock.
+    // One extra timestamp closes the last hold at EOF, including a single
+    // input frame. The encoder stops before that sentinel can be displayed.
+    let ticks = fps * input as u64;
+    let filter = format!(
+        "trim=start_frame={offset}:end_frame={end},tpad=stop_mode=clone:stop=1,\
+         settb=expr=1/{ticks},setpts=N*{output_frames},fps=fps={fps}:round=up"
+    );
     crate::run(
         "ffmpeg",
         &crate::strings(&[
@@ -143,7 +155,7 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
             "-r",
             &fps.to_string(),
             "-frames:v",
-            &(input / stride).to_string(),
+            &output_frames.to_string(),
             "-c:v",
             "libx264",
             "-threads",
@@ -156,7 +168,7 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
     let output = crate::probe(&stage.to_string_lossy())?;
     if !output.has_video
         || output.channels != 0
-        || (output.duration * fps as f64 - (input / stride) as f64).abs() > 0.05
+        || (output.duration * fps as f64 - output_frames as f64).abs() > 0.05
     {
         return Err("Incomplete OTIO picture render".into());
     }
@@ -455,16 +467,28 @@ mod tests {
         s.offset = 3576.0 / s.frame_rate;
         s.duration = 24.0 / s.frame_rate;
         s.validate().unwrap();
-        assert_eq!(s.picture_window().unwrap(), (3576, 24, 3));
+        assert_eq!(s.picture_window().unwrap(), (3576, 24, 8));
         for duration in [23.0, 23.5, 25.0, 27.0] {
             s.duration = duration / s.frame_rate;
             assert!(s.validate().is_err());
         }
         s.duration = 24.0 / s.frame_rate;
-        for rate in [0.25, 0.5, 1.5, 2.5] {
+        for (rate, frames) in [(0.25, 96), (0.5, 48), (0.75, 32), (1.5, 16), (2.4, 10)] {
+            s.rate = rate;
+            s.validate().unwrap();
+            assert_eq!(s.picture_window().unwrap(), (3576, 24, frames));
+        }
+        for rate in [0.24, 1.25, 1.500000001, 2.5, 4.01] {
             s.rate = rate;
             assert!(s.validate().is_err());
         }
+        s.offset = 0.0;
+        s.rate = 0.25;
+        s.duration = 900.0 / s.frame_rate;
+        assert_eq!(s.picture_window().unwrap(), (0, 900, 3600));
+        s.duration = 901.0 / s.frame_rate;
+        assert!(s.validate().is_err());
+        s.duration = 24.0 / s.frame_rate;
         s.rate = 2.0;
         s.offset = 0.5 / s.frame_rate;
         assert!(s.validate().is_err());

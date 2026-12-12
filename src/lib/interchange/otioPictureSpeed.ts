@@ -9,29 +9,38 @@ function requirePicture(ok: unknown, key = 'otio.pictureSpeedGrid'): asserts ok 
   if (!ok) throw new Error(key);
 }
 
-// The native FFmpeg operation verifies each timestamp from frame zero
-// through this half-open source window before selecting every nth frame.
+const changed = 'otio.pictureSpeedChanged';
+export const maxPictureFrames = 14400;
+
+function frames(seconds: number, fps: number, key?: string) {
+  const n = seconds * fps;
+  requirePicture(n >= 0 && Number.isSafeInteger(Math.round(n)) && Math.abs(n - Math.round(n)) <= 1e-7, key);
+  return Math.round(n);
+}
+
+// Count the larger of the checked camera prefix and the rendered span.
+// A short camera prefix can produce four times as many output frames.
+export function pictureFrameCost({offset, input, output}: ReturnType<typeof pictureWindow>) {
+  return Math.max(offset + input, output);
+}
+
 export function pictureWindow(clip: CutItem, media: CutMedia, fps?: number) {
   const speed = clip.speed;
   requirePicture(fps && [24, 25, 30].includes(fps) && media.kind === 'Video' && media.sourceRate === fps &&
-    speed !== undefined && [1, 2, 3, 4].includes(speed) && !clip.linkGroup && !clip.dissolve);
-  function frames(seconds: number) {
-    const n = seconds * fps!;
-    requirePicture(n >= 0 && Number.isSafeInteger(Math.round(n)) && Math.abs(n - Math.round(n)) <= 1e-7);
-    return Math.round(n);
-  }
-  frames(clip.startTime);
-  const offset = frames(clip.sourceOffset);
-  const output = frames(clip.duration);
-  const input = output * speed;
-  requirePicture(output && offset + input <= 3600 && media.duration !== undefined &&
-    Number.isFinite(media.duration) && offset + input <= media.duration * fps + 1e-7);
+    speed !== undefined && speed >= .25 && speed <= 4 && !clip.linkGroup && !clip.dissolve);
+  frames(clip.startTime, fps);
+  const offset = frames(clip.sourceOffset, fps);
+  const output = frames(clip.duration, fps);
+  const input = Math.round(output * speed);
+  // A whole source span must yield the exact scalar declared in OTIO.
+  requirePicture(output && output <= 3600 && speed === input / output && offset + input <= 3600 &&
+    media.duration !== undefined && Number.isFinite(media.duration) && offset + input <= media.duration * fps + 1e-7);
   return {frameRate: fps, offset, input, output};
 }
 
 type PictureEvidence = {
   path: string; camera: string; cameraId: string; duration: number; fps: number;
-  speed: number; sourceOffset: number; sourceStart?: number; output: number;
+  offset: number; input: number; output: number; sourceStart?: number;
 };
 // Preserve evidence only for this session's own rendered sources. Do not
 // trust a loaded project to nominate an unrelated file as the original.
@@ -50,12 +59,13 @@ export async function preparePictureSpeeds(
     requirePicture(!project.video?.locked, 'otio.locked');
     const ref = media.get(clip.mediaKey);
     requirePicture(ref && !track.clips[i + 1]?.dissolve && (!project.frameRate || project.frameRate === edit.frameRate));
-    const {offset, input, output, frameRate} = pictureWindow(clip, ref, edit.frameRate);
+    const span = pictureWindow(clip, ref, edit.frameRate);
+    const {offset, input, output, frameRate} = span;
     const camera = cameras.get(bindings.get(clip.mediaKey) ?? '');
     requirePicture(camera?.path && Number.isFinite(camera.duration) && offset + input <= camera.duration * frameRate + 1e-7 &&
       (!camera.frameRate || camera.frameRate === frameRate), 'otio.pictureSpeedMedia');
-    total += offset + input;
-    requirePicture(total <= 14400, 'otio.pictureSpeedLimit');
+    total += pictureFrameCost(span);
+    requirePicture(total <= maxPictureFrames, 'otio.pictureSpeedLimit');
     return [{clip, camera, offset, input, output, frameRate, sourceStart: ref.sourceStart}];
   }));
   if (!jobs.length) return project;
@@ -81,7 +91,7 @@ export async function preparePictureSpeeds(
     const source = {id, path, name: 'Speed-' + id + '.mp4', frameRate, duration};
     sources.push(source);
     rendered.set(source, {path, camera: camera.path, cameraId: camera.id, duration: camera.duration,
-      fps: frameRate, speed: rate, sourceOffset: settings.offset, sourceStart, output: duration});
+      fps: frameRate, offset, input, output, sourceStart});
     prepared.set(clip, {sourceId: id, retime: {...options, renderDuration: duration,
       original: {path: camera.path, ...(camera.id !== 'legacy-video' && {sourceId: camera.id}),
         offset: settings.offset, duration: settings.duration}}});
@@ -96,14 +106,21 @@ export function originalPictureClip(clip: VideoClip, cameras: ReadonlyMap<string
   const proof = source && rendered.get(source);
   requirePicture(proof && r && source && camera && source.path === proof.path && camera.id === proof.cameraId &&
     camera.path === proof.camera && camera.duration === proof.duration && r.original.path === camera.path &&
-    r.original.offset === proof.sourceOffset && r.original.duration === Math.round(proof.output * fps) * proof.speed / fps &&
-    r.rate === proof.speed && !r.reverse && !r.preservePitch && r.semitones === 0 && !clip.linkGroup &&
-    !clip.multicam && clip.transition === 'cut' && !clip.transitionDuration && clip.sourceOffset === 0 &&
+    r.original.offset === proof.offset / fps && r.original.duration === proof.input / fps &&
+    r.rate === proof.input / proof.output && !r.reverse && !r.preservePitch && r.semitones === 0 && !clip.linkGroup &&
+    !clip.multicam && clip.transition === 'cut' && !clip.transitionDuration &&
     clip.sourceClock?.sourceId === camera.id && clip.sourceClock.sourceRate === fps &&
     clip.sourceClock.sourceStart === proof.sourceStart && fps === proof.fps && source.frameRate === fps &&
-    r.renderDuration === proof.output && clip.duration === proof.output && source.duration === proof.output,
-    'otio.pictureSpeedChanged');
-  return {...clip, sourceId: camera.id, sourceOffset: r.original.offset};
+    r.renderDuration === proof.output / fps && source.duration === proof.output / fps, changed);
+  const start = frames(clip.startTime, fps, changed);
+  const offset = frames(clip.sourceOffset, fps, changed);
+  const length = frames(clip.duration, fps, changed);
+  // A new cut may only restart the sampling pattern on an exact camera
+  // boundary. Use the verified integer ratio even for e.g. 1/3 speed.
+  requirePicture(length && offset + length <= proof.output &&
+    (offset * proof.input) % proof.output === 0 && (length * proof.input) % proof.output === 0, changed);
+  return {...clip, sourceId: camera.id, startTime: start / fps, duration: length / fps,
+    sourceOffset: (proof.offset + offset * proof.input / proof.output) / fps};
 }
 
 export function pictureSpeedReport(cuts: CutTimeline) {
