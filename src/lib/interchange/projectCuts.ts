@@ -30,7 +30,7 @@ const maxSeconds = 7 * 24 * 3600;
 /** Resolve media and split overlaps exactly once for all editable exchange formats. */
 export function projectCuts(
   project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de' = 'en',
-  profile: 'flat' | 'xmeml' | 'edl' | 'aaf' = 'flat', originalSpeed = false,
+  profile: 'flat' | 'xmeml' | 'edl' | 'aaf' | 'fcpxmlCaptions' = 'flat', originalSpeed = false,
   generated?: ReadonlyMap<string, Pick<AudioSource, 'name' | 'filePath' | 'duration' | 'sampleRate' | 'channels'>>,
   separateOriginals = false,
 ): CutTimeline {
@@ -46,6 +46,9 @@ export function projectCuts(
   const warnings = new Set([profile === 'edl' ? message(
     'Only cuts and supported picture dissolves on the selected lane transfer. Audio, other lanes, markers, titles, effects, compositing and retiming are omitted.',
     'Nur Schnitte und unterstützte Bildüberblendungen der gewählten Spur werden übertragen. Ton, andere Spuren, Marker, Titel, Effekte, Bildkomposition und Tempoänderungen entfallen.',
+  ) : profile === 'fcpxmlCaptions' ? message(
+    'Effects, pan, track fades, routing, master processing, picture composition, titles, take comps, transcripts and retiming are omitted.',
+    'Effekte, Panorama, Spurblenden, Signalwege, Master-Bearbeitung, Bildkomposition, Titel, Take-Auswahl, Transkripte und Tempoänderungen entfallen.',
   ) : separateOriginals ? message(
     'Play Timeline and Originals separately. Originals keeps the trims without live effects or routing. Take comps and transcripts are omitted.',
     'Timeline und Originals getrennt abspielen. Originals enthält die Schnitte ohne Live-Effekte und Signalwege. Take-Auswahl und Transkripte entfallen.',
@@ -247,6 +250,15 @@ export function projectCuts(
     }
   }
 
+  // Captions are private text. Only the explicit, single-document
+  // FCPXML option may include the visible lane. Omit IDs and word data.
+  let captions: CutTimeline['captions'];
+  if (profile === 'fcpxmlCaptions') {
+    const lane = video?.captions;
+    if (!lane?.visible || !lane.cues.length || lane.cues.length > 10000) throw new Error('otio.captionUnavailable');
+    captions = lane.cues.map(({start, end, text}) => ({start, end, text})).sort((a, b) => a.start - b.start);
+    for (const {end} of captions) longest = Math.max(longest, end);
+  }
   const floor = project.minimumDuration ?? 0;
   if (!Number.isFinite(floor) || floor < 0 || floor > maxSeconds) {
     throw new Error(message('Invalid timeline duration', 'Ungültige Dauer der Zeitleiste'));
@@ -258,7 +270,7 @@ export function projectCuts(
   return {
     name: project.name, globalStart, frameRate: fps, sampleRate: hz, dropFrame: project.sequenceDropFrame,
     width: video?.width, height: video?.height, tracks, media: [...media.values()], warnings: [...warnings],
-    duration: Math.max(floor, longest),
+    duration: Math.max(floor, longest), ...(captions && {captions}),
     markers: [
       ...(project.markers ?? []).map(m => ({name: m.name, start: m.time, duration: 0})),
       ...(project.sections ?? []).map(s => ({name: s.name, start: s.start, duration: s.end - s.start})),

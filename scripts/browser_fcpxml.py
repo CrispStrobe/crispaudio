@@ -1,4 +1,4 @@
-"""A full sound-only hierarchy with a dormant camera and no linked browser paths."""
+"""FCPXML hierarchy, final sample and plain caption checks in the built editor."""
 import json
 import struct
 import wave
@@ -32,13 +32,32 @@ def verify_hierarchy(browser, url, folder, lang):
       </sync-clip>
       <ref-clip offset="1s" ref="take" start="1s" duration="1s"/>
     </spine></sequence></project></fcpxml>''', encoding='utf-8')
-    def fresh():
+    def fresh(desktop=False):
         page = browser.new_page(viewport={'width': 375, 'height': 780}, locale='de-DE' if de else 'en-US')
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.add_init_script(f"localStorage.setItem('i18nextLng', '{lang}')")
         page.goto(url)
-        page.get_by_role('button', name='Ablage' if de else 'File', exact=True).first.click()
+        menu = page.get_by_role('button', name='Ablage' if de else 'File', exact=True).first
+        if desktop:
+            # Delivery only offers a new video binding on desktop. Simulate
+            # that picker, the metadata probe and text saves, without a movie.
+            menu.wait_for()
+            page.evaluate('''() => {
+              window.__TAURI_INTERNALS__ = {async invoke(cmd, args, options) {
+                if (cmd === 'plugin:dialog|open' && args.options.filters[0].name === 'Video')
+                  return '/Selected.mov';
+                if (cmd === 'probe_media' && args.path === '/Selected.mov')
+                  return {path: args.path, duration: 5, has_video: true, channels: 0, sample_rate: 48000};
+                if (cmd === 'plugin:dialog|save') return 'review.' + args.options.filters[0].extensions[0];
+                if (cmd === 'plugin:fs|write_text_file') {
+                  window.saved = {path: options.headers.path, text: new TextDecoder().decode(args)};
+                  return;
+                }
+                throw Error('No media available for ' + cmd);
+              }};
+            }''')
+        menu.click()
         page.get_by_text('Ausgabe…' if de else 'Delivery…', exact=True).first.click()
         panel = page.get_by_role('region', name='Schnittaustausch' if de else 'Timeline exchange', exact=True)
         return page, panel, errors
@@ -131,4 +150,71 @@ def verify_hierarchy(browser, url, folder, lang):
     print('PASS FCPXML', lang, '95999 rejected, 96000 accepted, final stereo sample retained in OTIOZ')
     assert not errors, errors
     print('PASS', lang, browser.version, 'FCPXML hierarchy export, offline media and reopen at 375px')
+    page.context.close()
+
+    page, panel, errors = fresh(desktop=True)
+    source = folder / 'Captions.fcpxml'
+    source.write_text('''<fcpxml version="1.10"><resources>
+      <format id="f" frameDuration="1/25s" width="1920" height="1080"/>
+      <asset id="v" format="f" name="Camera" hasVideo="1" start="7200s" duration="5s">
+        <media-rep src="file:///Original.mov"/>
+      </asset>
+    </resources><project name="Cues"><sequence format="f" tcStart="3600s" duration="2s"><spine>
+      <gap offset="3600s" duration="2/5s">
+        <caption lane="1" offset="1/5s" duration="2/5s"><text>März &amp; Mai</text></caption>
+      </gap>
+      <asset-clip ref="v" offset="18002/5s" start="7203s" duration="8/5s">
+        <caption lane="1" offset="36019/5s" duration="4/5s"><text>A&#10;&lt;B&gt;</text></caption>
+      </asset-clip>
+    </spine></sequence></project></fcpxml>''', encoding='utf-8')
+
+    def capture(label, ext):
+        page.evaluate('() => { delete window.saved }')
+        panel.get_by_role('button', name=label, exact=True).click()
+        saved = page.wait_for_function('() => window.saved').json_value()
+        assert saved['path'] == 'review.' + ext
+        return saved['text']
+
+    def check_report(included):
+        raw = capture(report, 'json')
+        assert json.loads(raw)['captions'] == dict(count=2, included=included)
+        assert 'März' not in raw
+
+    pick(load, source)
+    captions = panel.get_by_role('checkbox', name='Untertitel' if de else 'caption')
+    captions.wait_for()
+    assert captions.is_checked()
+    captions.uncheck()
+    check_report(False)
+    captions.check()
+    panel.get_by_role('button', name='Datei wählen · Bild' if de else 'Choose file · Picture').click()
+    panel.get_by_text('/Selected.mov', exact=True).wait_for()
+    check_report(True)
+    apply = panel.get_by_role('button', name='Als neue Spuren hinzufügen' if de else 'Add as new tracks')
+    apply.click()
+    panel.get_by_text('Spuren hinzugefügt.' if de else 'Tracks added.').wait_for()
+    panel.get_by_role('button', name='Schnittaustausch prüfen' if de else 'Review cut exchange').click()
+    panel.get_by_role('combobox').select_option('fcpxml')
+    captions.wait_for()
+    assert not captions.is_checked()
+    save = 'FCPXML speichern' if de else 'Save FCPXML'
+    check_report(False)
+    assert ET.fromstring(capture(save, 'fcpxml')).find('.//caption') is None
+    captions.check()
+    check_report(True)
+    assert panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    text = capture(save, 'fcpxml')
+    root = ET.fromstring(text)
+    assert root.find('resources/asset/media-rep').get('src') == 'file:///Selected.mov'
+    first, last = root.findall('.//caption')
+    assert (first.get('offset'), first.get('duration'), first.findtext('text')) == ('1/5s', '2/5s', 'März & Mai')
+    assert (last.get('offset'), last.get('duration'), last.findtext('text')) == ('36019/5s', '4/5s', 'A\n<B>')
+    # Reopening into this project must leave the existing caption lane alone.
+    returned = folder / f'{lang}-captions.fcpxml'
+    returned.write_text(text, encoding='utf-8')
+    pick(load, returned)
+    apply.wait_for()
+    check_report(False)
+    assert not errors, errors
+    print('PASS FCPXML captions', lang, '375px, simulated camera, review, opt-in export and occupied lane')
     page.context.close()

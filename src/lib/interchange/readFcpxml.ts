@@ -1,3 +1,4 @@
+import {captionFrame, captionText, validCaptions} from './fcpxmlCaptions';
 import {buildFcpxHierarchy} from './fcpxmlHierarchy';
 import { parseFcpxTime } from './fcpxmlTime';
 import { readFcpxVolume, trimFcpxVolume } from './fcpxmlLevels';
@@ -141,6 +142,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
     const assets: string[] = [];
     let canReturn = true;
     let keyframed = false;
+    let captionRole: string | undefined;
     function levelWarning(en: string, de: string) {
       canReturn = false;
       warn(en, de);
@@ -601,6 +603,31 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
                 'Ausschnitt des synchronisierten Clips überschreitet die primäre Handlung.');
             }
           }
+        } else if (tag === 'caption') {
+          charge(child);
+          canReturn = false;
+          // A connected caption starts on its anchor's local clock but
+          // can continue across later cuts. Never duplicate it via angles.
+          if (depth !== 0 || !laneOf(child)) unsupported(child);
+          if (!flag(child, 'enabled', true)) {
+            warn('Disabled captions are omitted.', 'Deaktivierte Untertitel entfallen.');
+            continue;
+          }
+          const role = attr(child, 'role');
+          if (captionRole !== undefined && role !== captionRole) fail(
+            'Choose one caption role before importing.', 'Vor dem Import eine Untertitelrolle auswählen.');
+          captionRole = role;
+          const text = captionText(child);
+          if (text === undefined) fail('Use one plain text block per caption.',
+            'Je Untertitel einen einfachen Textblock verwenden.');
+          const from = time(child, 'offset', 0) - start;
+          const span = time(child, 'duration');
+          if (child.hasAttribute('start')) time(child, 'start');
+          if (from < -epsilon || from >= length - epsilon || span <= 0) invalid();
+          const cues = result.captions ??= [];
+          if (cues.length >= 10000) limit();
+          const at = record + from;
+          cues.push({start: captionFrame(at, frameRate), end: captionFrame(at + span, frameRate), text});
         } else if (tag === 'marker' || tag === 'chapter-marker') {
           if (includeMarkers) marker(child, record, start, length, mc || sync ? inside : scope);
         } else if (tag === 'audio-channel-source' && asset) continue;
@@ -659,6 +686,14 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       result.duration = length;
     }
     finishTracks();
+    if (result.captions) {
+      result.captions.sort((a, b) => a.start - b.start);
+      if (!validCaptions(result)) fail(
+        'Captions need picture and non-overlapping, frame-aligned ranges within the sequence.',
+        'Untertitel benötigen Bild und überlappungsfreie, bildgenaue Bereiche innerhalb der Sequenz.');
+      warn('Only caption text and timing transfer. Styling, placement, roles and notes are omitted.',
+        'Nur Untertiteltext und Zeitangaben werden übernommen. Gestaltung, Position, Rollen und Notizen entfallen.');
+    }
     if (result.containers?.length && canReturn) {
       // Dormant angles may contain unsupported items. Keep the original
       // selected-angle import available in that case, without a return graph.

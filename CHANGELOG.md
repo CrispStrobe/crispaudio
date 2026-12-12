@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Import editable plain captions with FCPXML picture cuts. Choose whether
+  to include caption text in a flat FCPXML export. Preserve the text in
+  linked and copied bundles made with the Python utility.
+- Retry an early Stop while the desktop AAF extractor is starting.
+  Keep sample-aligned Web Audio stops after a seek or split late in an edit.
+
 - Embed a single recording over 4 GiB within the 8 GiB AAF audio limit.
   Extract long takes as RF64 and reopen them as verified file links.
   Reselect renamed PCM originals on desktop and check all their samples

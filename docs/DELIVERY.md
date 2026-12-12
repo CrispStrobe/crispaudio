@@ -380,6 +380,33 @@ marker ranges spanning cuts, dimensions and warnings before sharing.
 The [editor return exercise](TIMELINE_INTERCHANGE.md#editor-return-exercise)
 describes what still needs testing in an editor.
 
+### Editable FCPXML captions
+
+1. Import a picture sequence and review **Add an editable caption track**.
+   Clearing the box or choosing audio only leaves out the cues. A project
+   that already has a caption track keeps it, even if it is empty or locked.
+2. Choose **Add as new tracks**. One Undo removes the imported picture,
+   sound and new cues together. Edit the text in **Titles and captions**.
+   The new track uses the caption preset with burn-in off.
+3. In **Review cut exchange**, choose **FCPXML 1.10**. Enable **Include
+   caption text and timing** to share all text on the visible caption track.
+   Each new review starts with sharing off. The review report records the
+   cue count and inclusion choice without copying the cue text.
+
+Use one role with one text block per cue, anchored to primary storyline
+items or gaps. A cue can continue across cuts. Start and end on picture
+frames, within the sequence, without overlaps. The limits are 10,000 cues,
+4,000 UTF-16 code units per cue and 8 MiB for the document. Disabled cues
+are skipped with a warning. Nested captions, multiple active roles,
+roll-up captions and multiple text blocks require simplification before
+import. If an export fails, correct the cues or clear the checkbox to
+save the cuts alone.
+
+This option applies to the flat document. Inline styles become plain
+text. Position, fonts, language roles, speaker data and notes do not
+transfer. Check the language, line breaks and first and last displayed
+frames in Final Cut. For separate text files, use SRT or VTT in Delivery.
+
 ### Package a reviewed export
 
 The optional Python 3.12 utility packages a flat CrispAudio 1.10 export
@@ -394,6 +421,8 @@ python3 scripts/fcpxml_bundle.py edit.fcpxml linked.fcpxmld --linked
 python3 scripts/fcpxml_bundle.py edit.fcpxml copy.fcpxmld --media camera.mov --media mic.wav
 ```
 
+Both bundle modes preserve plain captions already included in the XML.
+Review the text before sharing a linked bundle, even when sending no media.
 Use absolute local media links and supported media extensions. The copy
 mode requires exact matches and regular files. It generates fresh media
 names. Open the new folder in Delivery and verify the references. The
@@ -953,8 +982,10 @@ use of repeated media. For larger deliveries, split the edit into several AAF fi
    folder name and choose **Choose destination and extract WAVs**.
    The reader checks the composition, descriptor and stream lengths.
    It publishes numbered WAVs in a new folder without overwriting files.
-   An existing destination stops extraction. You can cancel during copying
-   or readback. Wait for the final status before disconnecting the drive.
+   An existing destination stops extraction. You can request cancellation
+   while the worker starts, copies or checks the WAVs. If the folder was
+   already published, it stays on disk. Wait for the final status before
+   disconnecting the drive.
 2. Choose **Verify and link extracted WAVs** and select all the numbered
    WAVs together in any order. The scan builds waveforms and checks the
    format and PCM digest of each file against the extraction. A failed

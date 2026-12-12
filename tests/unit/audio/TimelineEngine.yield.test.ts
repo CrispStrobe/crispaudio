@@ -58,6 +58,25 @@ it('caps a rounded-up source duration on the context clock without moving fracti
   expect(nodes[2].stop).not.toHaveBeenCalled();
 });
 
+it('retains the aligned stop after splitting or seeking late in the project', async () => {
+  cost = 0;
+  const engine = new TimelineEngine(context);
+  engine.setSources(new Map([['source', {...source, buffer: {sampleRate: 48000} as AudioBuffer}]]));
+  const track = project.tracks[0];
+  const startTime = 14400, duration = 14400.28 - startTime;
+  expect(duration * 48000).toBeGreaterThan(13440);
+  const clip = {...track.segments[0], startTime, duration};
+  for (const shift of [0, .5 / 48000]) {
+    const late = {...project, duration: startTime + 1, tracks: [{...track, segments: [{...clip, duration: duration + shift}]}]};
+    await engine.renderToBuffer(late);
+    await engine.renderToBuffer(late, startTime + .12);
+  }
+  expect(nodes[0].stop).toHaveBeenCalledWith(14400.28);
+  expect(nodes[1].stop).toHaveBeenCalledWith(.16);
+  expect(nodes[2].stop).not.toHaveBeenCalled();
+  expect(nodes[3].stop).not.toHaveBeenCalled();
+});
+
 it('yields between expensive segments, preserving schedule and source snapshot', async () => {
   const engine = new TimelineEngine(context);
   const registry = new Map([['source', source]]);

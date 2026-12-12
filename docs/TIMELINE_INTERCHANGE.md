@@ -1439,10 +1439,41 @@ clips, before processing their effect tails. Fractional trims and mixed
 rates retain the original scheduling. Receiving applications still need
 actual playback, edit and export checks.
 
+**IX-09f.1 · [Editable FCPXML captions](DELIVERY.md#editable-fcpxml-captions)**
+
+A caption's timeline start is the anchor's record position plus the
+caption offset minus the anchor's source start. The exclusive end may
+fall in another shot. The [reader](../src/lib/interchange/readFcpxml.ts)
+checks both endpoints against the frame grid and orders the cues before
+Apply. The [writer](../src/lib/interchange/writeFcpxml.ts) attaches each
+cue once above the picture lanes and emits the local offset before markers.
+Sequence timecode and source timecode remain independent.
+
+The [Python checks](../scripts/test-fcpxml-captions.py) use exact fractions
+to recover 24 cue ranges from six exports. Inputs span 1.9–1.11 at 25 fps
+and 30000/1001 DF. All six inputs and six 1.10 exports passed their local
+DTDs. Tests cover a nonzero gap clock, trimmed camera originals, Unicode
+and multiline text, adjacent one-frame edits, the exclusive sequence end
+and a copied bundle with a new media URL. The [production check](../scripts/browser_fcpxml.py)
+uses Chromium at 375 px in English and German with simulated desktop file
+selection and saves. It checks default omission, opt-in export and a
+second import into a project with an existing caption lane.
+
+```sh
+python3 scripts/test-fcpxml-captions.py
+python3 scripts/test-fcpxml-bundle.py
+npm run build
+python3 scripts/verify-exchange-browser.py
+```
+
+Set `FCPXML_DTD_DIR` as described above to include syntax validation.
+Final Cut playback, caption language assignment and editor-exported
+returns still need workstation testing.
+
 **Further mappings**
 
 - Add transitions, automation, opacity, transforms, picture retiming, reverse, freeze
-  frames, captions and SRT/VTT sidecars, titles, multicam choices and nested
+  frames, additional caption roles and SRT/VTT sidecars, titles, multicam choices and nested
   sequences by format. Preserve editable parameters where possible. Offer
   selective rendering and audio stems for other features.
 - **Done when** rendered frames and audio agree with references at boundaries.
