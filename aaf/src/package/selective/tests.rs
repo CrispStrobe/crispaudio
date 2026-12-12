@@ -139,6 +139,9 @@ fn rejects_aliased_metadata_paths_and_inconsistent_render_history_before_upload(
         ("mode", json!("mix")),
         ("start", json!(2)),
         ("length", json!(4)),
+        ("tailFrames", json!(0)),
+        ("tailFrames", json!(2)),
+        ("tailFrames", json!(3)),
         ("tailFrames", json!(4)),
         ("file", json!("media/0001.wav")),
         ("inputs", json!([])),
@@ -148,6 +151,14 @@ fn rejects_aliased_metadata_paths_and_inconsistent_render_history_before_upload(
         h["items"][0][key] = value;
         reject(edit(), originals(), h.to_string());
     }
+    // Both wet metadata records agree, and the tail still begins at frame 3.
+    // The print nevertheless starts one frame before its dry input.
+    let mut wet = edit();
+    wet["tracks"][0]["clips"][0]["start"] = json!(0);
+    let mut h = history();
+    h["items"][0]["start"] = json!(0);
+    h["items"][0]["tailFrames"] = json!(0);
+    reject(wet, originals(), h.to_string());
     let mut h = history();
     h["items"][0]["inputs"][0]["clips"][0]["sourceOffset"] = json!(4.0 / 48000.0);
     reject(edit(), originals(), h.to_string());
@@ -162,6 +173,64 @@ fn rejects_aliased_metadata_paths_and_inconsistent_render_history_before_upload(
     reject(edit(), originals(), h.to_string());
     reject(edit(), originals(), "{}".into());
     reject(edit(), originals(), " ".repeat(MAX_HISTORY + 1));
+}
+
+#[test]
+fn checks_absolute_render_boundaries_at_another_rate_and_the_latest_strip_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("output");
+    let q = Queue::default();
+    let mut wet = edit();
+    wet["sources"].as_array_mut().unwrap().truncate(1);
+    wet["tracks"][0]["clips"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+
+    // [1, 2) at 32 kHz maps to [2, 3) at 48 kHz. Rounding a one-frame
+    // duration separately would incorrectly move the end to frame 4.
+    let mut dry = originals();
+    dry["sources"].as_array_mut().unwrap().truncate(1);
+    dry["sources"][0]["rate"] = json!(32000);
+    dry["tracks"][0]["rate"] = json!(32000);
+    dry["tracks"][0]["clips"] = json!([
+        {"source":0,"name":"Voice","start":1,"length":1,"offset":3}
+    ]);
+    wet["tracks"][0]["clips"][0]["start"] = json!(2);
+    let mut h = history();
+    h["items"][0]["start"] = json!(2);
+    h["items"][0]["tailFrames"] = json!(2);
+    h["items"][0]["inputs"][0]["clips"][0] = json!({
+        "file":"media/0001.wav","startTime":1.0/32000.0,
+        "duration":1.0/32000.0,"sourceOffset":3.0/32000.0
+    });
+    let id = open(&q, &target, wet.clone(), dry, h.to_string()).unwrap();
+    q.cancel(OWNER, &id);
+
+    wet["sources"][0]["frames"] = json!(8);
+    wet["tracks"][0]["clips"][0]["start"] = json!(0);
+    wet["tracks"][0]["clips"][0]["length"] = json!(8);
+    let early = history()["items"][0]["inputs"][0]["clips"][0].clone();
+    let late = json!({"file":"media/0001.wav","startTime":5.0/48000.0,
+                     "duration":2.0/48000.0,"sourceOffset":7.0/48000.0});
+    for mode in ["track", "group"] {
+        let mut h = history();
+        let item = &mut h["items"][0];
+        item["mode"] = json!(mode);
+        item["start"] = json!(0);
+        item["length"] = json!(8);
+        item["inputs"] = if mode == "track" {
+            json!([{"clips":[late, early]}])
+        } else {
+            json!([{"clips":[late]}, {"clips":[]}, {"clips":[early]}])
+        };
+        let id = open(&q, &target, wet.clone(), originals(), h.to_string()).unwrap();
+        q.cancel(OWNER, &id);
+        // Frame 3 is the earlier cut's end. The tail starts at 7.
+        h["items"][0]["tailFrames"] = json!(5);
+        assert!(open(&q, &target, wet.clone(), originals(), h.to_string()).is_err());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    }
 }
 
 #[test]

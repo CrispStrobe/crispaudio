@@ -169,9 +169,14 @@ fn validate(history: &str, timeline: &Composition, originals: &Composition) -> R
                 _ => false,
             } && item.start == clip.start
                 && item.length == clip.length
-                && item.tail_frames <= item.length
+                && item.tail_frames < item.length
                 && item.inputs.iter().any(|i| !i.clips.is_empty()),
         )?;
+        // Match streamingMixer's project clock independently of the dry
+        // source clock. Round absolute endpoints, never the duration alone.
+        // Strips start at zero and run through the last contributing cut.
+        let hz = f64::from(history.sample_rate);
+        let mut last = 0.0_f64;
         for input in item.inputs {
             for recording in input.clips {
                 let n = number(&recording.file)?;
@@ -183,8 +188,13 @@ fn validate(history: &str, timeline: &Composition, originals: &Composition) -> R
                     sample(recording.duration, rate)?,
                 ));
                 check(used.len() <= expected.len())?;
+                let first = (recording.start_time * hz).round();
+                let end = ((recording.start_time + recording.duration) * hz).round();
+                check(end > first && (item.mode != "clip" || first == clip.start as f64))?;
+                last = last.max(end);
             }
         }
+        check(last == (clip.start + clip.length - item.tail_frames) as f64)?;
     }
     used.sort_unstable();
     expected.sort_unstable();
