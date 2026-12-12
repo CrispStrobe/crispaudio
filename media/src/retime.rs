@@ -58,7 +58,7 @@ impl Settings {
             || (input - input.round()).abs() > 1e-7
             || input.round() < 1.0
             || offset.round() + input.round() > 3600.0
-            || !(input.round() as usize).is_multiple_of(stride)
+            || (input.round() as usize).checked_rem(stride) != Some(0)
         {
             return Err("Invalid OTIO picture speed window".into());
         }
@@ -440,6 +440,39 @@ mod tests {
             frame_rate: 25.0,
         }
     }
+    #[test]
+    fn picture_windows_require_exact_source_and_output_frames() {
+        let mut s = settings();
+        // Ordinary retime jobs must retain their existing serialized cache key.
+        assert!(serde_json::to_value(&s)
+            .unwrap()
+            .get("otioPicture")
+            .is_none());
+        s.otio_picture = true;
+        s.video = true;
+        s.preserve_pitch = false;
+        s.rate = 3.0;
+        s.offset = 3576.0 / s.frame_rate;
+        s.duration = 24.0 / s.frame_rate;
+        s.validate().unwrap();
+        assert_eq!(s.picture_window().unwrap(), (3576, 24, 3));
+        for duration in [23.0, 23.5, 25.0, 27.0] {
+            s.duration = duration / s.frame_rate;
+            assert!(s.validate().is_err());
+        }
+        s.duration = 24.0 / s.frame_rate;
+        for rate in [0.25, 0.5, 1.5, 2.5] {
+            s.rate = rate;
+            assert!(s.validate().is_err());
+        }
+        s.rate = 2.0;
+        s.offset = 0.5 / s.frame_rate;
+        assert!(s.validate().is_err());
+        s.offset = 0.0;
+        s.reverse = true;
+        assert!(s.validate().is_err());
+    }
+
     fn frequency(samples: &[[f32; 2]]) -> f64 {
         let a = 4800;
         let b = samples.len() - 4800;
