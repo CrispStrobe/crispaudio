@@ -1,4 +1,4 @@
-import {pictureWindow} from './otioPictureSpeed';
+import {maxPictureFrames, pictureFrameCost, pictureWindow} from './otioPictureSpeed';
 import {maxSpeedClips, speedWindow} from './otioSpeed';
 import {supportsDropFrame} from './xmemlTime';
 import {validCutAudio, validCutMix} from './audioLevels';
@@ -376,12 +376,12 @@ export function readOtio(
               const span = pictureWindow(clip, media, result.frameRate);
               clip.duration = span.output / span.frameRate;
               clip.sourceOffset = span.offset / span.frameRate;
-              pictureFrames += span.offset + span.input;
+              pictureFrames += pictureFrameCost(span);
             } catch {
-              fail('Use whole frames at 24, 25 or 30 fps and 1×, 2×, 3× or 4× speed within the first 3,600 frames.',
-                'Ganze Bilder bei 24, 25 oder 30 fps und 1×, 2×, 3× oder 4× innerhalb der ersten 3.600 Bilder verwenden.');
+              fail('Use 24, 25 or 30 fps and whole frames before and after the speed change. Stay within the first 3,600 camera frames and 3,600 output frames.',
+                'Bei 24, 25 oder 30 fps vor und nach dem Tempowechsel ganze Bilder verwenden. Die ersten 3.600 Kamerabilder und höchstens 3.600 Ausgabebilder nutzen.');
             }
-            if (pictureFrames > 14400) limit();
+            if (pictureFrames > maxPictureFrames) limit();
           } else try {
             // Subtracting two large file clocks can leave a few ULPs of
             // the original timestamps on an otherwise integral trim.

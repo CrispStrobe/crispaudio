@@ -16,8 +16,18 @@ export function planRetime(project:TimelineProject,ids:string[],settings:RetimeO
  const selected=new Set(linkedIds(project,ids,true)),clips=projectClips(project).filter(c=>selected.has(c.id));if(!clips.length)throw new Error('retime.select');
  return clips.map(clip=>{
   const original=originalWindow(clip),video=!('trackId' in clip);if(video&&clip.multicam)throw new Error('retime.detachMulticam');
-  if(video){if(pictureLocked(project.video,clip))throw new Error('retime.locked');original.path=original.path??clipSource(project.video,{...clip,sourceId:original.sourceId})?.path;}else if(project.tracks.find(t=>t.id===clip.trackId)?.locked)throw new Error('retime.locked');
-  const bound=video?clipSource(project.video,{...clip,sourceId:original.sourceId})?.duration:sources.get(original.sourceId!)?.duration;
+  let bound:number|undefined;
+  if(video){
+   if(pictureLocked(project.video,clip))throw new Error('retime.locked');
+   // A relink can change the camera path while preserving its source ID.
+   // Read the path and bounds from the same current source, as the CLI does.
+   const camera=clipSource(project.video,{...clip,sourceId:original.sourceId});
+   original.path=camera?.path;
+   bound=camera?.duration;
+  }else{
+   if(project.tracks.find(t=>t.id===clip.trackId)?.locked)throw new Error('retime.locked');
+   bound=sources.get(original.sourceId!)?.duration;
+  }
   if(bound===undefined||original.offset< -1e-6||original.duration<=0||original.offset+original.duration>bound+1e-6)throw new Error('retime.bounds');
   return {clip,original:{...original,offset:Math.max(0,original.offset)},settings:{...settings},duration:original.duration/settings.rate};
  });

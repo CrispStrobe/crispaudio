@@ -1,5 +1,6 @@
-import {it,expect} from 'vitest';
+import {it,expect,vi} from 'vitest';
 import {planRetime,applyRetime,originalWindow,validRetime} from '../../../src/lib/clipRetime';
+import {deserializeProject,serializeProject} from '../../../src/lib/projectFile';
 import type {TimelineProject,AudioSource} from '../../../src/types/audio';
 const settings={rate:2,reverse:false,preservePitch:true,semitones:0};
 const sources=new Map([['sound',{id:'sound',duration:10} as AudioSource]]);
@@ -14,6 +15,47 @@ it('retimes linked AV atomically and scales fades/keyframe clocks while retainin
 it('reapplying settings after reverse trim maps the retained original interval',()=>{
  const p=fixture(),plans=planRetime(p,['a'],{...settings,reverse:true},sources),next=applyRetime(p,plans,new Map([['a',{id:'da',duration:2}],['v',{id:'dv',path:'d.mp4',duration:2}]]));
  const clip={...next.tracks[0].segments[0],sourceOffset:.25,duration:1};expect(originalWindow(clip)).toEqual({sourceId:'sound',offset:3.5,duration:2});
+});
+it.each([
+  {label: 'primary', sourceId: undefined},
+  {label: 'second', sourceId: 'camera-b'},
+])('uses the relinked $label camera when saving and retiming again', async ({sourceId}) => {
+  const p = fixture();
+  p.tracks = [];
+  const video = p.video!, clip = video.clips![0];
+  delete clip.linkGroup;
+  if (sourceId) {
+    clip.sourceId = sourceId;
+    video.sources = [{id: sourceId, name: 'B', path: '/old/b.mov', duration: 10}];
+  }
+  const old = sourceId ? '/old/b.mov' : video.path;
+  const plans = planRetime(p, ['v'], settings, new Map());
+  const derived = applyRetime(p, plans, new Map([['v', {id: 'render', path: '/render.mp4', duration: 2}]]));
+  const json = serializeProject(derived, new Map());
+  const locate = vi.fn(async () => '/moved/new.mov');
+  vi.stubGlobal('__TAURI_INTERNALS__', {invoke: async (command: string, {path}: {path: string}) => {
+    if (command === 'relocate_resource_paths') return {};
+    if (command === 'prepare_video_preview' && path === old) throw new Error('missing');
+    return path;
+  }});
+  try {
+    const {project} = await deserializeProject(json, {} as AudioContext, locate);
+    expect(locate).toHaveBeenCalledExactlyOnceWith(old);
+    expect(serializeProject(project, new Map())).not.toContain(old);
+    const picture = project.video!.clips![0];
+    expect(picture.retime!.original.path).toBe('/moved/new.mov');
+    // The cached path can also be stale after an in-session relink.
+    picture.retime!.original.path = '/stale.mov';
+    picture.sourceOffset = .5;
+    picture.duration = 1;
+    const [plan] = planRetime(project, ['v'], settings, new Map());
+    expect(plan.original).toEqual({sourceId, path: '/moved/new.mov', offset: 3, duration: 2});
+    expect(picture.retime!.original.path).toBe('/stale.mov');
+    const restored = applyRetime(project, [plan], new Map(), true);
+    expect(restored.video!.clips![0]).toMatchObject({sourceId, sourceOffset: 3, duration: 2});
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 it('rejects locks, missing originals, invalid rates and picture overlaps without mutation',()=>{
  const p=fixture();p.tracks[0].locked=true;expect(()=>planRetime(p,['v'],settings,sources)).toThrow(/locked/);p.tracks[0].locked=false;expect(()=>planRetime(p,['v'],{...settings,rate:0},sources)).toThrow(/invalid/);

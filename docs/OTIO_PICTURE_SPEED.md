@@ -1,6 +1,6 @@
 # Constant picture speed in OTIO
 
-The first picture profile (IX-09g.1) accepts one enabled
+The picture profile (IX-09g.1–2) accepts one enabled
 `LinearTimeWarp.1` per independent picture clip in loose OTIO Clip.1 and
 Clip.2 documents. Use the desktop app with the optional FFmpeg backend.
 On macOS, this profile requires explicit FFmpeg configuration. Apple-only
@@ -25,26 +25,49 @@ mode, browser and iOS do not render these picture copies.
    checks the session's source identities, paths and ranges. File contents
    replaced externally at the same path are not detected. Retimed audio
    also has to pass its existing PCM replay check. After reopening the
-   project, trimming a derivative or changing its speed, use the default
+   project, relinking a camera or changing the speed, use the default
    rendered export. Check picture and sound together in the receiving
    editor. Third-party interpretation remains unverified.
 
+## Trim or split a speed clip
+
+The MP4 repeats or skips camera frames. It uses the frame active at the
+start of each output frame. There is no motion interpolation. To keep an
+editable effect, place the cut on a whole frame in both the MP4 and the
+original. Otherwise use the rendered export to keep exactly what you see.
+
+| Speed | Output frames to trim at a time | Camera frames removed |
+| --- | ---: | ---: |
+| 0.25× | 4 | 1 |
+| 0.5× | 2 | 1 |
+| 0.75× | 4 | 3 |
+| 1.5× | 2 | 3 |
+| 2× | 1 | 2 |
+
+For example, at half speed, output frames 0 and 1 both show camera
+frame 0. Starting the new cut at output frame 1 leaves only one copy
+of that image. Restarting a half-speed effect at camera frame 0 would
+play it twice and shift the rest of the cut.
+
 ## Boundaries
 
-- Use 1×, 2×, 3× or 4× at matching integer 24, 25 or 30 fps for camera,
-  sequence and project. Supply an external reference with an available
-  range. Source trim, record position and output length must be whole
-  frames. Sequence and source timecode origins remain independent.
+- Use a constant speed from 0.25× through 4×. Camera, sequence and project
+  must all run at the same 24, 25 or 30 fps. Supply an external reference
+  with an available range. Use whole frames for source trim, record
+  position and output length. The speed must equal the camera frame count
+  divided by the output frame count. Sequence and source timecode origins
+  remain independent.
 - Start the first video stream at zero and use constant frame timestamps.
-  The FFmpeg path checks source timestamps from frame zero through the
-  exclusive end of the edit. Stay within the first 3,600 frames per source
-  window and 14,400 frames summed across all checked prefixes, including
-  repeated use. The frame size limit is 16,384,000 pixels. The 64 speed
-  clips per document include both audio and picture.
-- Links, stacked effects, transitions, reverse, freeze, fractional speed,
-  slow motion and mixed-rate picture speed are outside this profile.
-  A separate audio effect is needed to retime sound. Camera audio is
-  never extracted by the picture job.
+  FFmpeg checks timestamps from frame zero up to the exclusive end of
+  each camera range. The camera range must lie within the first 3,600
+  frames. Each MP4 may contain up to 3,600 frames.
+- For each cut, count the larger of the checked camera prefix and the
+  output length. These counts may total up to 14,400 frames per edit,
+  including repeated use. The frame size limit is 16,384,000 pixels.
+  The 64 speed clips per document include both audio and picture.
+- Links, stacked effects, transitions, reverse, freeze, variable speed
+  and mixed frame rates are outside this profile. Apply a separate audio
+  effect to retime sound. The picture job never extracts camera audio.
 
 ## Repeat the synchronization check
 
@@ -60,13 +83,15 @@ python3 scripts/verify-otio-picture-speed.py media/target/debug/crispaudio --out
 
 The [check](../scripts/verify-otio-picture-speed.py) generates frame-number
 slates on a coarse AVI clock and stereo impulses at 48 kHz. For output
-frame `i`, the expected source frame is `offset + speed × i`. Dividing
-timestamps in that source clock before selecting frames can pick the
-last frame of each stride and shift the image. The strict native path
-selects decoded frame indices and assigns fresh output timestamps. The
-test decodes every selected number after H.264 encoding, checks the
-corresponding PCM peak and silent gap, and rejects a camera with the
-wrong clock. Browser renders before and after both OTIO returns must
-agree byte for byte on the measured channel. The test uses a simulated
-desktop bridge and the compiled CLI. Native file access, physical
+frame `i`, the expected source frame is
+`offset + floor(i × inputFrames / outputFrames)`. The native path
+assigns each camera frame an exact timestamp and rounds its start up
+to the next output boundary. This avoids skipping the first frame of a
+stride on a coarse source clock. The test decodes every number after
+H.264 encoding, checks each timestamp, compares the PCM peaks and silent
+gaps and rejects a camera with the wrong clock. It reopens each schema
+before and after a two-sided 1.5× trim and a quarter-speed trim to a
+single camera frame at the end of the file. The measured channel must
+match byte for byte across all returns. The test uses a simulated desktop
+bridge and the compiled CLI. Native file access, physical
 playback and commercial editor returns still need separate checks.

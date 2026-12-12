@@ -8,13 +8,18 @@
   reference WAV and record any timecode padding. Retain an independent
   return for the next reader comparison. Application support remains open.
 
-### 12 December 2026 · OTIO picture speed
+### 12 December 2026 · OTIO picture speed and subtitle delivery
 
-- Keep [the generated camera and microphone](OTIO_PICTURE_SPEED.md#repeat-the-synchronization-check)
-  with the two OTIO versions. Verify the silent MP4 references and the
-  separate editable return at each rate. Check the first, pulse and last
-  frames. Compare the 48 kHz peaks before and after an editor return.
-  Include a changed camera path, project reopen and a cancelled import.
+- Repeat the [slate and microphone test](OTIO_PICTURE_SPEED.md#repeat-the-synchronization-check).
+  In a receiving editor, compare the silent MP4 and the camera reference
+  for each speed. Inspect the last four held frames at 0.25× and the
+  two-sided 1.5× trim. Compare the 48 kHz peaks before and after return.
+  Move the camera file and reopen the project. Check the new camera path
+  when retiming again and the rendered export after reopening.
+- Repeat the subtitle exports in the transcript, caption editor, queue
+  and FCPXML review. Compare frame 12 at 24000/1001 fps, a clipped
+  range and literal markup. Check that cancelling or closing a pending
+  import preserves the existing language and all its cues.
 
 ### 12 December 2026 · Multilingual FCPXML review
 

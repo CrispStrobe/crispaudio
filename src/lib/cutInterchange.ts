@@ -1,4 +1,4 @@
-import {pictureWindow} from './interchange/otioPictureSpeed';
+import {maxPictureFrames, pictureFrameCost, pictureWindow} from './interchange/otioPictureSpeed';
 import {maxSpeedClips, speedWindow} from './interchange/otioSpeed';
 import type { AudioSource, TimelineProject } from '../types/audio';
 import type { CutItem, CutMix, CutTimeline } from './interchange/model';
@@ -95,8 +95,8 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
         speeds++;
       } else {
         const span = pictureWindow(cut, source, fps);
-        pictureFrames += span.offset + span.input;
-        if (!target || pictureFrames > 14400) throw new Error('otio.pictureSpeedLimit');
+        pictureFrames += pictureFrameCost(span);
+        if (!target || pictureFrames > maxPictureFrames) throw new Error('otio.pictureSpeedLimit');
         pictures++;
       }
       if (pictures + speeds > maxSpeedClips) throw new Error('otio.speedChanged');

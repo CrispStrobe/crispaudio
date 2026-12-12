@@ -128,12 +128,16 @@ and recovery v5.
   use the reviewed cue boundaries. Check an actual multilingual return,
   role assignment, caption styling and placement in Final Cut. Simultaneous
   editing of multiple caption tracks remains open.
-- **IX-09g.1** · [Constant picture speed in OTIO](docs/OTIO_PICTURE_SPEED.md)
-  supports 1× through 4× in whole steps at matching 24, 25 and 30 fps on
-  desktop with FFmpeg. [Decoded frame and audio comparisons](scripts/verify-otio-picture-speed.py)
-  cover both loose OTIO schemas. Qualify camera identity after reopening,
-  longer trims, fractional rates, slow motion, reverse and freeze frames
-  separately. Verify camera relinking in receiving editors.
+- **IX-09f.3** · The caption editor, transcript, delivery queue and flat
+  FCPXML review share [subtitle timing and text checks](docs/DELIVERY.md).
+  Test literal markup, blank lines, subframe ranges and the half-millisecond
+  boundary at 24000/1001 fps. Preserve existing cues during failed imports.
+- **IX-09g.1–2** · [OTIO picture speed](docs/OTIO_PICTURE_SPEED.md)
+  supports 0.25× through 4× at matching 24, 25 and 30 fps on desktop
+  with FFmpeg. [Frame and audio comparisons](scripts/verify-otio-picture-speed.py)
+  cover both loose OTIO schemas before and after aligned trims. Verify
+  camera identity after reopening, longer trims, fractional frame rates,
+  reverse and freeze frames separately. Check receiving editor playback.
 - **IX-06g.1** · [OMF 2 writer checks](docs/OMF_QUALIFICATION.md) cover
   eight linked and embedded fixtures with an independent Python reader.
   Check both modes in a workstation before adding application support.
@@ -176,7 +180,7 @@ faders, combined envelopes or dry cuts. Check the reader-specific losses
 in the [AAF matrix](docs/AAF_LIBRARY_EVALUATION.md#editable-gain).
 [IX-09c](docs/DELIVERY.md#constant-speed-otio-audio) supports independent
 OTIO audio at constant speed. Return rendered WAVs or verify originals
-for editable Clip.1 and Clip.2 effects. For picture see IX-09g.1 above. Speed ramps remain open.
+for editable Clip.1 and Clip.2 effects. For picture see IX-09g.1–2 above. Speed ramps remain open.
 See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 for exact coverage and omissions.
 

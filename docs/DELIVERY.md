@@ -15,6 +15,19 @@ sound and picture together when both are needed. Selected-clip exports exclude
 unselected titles/captions. Range exports render the earlier DSP history before
 cropping to the range. Caption sidecars are clipped and shifted to start at zero.
 
+SRT and WebVTT use the same subtitle writer in the **Transcript** tab,
+**Titles and captions**, the queue and the [FCPXML review](#editable-fcpxml-captions). Cues appear
+in playback order. Each endpoint rounds independently to the nearest
+millisecond after trimming. At 24000/1001 fps, frame 12 becomes 501 ms,
+even when you export a 25 fps movie. You can also use subframe times in
+the editor and the queue.
+
+Remove blank lines and control characters within a cue. If both ends
+round to the same millisecond, lengthen the cue or adjust the range
+before saving. Choose WebVTT for literal text that an SRT player could
+treat as formatting. **Copy edited transcript** requires a nonempty
+transcript. Closing the caption editor cancels a pending subtitle import.
+
 WAV supports 16/24/32-bit integer PCM, stereo or mono. Mono averages the two rendered
 channels. Linked 48 kHz projects on macOS also support FLAC and AAC with an export
 bitrate. Other desktop projects use Web Audio for WAV. MP4/MOV picture delivery
@@ -199,11 +212,15 @@ a 48 kHz stereo render uses 384,000 bytes per second.
 Use **Import OTIO cuts** on desktop with FFmpeg. Match the camera to the
 project at 24, 25 or 30 fps. Check the displayed source frame and frame
 counts. Enable **Render these speed changes when adding tracks** to make
-silent MP4 copies at 1×, 2×, 3× or 4×. Import sound on its own track.
+silent MP4 copies at 0.25× to 4×. Import sound on its own track.
 The default export references the copies. For editable speed in the same
 session choose loose Clip.1 or Clip.2 and enable **Export original picture
-and sound with editable OTIO speed effects**. Keep the camera files
-unchanged. An external replacement at the same path can go undetected.
+and sound with editable OTIO speed effects**. You can split or trim the
+picture when both edges still land on whole camera frames. For example,
+at 1.5× trim two output frames to remove three camera frames. Keep the
+camera files unchanged. An external replacement at the same path can go
+undetected. After relinking a project, a new retime uses the current
+camera path. Use rendered OTIO export after reopening.
 See [picture speed limits and checks](OTIO_PICTURE_SPEED.md).
 
 ### OTIO verification

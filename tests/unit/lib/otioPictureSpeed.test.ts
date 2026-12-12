@@ -5,6 +5,7 @@ import {pictureSpeedReport} from '../../../src/lib/interchange/otioPictureSpeed'
 import {speedReport, verifySpeedExport} from '../../../src/lib/interchange/otioSpeed';
 import {cutInterchange, writeOtio} from '../../../src/lib/cutInterchange';
 import {serializeProject, deserializeProject} from '../../../src/lib/projectFile';
+import {splitClips, trimClips} from '../../../src/lib/projectEdits';
 import {applyRetime, planRetime} from '../../../src/lib/clipRetime';
 
 const invoke = vi.fn();
@@ -81,12 +82,82 @@ it.each(['Clip.1', 'Clip.2'] as const)('keeps the picture warp editable with %s 
   project.video!.path = '/replacement.avi';
   expect(native).toThrow('otio.pictureSpeedChanged');
   project.video!.path = '/chosen.avi';
-  project.video!.clips![0].duration /= 2;
+  project.video!.clips![0].duration += 1/fps;
   expect(native).toThrow('otio.pictureSpeedChanged');
 });
 
+it.each([.25, .5, .75, 1.25, 1.5, 2.5, 3.75])('renders and returns an exact %d× window', async speed => {
+  // Ending at EOF is valid even if the output is longer than the recording left.
+  const item = {...clip(speed), source_range: range(origin + 100 - 8*speed, 8)};
+  const input = review(read([item]));
+  const {project, sources} = await apply(input);
+  expect(invoke.mock.calls[0][1].settings).toMatchObject({rate: speed, duration: 8*speed/fps,
+    offset: (100 - 8*speed)/fps});
+  expect(project.video!.clips![0].duration).toBe(8/fps);
+  await verifySpeedExport(project, sources, new AbortController().signal);
+  for (const schema of ['Clip.1', 'Clip.2'] as const) {
+    const {document} = cutInterchange(project, sources, schema, 'en', true);
+    const returned = readOtio(JSON.stringify(document));
+    expect(pictureSpeedReport(returned)).toEqual(pictureSpeedReport(input.cuts));
+  }
+});
+
+it.each([.25, .75, 1.5, 2])('maps split halves at %d× back to the same camera frames', async speed => {
+  const {project, sources} = await apply(review(read([clip(speed)])));
+  const split = splitClips(project, [project.video!.clips![0].id], 8/fps);
+  await verifySpeedExport(split, sources, new AbortController().signal);
+  for (const schema of ['Clip.1', 'Clip.2'] as const) {
+    const edit = cutInterchange(split, sources, schema, 'en', true);
+    expect(pictureSpeedReport(readOtio(JSON.stringify(edit.document)))).toMatchObject([
+      {startTime: 4/fps, offset: 5, input: speed*4, output: 4, speed},
+      {startTime: 8/fps, offset: 5 + speed*4, input: speed*4, output: 4, speed},
+    ]);
+  }
+});
+
+it('permits a true one-third ratio and a matching trim without approximating the source edge', async () => {
+  const {project, sources} = await apply(review(read([{...clip(1/3), source_range: range(origin + 5, 9)}])));
+  const id = project.video!.clips![0].id;
+  const trimmed = trimClips(project, [id], 'left', 6/fps, sources);
+  const edit = cutInterchange(trimmed, sources, 'Clip.2', 'en', true);
+  expect(pictureSpeedReport(readOtio(JSON.stringify(edit.document)))).toMatchObject([
+    {startTime: 10/fps, offset: 7, input: 1, output: 3, speed: 1/3},
+  ]);
+});
+
+it('keeps rendered export when a trim would restart on a fractional camera frame', async () => {
+  const {project, sources} = await apply(review(read([clip(.5)])));
+  const clipId = project.video!.clips![0].id;
+  const left = trimClips(project, [clipId], 'left', 1/fps, sources);
+  // The first two edits have a fractional first frame, even the second one
+  // whose total span maps to exactly three source frames.
+  for (const edit of [left, trimClips(left, [clipId], 'right', -1/fps, sources),
+    trimClips(project, [clipId], 'right', -1/fps, sources)]) {
+    await expect(verifySpeedExport(edit, sources, new AbortController().signal)).rejects.toThrow('otio.pictureSpeedChanged');
+    expect(() => cutInterchange(edit, sources, 'Clip.1', 'en', true)).toThrow('otio.pictureSpeedChanged');
+    expect(JSON.stringify(cutInterchange(edit, sources).document)).toContain('render.mp4');
+  }
+});
+
+it('bounds slow-motion output per clip and across the entire edit before rendering', async () => {
+  const slow = {...clip(.25), source_range: range(origin, 3600),
+    media_reference: {...clip().media_reference, available_range: range(origin, 1000)}};
+  expect(() => read([{...slow, source_range: range(origin, 3604)}])).toThrow(/3,600/);
+  const cuts = read(Array(4).fill(slow));
+  expect(pictureSpeedReport(cuts)).toHaveLength(4);
+  expect(() => read(Array(5).fill(slow))).toThrow(/import limits/);
+  const clips = cuts.tracks[0].clips;
+  clips.push({...clips[0], startTime: cuts.duration});
+  expect(() => writeOtio(cuts, 'Clip.2', 'en')).toThrow('otio.pictureSpeedLimit');
+  const input = review(cuts);
+  input.staged.set('media-0', {kind: 'Video', info: {path: '/long.avi', has_video: true,
+    channels: 0, sample_rate: 0, duration: 40}});
+  await expect(apply(input)).rejects.toThrow('otio.pictureSpeedLimit');
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 it('rejects unsupported clocks, effect shapes, links, subframes and over-budget ranges before render', () => {
-  for (const rate of [0, -1, .5, 1.5, 4.001]) expect(() => read([clip(rate)])).toThrow();
+  for (const rate of [0, -1, .125, .3, .500000001, 1.6, 4.001]) expect(() => read([clip(rate)])).toThrow();
   for (const change of [
     {source_range: range(origin + .5, 8)}, {source_range: range(origin + 5, 8.1)},
     {source_range: range(origin + 85, 8)}, {metadata: {crispaudio: {link_group: 'av'}}},
@@ -97,7 +168,7 @@ it('rejects unsupported clocks, effect shapes, links, subframes and over-budget 
   ]) expect(() => read([{...clip(), ...change}])).toThrow();
   expect(() => read([clip()], 30)).toThrow();
   const cuts = read();
-  cuts.tracks[0].clips[0].speed = .5;
+  cuts.tracks[0].clips[0].speed = .3;
   expect(() => writeOtio(cuts, 'Clip.1', 'en')).toThrow('otio.pictureSpeedGrid');
   expect(invoke).not.toHaveBeenCalled();
 });
