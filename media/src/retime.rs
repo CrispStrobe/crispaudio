@@ -5,8 +5,8 @@ use std::path::Path;
 
 pub mod picture_assets;
 
-const MAX_PICTURE_SPAN: usize = 3_600;
-const MAX_CAMERA_PREFIX: usize = 216_000;
+pub(crate) const MAX_PICTURE_SPAN: usize = 3_600;
+pub(crate) const MAX_CAMERA_PREFIX: usize = 216_000;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -770,6 +770,7 @@ fn retime_project(doc: &Value, selected: &HashSet<String>, op: &Value) -> Result
             json!({"sourceId":c["sourceId"],"offset":c["sourceOffset"],"duration":c["duration"]})
         };
         if c["retime"]["rate"].as_f64() == Some(0.0) {
+            use crate::retime::{MAX_CAMERA_PREFIX, MAX_PICTURE_SPAN};
             // Every trim of a freeze points to the same complete camera frame.
             // Scaling by the fraction of the MP4 left would shift its start.
             let fps = c["sourceClock"]["sourceRate"]
@@ -785,9 +786,9 @@ fn retime_project(doc: &Value, selected: &HashSet<String>, op: &Value) -> Result
                 || c["retime"]["semitones"].as_f64() != Some(0.0)
                 || number(&original, "duration")? != 1.0 / fps
                 || (first - first.round()).abs() > 1e-7
-                || !(0.0..3600.0).contains(&first.round())
+                || !(0.0..MAX_CAMERA_PREFIX as f64).contains(&first.round())
                 || (count - count.round()).abs() > 1e-7
-                || !(1.0..=3600.0).contains(&count.round())
+                || !(1.0..=MAX_PICTURE_SPAN as f64).contains(&count.round())
             {
                 return Err("Invalid frozen picture source".into());
             }
@@ -1923,6 +1924,20 @@ mod tests {
         assert_eq!(clip["sourceOffset"], 24.0 / fps);
         assert_eq!(clip["duration"], 1.0 / fps);
         assert!(clip.get("retime").is_none());
+        // Leave an extra camera frame so the refusal tests the scan limit,
+        // independently of the recording's duration.
+        d["project"]["video"]["sources"][0]["duration"] = json!(216_001.0 / fps);
+        d["project"]["video"]["clips"][0]["retime"]["original"]["offset"] = json!(215_999.0 / fps);
+        let late = apply(&d, &restore).unwrap();
+        let clip = &late["project"]["video"]["clips"][0];
+        assert_eq!(clip["sourceOffset"], 215_999.0 / fps);
+        assert_eq!(clip["duration"], 1.0 / fps);
+        d["project"]["video"]["clips"][0]["retime"]["original"]["offset"] = json!(216_000.0 / fps);
+        assert_eq!(
+            apply(&d, &restore).unwrap_err(),
+            "Invalid frozen picture source"
+        );
+        d["project"]["video"]["clips"][0]["retime"]["original"]["offset"] = json!(24.0 / fps);
         d["project"]["video"]["clips"][0]["retime"]["original"]["duration"] = json!(0.5 / fps);
         assert!(apply(&d, &restore).is_err());
     }
