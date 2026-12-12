@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Apply OTIO picture speed and freeze frames within the first 216,000
+  camera frames. Review shows the scan size for late cuts. Desktop FFmpeg
+  checks timing from frame zero without keeping every timestamp in memory.
+
 - Import OTIO freeze frames on desktop with FFmpeg. Trim or split the
   hold without changing the camera frame or the sound. Export the silent
   MP4 or return an editable freeze in Clip.1 or Clip.2 after verification.

@@ -220,6 +220,13 @@ choose **Render freeze frames and speed changes when adding tracks**.
 Check the [held camera frame](OTIO_PICTURE_SPEED.md#freeze-a-camera-frame)
 and the output length. Each whole-frame trim or split of a hold keeps
 that camera frame. Import sound on its own track.
+
+For [late cuts](OTIO_PICTURE_SPEED.md#use-a-later-part-of-a-recording),
+review shows how many camera frames CrispAudio may need to check.
+The first 216,000 frames are available, starting at frame zero.
+Each cut can use up to 3,600 camera frames and produce up to 3,600
+output frames. Cancel if the scan takes too long.
+
 The default export references the copies. For editable speed, including after a
 project reopen, choose loose Clip.1 or Clip.2 and enable **Export original picture
 and sound with editable OTIO speed effects**. You can split or trim the

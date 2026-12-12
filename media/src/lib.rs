@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{ChildStdout, Command, ExitStatus},
 };
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -121,19 +121,28 @@ fn tool(name: &str) -> PathBuf {
 }
 
 fn run(name: &str, args: &[String]) -> Result<Vec<u8>> {
+    run_with_stdout(name, args, read_bytes)
+}
+
+fn run_with_stdout<T: Send + 'static>(
+    name: &str,
+    args: &[String],
+    read: impl FnOnce(ChildStdout) -> Result<T> + Send + 'static,
+) -> Result<T> {
     if ["ffmpeg", "ffprobe"].contains(&name)
         && apple::Backend::configured()? == apple::Backend::Apple
     {
         return Err("This operation requires optional FFmpeg; Apple-only mode forbids compatibility fallback".into());
     }
-    let out = run_command(Command::new(tool(name)).args(args))?;
-    if !out.status.success() {
+    let (status, stdout, stderr) =
+        run_command_with_stdout(Command::new(tool(name)).args(args), read)?;
+    if !status.success() {
         return Err(format!(
             "{name} failed: {}",
-            String::from_utf8_lossy(&out.stderr)
+            String::from_utf8_lossy(&stderr)
         ));
     }
-    Ok(out.stdout)
+    stdout
 }
 
 fn strings(args: &[&str]) -> Vec<String> {
@@ -771,6 +780,27 @@ pub fn read_session(path: &str) -> Result<Session> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn cancelling_a_streaming_probe_takes_priority_over_truncated_json() {
+        use std::io::Read;
+        let id = format!("cancel-probe-{}", std::process::id());
+        let result = jobs::run(Some(id.clone()), || {
+            let mut command = Command::new("sh");
+            command.args(["-c", "printf '{'; exec sleep 5"]);
+            run_command_with_stdout(&mut command, move |mut pipe| {
+                let mut first = [0];
+                pipe.read_exact(&mut first).unwrap();
+                assert_eq!(first, [b'{']);
+                assert!(jobs::cancel(&id));
+                // The child has produced an incomplete JSON document.
+                serde_json::from_reader::<_, serde_json::Value>(first.as_slice().chain(pipe))
+                    .map_err(|e| e.to_string())
+            })
+        });
+        assert_eq!(result.unwrap_err(), "Operation cancelled");
+    }
+
     fn noise(n: usize) -> Vec<f32> {
         let mut state = 1234567_u32;
         (0..n)
@@ -1033,7 +1063,28 @@ pub fn loudness(path: &str) -> Result<Loudness> {
 }
 
 fn run_command(command: &mut Command) -> Result<std::process::Output> {
-    use std::{io::Read, process::Stdio, time::Duration};
+    let (status, stdout, stderr) = run_command_with_stdout(command, read_bytes)?;
+    Ok(std::process::Output {
+        status,
+        stdout: stdout?,
+        stderr,
+    })
+}
+
+fn read_bytes(mut pipe: impl std::io::Read) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    pipe.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
+// Consume stdout concurrently with stderr, keeping cancellation on the job
+// thread. A stopped probe may leave partial JSON. Report cancellation or the
+// tool's failure before considering the reader's result.
+fn run_command_with_stdout<T: Send + 'static>(
+    command: &mut Command,
+    read: impl FnOnce(ChildStdout) -> Result<T> + Send + 'static,
+) -> Result<(ExitStatus, Result<T>, Vec<u8>)> {
+    use std::{process::Stdio, time::Duration};
     if jobs::cancelled() {
         return Err("Operation cancelled".into());
     }
@@ -1042,16 +1093,10 @@ fn run_command(command: &mut Command) -> Result<std::process::Output> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Cannot start requested media tool: {e}"))?;
-    let mut stdout = child.stdout.take().unwrap();
-    let mut stderr = child.stderr.take().unwrap();
-    let out = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout.read_to_end(&mut bytes).map(|_| bytes)
-    });
-    let err = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stderr.read_to_end(&mut bytes).map(|_| bytes)
-    });
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let out = std::thread::spawn(move || read(stdout));
+    let err = std::thread::spawn(move || read_bytes(stderr));
     let status = loop {
         if jobs::cancelled() {
             let _ = child.kill();
@@ -1062,22 +1107,12 @@ fn run_command(command: &mut Command) -> Result<std::process::Output> {
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let stdout = out
-        .join()
-        .map_err(|_| "Media stdout reader failed")?
-        .map_err(|e| e.to_string())?;
-    let stderr = err
-        .join()
-        .map_err(|_| "Media stderr reader failed")?
-        .map_err(|e| e.to_string())?;
+    let stdout = out.join().map_err(|_| "Media stdout reader failed")?;
+    let stderr = err.join().map_err(|_| "Media stderr reader failed")??;
     if jobs::cancelled() {
         return Err("Operation cancelled".into());
     }
-    Ok(std::process::Output {
-        status,
-        stdout,
-        stderr,
-    })
+    Ok((status, stdout, stderr))
 }
 
 pub fn clean_audio(path: &str, output: &str, noise_floor: f64) -> Result<()> {

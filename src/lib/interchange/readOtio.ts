@@ -1,4 +1,5 @@
-import {maxPictureFrames, pictureFrameCost, pictureWindow} from './otioPictureSpeed';
+import {pictureBudget} from './otioPictureLimits';
+import {pictureWindow} from './otioPictureSpeed';
 import {maxSpeedClips, speedWindow} from './otioSpeed';
 import {supportsDropFrame} from './xmemlTime';
 import {validCutAudio, validCutMix} from './audioLevels';
@@ -139,7 +140,8 @@ export function readOtio(
       'Schnittzeiten geändert. Spurpegel bleibt erhalten, veraltete Pegelautomation entfällt.');
     return {volume: mix.volume, automation: []};
   }
-  let speeds = 0, pictures = 0, freezes = 0, pictureFrames = 0;
+  let speeds = 0, pictures = 0, freezes = 0;
+  const chargePicture = pictureBudget();
   const rates = new Map<Node, number>();
   function checkItem(item: Node, scope: 'Stack' | 'Track' | CutKind) {
     const isTrack = scope === 'Track', isStack = scope === 'Stack';
@@ -378,16 +380,19 @@ export function readOtio(
               fail('Picture speed needs a matching camera and sequence clock. Use audio speed only on audio tracks.',
                 'Bildtempo erfordert gleiche Kamera- und Sequenzbildraten. Audiotempo nur auf Tonspuren verwenden.');
             }
+            let span;
             try {
-              const span = pictureWindow(clip, media, result.frameRate);
+              span = pictureWindow(clip, media, result.frameRate);
               clip.duration = span.output / span.frameRate;
               clip.sourceOffset = span.offset / span.frameRate;
-              pictureFrames += pictureFrameCost(span);
             } catch {
-              fail('Use whole frames at 24, 25, 30, 50, 60, 24000/1001, 30000/1001 or 60000/1001 fps. Stay within the first 3,600 camera frames and 3,600 output frames.',
-                'Ganze Bilder bei 24, 25, 30, 50, 60, 24000/1001, 30000/1001 oder 60000/1001 fps verwenden. Die ersten 3.600 Kamerabilder und höchstens 3.600 Ausgabebilder nutzen.');
+              fail('Use whole frames at 24, 25, 30, 50, 60, 24000/1001, 30000/1001 or 60000/1001 fps. Use the first 216,000 camera frames and at most 3,600 input and 3,600 output frames per clip.',
+                'Ganze Bilder bei 24, 25, 30, 50, 60, 24000/1001, 30000/1001 oder 60000/1001 fps verwenden. Die ersten 216.000 Kamerabilder und pro Clip höchstens 3.600 Eingabe- und 3.600 Ausgabebilder nutzen.');
             }
-            if (pictureFrames > maxPictureFrames) limit();
+            if (!chargePicture(span)) {
+              fail('Picture effects exceed the import limits of 14,400 frames across cuts or 432,000 frames scanned from the start of each file.',
+                'Die Bildeffekte überschreiten die Importgrenzen von 14.400 Bildern über alle Schnitte oder 432.000 ab dem jeweiligen Dateianfang geprüften Bildern.');
+            }
           } else try {
             // Subtracting two large file clocks can leave a few ULPs of
             // the original timestamps on an otherwise integral trim.

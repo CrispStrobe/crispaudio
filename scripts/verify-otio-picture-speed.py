@@ -32,8 +32,13 @@ FREEZE_MIC_PULSE = 7
 # Vary the record positions to exercise all five sample phases at 29.97 and 59.94.
 GAPS = (1, 1, 1, 1, 6) * 2 + (2,)
 TOTAL = len(SPEEDS) * LENGTH + sum(GAPS)
-TRIMS = (3, 15, 36, 65, 100, 106, 114, 128, 140, 163, 162)
-SOURCE = 164
+# The camera kept running for another 7,200 frames before the final
+# two-frame slate. Just those two edits exceed the old 14,400-frame
+# prefix budget. Keep the original, shorter microphone recording.
+MIC_FRAMES = 164
+EXTRA_FRAMES = 7200  # Keep fractional microseconds in the NTSC file duration.
+SOURCE = MIC_FRAMES + EXTRA_FRAMES
+TRIMS = (3, 15, 36, 65, 100, 106, 114, 128, 140, SOURCE - 1, SOURCE - 2)
 # A two-sided trim must leave the same camera frame throughout the hold.
 TRIM_EDITS = {1.5: (2, 2), 0: (3, 2), .25: (4, 0)}
 
@@ -128,7 +133,7 @@ def fixture(clock, picture, sound):
     tracks = []
     for kind, rate, filename, size, cuts in [
             ('Video', fps, 'unselected.avi', SOURCE, picture),
-            ('Audio', HZ, 'unselected.wav', sample(SOURCE, clock), sound)]:
+            ('Audio', HZ, 'unselected.wav', sample(MIC_FRAMES, clock), sound)]:
         track = otio.schema.Track(kind=kind, name=kind)
         origin = (7200 if kind == 'Video' else 10800) * round(rate)
         end = 0
@@ -149,8 +154,8 @@ def fixture(clock, picture, sound):
 
 
 def slate(n):
-    # Eight bits in broad columns. Read the centre of each field after H.264.
-    return b''.join(bytes([220 if n & (1 << k) else 25]) * 8 for k in range(8)) * WIDTH
+    # Read all 16 bits, so a late frame cannot pass as an early one.
+    return b''.join(bytes([220 if n & (1 << k) else 25]) * 4 for k in range(16)) * WIDTH
 
 
 def decode(movie, clock, length):
@@ -166,7 +171,7 @@ def decode(movie, clock, length):
     frames = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(movie), '-fps_mode', 'passthrough',
                                        '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:'])
     assert len(frames) == length * WIDTH * WIDTH
-    return [sum(1 << k for k in range(8) if frames[pos + WIDTH * 32 + 8 * k + 4] > 128)
+    return [sum(1 << k for k in range(16) if frames[pos + WIDTH * 32 + 4 * k + 2] > 128)
             for pos in range(0, len(frames), WIDTH * WIDTH)]
 
 
@@ -193,6 +198,11 @@ def windows(trimmed):
     return result
 
 
+def mic_frame(camera_frame):
+    # The final two camera frames correspond to the final two mic frames.
+    return camera_frame - EXTRA_FRAMES if camera_frame >= SOURCE - 2 else camera_frame
+
+
 def audio_windows(clock, picture):
     # Centre each microphone cut on the nearest samples to the source and
     # record pulse frames. Shorten the handles independently of picture so
@@ -200,7 +210,7 @@ def audio_windows(clock, picture):
     result = []
     for cut in picture:
         speed = 1 if cut.speed == 0 else cut.speed
-        pulse = FREEZE_MIC_PULSE if cut.speed == 0 else cut.offset + cut.consumed // 2
+        pulse = FREEZE_MIC_PULSE if cut.speed == 0 else mic_frame(cut.offset + cut.consumed // 2)
         d = Fraction(speed).denominator
         half = (PULSE * HZ // clock) // d * d
         source_half = int(half * speed)
@@ -221,7 +231,7 @@ def check_otio(path, text, clock, camera, mic, picture, sound):
         if track.kind == 'Video':
             rate, origin, media, cases, size = fps, 7200, camera, picture, SOURCE
         else:
-            rate, origin, media, cases, size = HZ, 10800, mic, sound, sample(SOURCE, clock)
+            rate, origin, media, cases, size = HZ, 10800, mic, sound, sample(MIC_FRAMES, clock)
         for clip, cut in zip(track.find_clips(), cases, strict=True):
             assert clip.range_in_parent().start_time == RT(cut.start, rate)
             assert clip.source_range.start_time.rate == clip.source_range.duration.rate == rate
@@ -254,7 +264,7 @@ def check_sync(clock, picture, full, sound, pcm, impulses, decoded):
             assert decoded[cut] == [SOURCE - 1] * cut.length
             assert [n for n in range(audio.start, end) if pcm[n] != 0] == [peak]
         else:
-            assert sample(decoded[cut][frame], clock) in impulses
+            assert sample(mic_frame(decoded[cut][frame]), clock) in impulses
     assert all(s == 0 for s in pcm[end:])
 
 
@@ -268,9 +278,9 @@ def check(folder, cli, page, clock):
     # Desktop media probing reports the container duration in microseconds.
     duration = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries',
         'format=duration', '-of', 'csv=p=0', str(camera)]))
-    impulses = {sample(FREEZE_MIC_PULSE if speed == 0 else int(trim + speed * PULSE), clock)
+    impulses = {sample(FREEZE_MIC_PULSE if speed == 0 else mic_frame(int(trim + speed * PULSE)), clock)
                 for trim, speed in zip(TRIMS, SPEEDS, strict=True)}
-    common['put'](mic, HZ, (1 << 22 if n//2 in impulses else 0 for n in range(2 * sample(SOURCE, clock))))
+    common['put'](mic, HZ, (1 << 22 if n//2 in impulses else 0 for n in range(2 * sample(MIC_FRAMES, clock))))
     movies = {}
     full, edited = windows(False), windows(True)
     sound = audio_windows(clock, full)
@@ -325,7 +335,7 @@ def check(folder, cli, page, clock):
                             '--output', str(out), '--settings', str(invalid)], capture_output=True)
     assert failed.returncode and not out.exists() and b'constant-rate' in failed.stderr
     print(f'PASS {clock} fps: {sum(map(len, decoded.values()))} decoded frames, {len(SPEEDS)} exact 48 kHz pulse positions, '
-          'both OTIO schemas, including a freeze before and after trims')
+          'both OTIO schemas, including a late freeze and quarter speed before and after trims')
 
 
 def run(folder, cli):

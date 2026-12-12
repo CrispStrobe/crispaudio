@@ -121,16 +121,20 @@ pub fn process(
     {
         return Err("Invalid OTIO picture batch".into());
     }
-    let mut budget = 0;
+    let mut spans = 0;
+    let mut prefixes_checked = 0;
     let mut prefixes = Vec::new();
     for (index, job) in requests.iter().enumerate() {
         check_cancel()?;
         let s = &job.settings;
         s.validate()?;
         let (offset, input, output) = s.picture_window()?;
-        budget += (offset + input).max(output);
+        // Charge repeated cuts even if an identical request can reuse a copy.
+        spans += input.max(output);
+        prefixes_checked += offset + input;
         if !s.otio_picture
-            || budget > 14_400
+            || spans > 14_400
+            || prefixes_checked > 432_000
             || !Path::new(&job.path).is_absolute()
             || !job.camera_duration.is_finite()
             || job.camera_duration + 0.5e-6 < (offset + input) as f64 / s.frame_rate
@@ -325,7 +329,7 @@ mod tests {
                 "-i",
                 "color=size=64x64:rate=25",
                 "-frames:v",
-                "25",
+                "7200",
                 "-c:v",
                 "ffv1"
             ])
@@ -333,9 +337,11 @@ mod tests {
             .status()
             .unwrap()
             .success());
-        let job = request(&camera);
+        let mut job = request(&camera);
+        job.camera_duration = 7200.0 / 25.0;
+        job.settings.offset = 7196.0 / 25.0;
         let mut hold = job.clone();
-        hold.settings.offset = 24.0 / 25.0;
+        hold.settings.offset = 7199.0 / 25.0;
         hold.settings.duration = 1.0 / 25.0;
         hold.settings.rate = 0.0;
         hold.settings.freeze_frames = Some(8);
@@ -348,6 +354,29 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&requests).unwrap()).unwrap();
         assert_eq!(process(&root, &reopened, Some(&paths)).unwrap(), paths);
         assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn separate_camera_scan_and_cut_limits_before_io() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("derived-media");
+        let mut job = request(&temp.path().join("input.mov"));
+        job.camera_duration = 216_000.0 / 25.0;
+        job.settings.offset = 215_996.0 / 25.0;
+        let check = |jobs: &[Request]| {
+            let error = process(&root, jobs, None).unwrap_err();
+            assert_eq!(error, "Invalid OTIO picture request");
+            assert!(!root.exists());
+        };
+        check(&[
+            job.clone(),
+            job.clone(),
+            request(&temp.path().join("extra.mov")),
+        ]);
+        job.settings.offset = 0.0;
+        job.settings.duration = 3600.0 / 25.0;
+        job.settings.rate = 4.0;
+        check(&vec![job; 5]);
     }
 
     #[test]

@@ -3,6 +3,7 @@ import type {AudioSegment,VideoClip,TimelineProject,Retime,AudioSource} from '..
 import {projectClips,linkedIds,mapClips} from './projectEdits';
 import {clipSource,validateVideoClips} from './videoEditing';
 import {pictureLocked} from './pictureComposition';
+import {maxCameraPrefix, maxPictureSpan} from './interchange/otioPictureLimits';
 import {isOtioPictureRate} from './interchange/projectClock';
 import {timelineDuration} from './timelineView';
 export type RetimeOptions=Pick<Retime,'rate'|'reverse'|'preservePitch'|'semitones'>;
@@ -56,8 +57,8 @@ function validFreeze(project: TimelineProject, clip: VideoClip, r: Retime) {
       copy.duration !== r.renderDuration || copy.frameRate !== fps) return false;
   const first = r.original.offset * fps;
   const count = r.renderDuration * fps;
-  return Math.abs(first - Math.round(first)) <= 1e-7 && Math.round(first) < 3600 &&
-    Math.abs(count - Math.round(count)) <= 1e-7 && Math.round(count) >= 1 && Math.round(count) <= 3600;
+  return Math.abs(first - Math.round(first)) <= 1e-7 && Math.round(first) < maxCameraPrefix &&
+    Math.abs(count - Math.round(count)) <= 1e-7 && Math.round(count) >= 1 && Math.round(count) <= maxPictureSpan;
 }
 
 export function validRetime(project: TimelineProject, sourceIds: Set<string>): boolean {

@@ -5,6 +5,9 @@ use std::path::Path;
 
 pub mod picture_assets;
 
+const MAX_PICTURE_SPAN: usize = 3_600;
+const MAX_CAMERA_PREFIX: usize = 216_000;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -66,12 +69,12 @@ impl Settings {
             || self.preserve_pitch
             || self.semitones != 0.0
             || picture_rate(fps).is_none()
-            || !(1.0..=3600.0).contains(&output)
+            || !(1.0..=MAX_PICTURE_SPAN as f64).contains(&output)
             || (self.freeze_frames.is_none() && self.rate != input.round() / output)
             || (offset - offset.round()).abs() > 1e-7
             || (input - input.round()).abs() > 1e-7
-            || input.round() < 1.0
-            || offset.round() + input.round() > 3600.0
+            || !(1.0..=MAX_PICTURE_SPAN as f64).contains(&input.round())
+            || offset.round() + input.round() > MAX_CAMERA_PREFIX as f64
         {
             return Err("Invalid OTIO picture speed window".into());
         }
@@ -106,7 +109,7 @@ pub(crate) fn picture_rate(fps: f64) -> Option<(u32, u32)> {
 fn picture_clock(
     stream: &serde_json::Value,
     (num, den): (u32, u32),
-) -> Result<impl Fn(&serde_json::Value, usize) -> bool> {
+) -> Result<impl Fn(Option<u64>, usize) -> bool> {
     let (n, d) = stream["time_base"]
         .as_str()
         .and_then(|s| s.split_once('/'))
@@ -115,15 +118,74 @@ fn picture_clock(
         .ok_or("Unknown picture clock")?;
     let ticks = u128::from(n) * u128::from(num);
     let frames = u128::from(d) * u128::from(den);
-    Ok(move |value: &serde_json::Value, i: usize| {
-        value
-            .as_u64()
-            .is_some_and(|pts| u128::from(pts) * ticks == i as u128 * frames)
+    Ok(move |value: Option<u64>, i: usize| {
+        value.is_some_and(|pts| u128::from(pts) * ticks == i as u128 * frames)
     })
 }
 
-fn check_picture_prefix(doc: &serde_json::Value, end: usize, rate: (u32, u32)) -> Result<()> {
-    let stream = &doc["streams"][0];
+#[derive(Deserialize)]
+struct CameraProbe {
+    streams: Vec<serde_json::Value>,
+    #[serde(deserialize_with = "read_timestamps")]
+    frames: Timestamps,
+}
+
+#[derive(Default)]
+struct Timestamps {
+    count: usize,
+    regular: usize,
+    step: Option<u64>,
+    last_duration: Option<u64>,
+}
+
+// FFprobe writes the time base *after* the frame array. Record the length
+// of the initial zero-based arithmetic progression, then check its step
+// against the stream clock. No frame array or raw JSON buffer is retained.
+fn read_timestamps<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> std::result::Result<Timestamps, D::Error> {
+    struct Visitor;
+    impl<'de> serde::de::Visitor<'de> for Visitor {
+        type Value = Timestamps;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("FFprobe frame timestamps")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> std::result::Result<Timestamps, A::Error> {
+            let mut times = Timestamps::default();
+            // Inspect one record at a time. A missing or negative PTS can
+            // break the cadence but may be outside the requested window.
+            while let Some(frame) = seq.next_element::<serde_json::Value>()? {
+                let pts = frame["pts"].as_u64();
+                let i = times.count;
+                if i == 1 {
+                    times.step = pts;
+                }
+                let expected = if i == 0 {
+                    Some(0)
+                } else {
+                    times.step.and_then(|step| step.checked_mul(i as u64))
+                };
+                if times.regular == i && pts.is_some() && pts == expected {
+                    times.regular += 1;
+                }
+                // Older FFprobe versions use pkt_duration.
+                times.last_duration = frame
+                    .get("duration")
+                    .unwrap_or(&frame["pkt_duration"])
+                    .as_u64();
+                times.count += 1;
+            }
+            Ok(times)
+        }
+    }
+    de.deserialize_seq(Visitor)
+}
+
+fn check_picture_prefix(doc: &CameraProbe, end: usize, rate: (u32, u32)) -> Result<()> {
+    let stream = doc.streams.first().ok_or("Missing picture stream")?;
     let pixels = stream["width"]
         .as_u64()
         .and_then(|w| w.checked_mul(stream["height"].as_u64()?));
@@ -131,31 +193,16 @@ fn check_picture_prefix(doc: &serde_json::Value, end: usize, rate: (u32, u32)) -
         return Err("OTIO picture exceeds the 16 MP frame budget".into());
     }
     let on_frame = picture_clock(stream, rate)?;
-    let frames = doc["frames"]
-        .as_array()
-        .ok_or("Missing picture timestamps")?;
-    // PTS zero alone cannot distinguish even 24 fps from 60 fps. Check
-    // the end boundary too, using the last frame duration at EOF. Older
-    // FFprobe versions expose that duration under pkt_duration.
-    let mismatch = "Expected a zero-based constant-rate OTIO picture source";
+    let times = &doc.frames;
+    // Include the first timestamp after the cut. At EOF check the final
+    // duration instead, even if the entire file consists of one frame.
     if end == 0
-        || frames.len() < end
-        || frames[..end]
-            .iter()
-            .enumerate()
-            .any(|(i, frame)| !on_frame(&frame["pts"], i))
+        || times.regular < end
+        || (times.count > end && times.regular == end)
+        || (times.count > 1 && !on_frame(times.step, 1))
+        || (times.count == end && !on_frame(times.last_duration, 1))
     {
-        return Err(mismatch.into());
-    }
-    let exact_end = match frames.get(end) {
-        Some(next) => on_frame(&next["pts"], end),
-        None => {
-            let last = &frames[end - 1];
-            on_frame(last.get("duration").unwrap_or(&last["pkt_duration"]), 1)
-        }
-    };
-    if !exact_end {
-        return Err(mismatch.into());
+        return Err("Expected a zero-based constant-rate OTIO picture source".into());
     }
     Ok(())
 }
@@ -167,8 +214,8 @@ fn check_picture_render(doc: &serde_json::Value, count: usize, rate: (u32, u32))
         let on_frame = picture_clock(stream, rate)?;
         if stream["codec_type"] == "video"
             && stream["nb_frames"].as_str().and_then(|s| s.parse().ok()) == Some(count)
-            && on_frame(&stream["start_pts"], 0)
-            && on_frame(&stream["duration_ts"], count)
+            && on_frame(stream["start_pts"].as_u64(), 0)
+            && on_frame(stream["duration_ts"].as_u64(), count)
         {
             return Ok(());
         }
@@ -193,7 +240,7 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
     {
         return Err("OTIO picture speed requires the optional FFmpeg backend".into());
     }
-    let bytes = crate::run(
+    let doc = crate::run_with_stdout(
         "ffprobe",
         &crate::strings(&[
             "-v",
@@ -208,8 +255,11 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
             "json",
             path,
         ]),
+        |pipe| {
+            serde_json::from_reader(std::io::BufReader::new(pipe))
+                .map_err(|e| format!("Invalid picture probe: {e}"))
+        },
     )?;
-    let doc: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     check_picture_prefix(&doc, end, rate)?;
     // Source frame i starts on output frame ceil(i * output / input).
     // Keep this ratio exact until the fps filter. Rounding starts up makes
@@ -573,10 +623,10 @@ mod tests {
         s.video = true;
         s.preserve_pitch = false;
         s.rate = 3.0;
-        s.offset = 3576.0 / s.frame_rate;
+        s.offset = 215_976.0 / s.frame_rate;
         s.duration = 24.0 / s.frame_rate;
         s.validate().unwrap();
-        assert_eq!(s.picture_window().unwrap(), (3576, 24, 8));
+        assert_eq!(s.picture_window().unwrap(), (215_976, 24, 8));
         for duration in [23.0, 23.5, 25.0, 27.0] {
             s.duration = duration / s.frame_rate;
             assert!(s.validate().is_err());
@@ -585,13 +635,18 @@ mod tests {
         for (rate, frames) in [(0.25, 96), (0.5, 48), (0.75, 32), (1.5, 16), (2.4, 10)] {
             s.rate = rate;
             s.validate().unwrap();
-            assert_eq!(s.picture_window().unwrap(), (3576, 24, frames));
+            assert_eq!(s.picture_window().unwrap(), (215_976, 24, frames));
         }
         for rate in [0.24, 1.25, 1.500000001, 2.5, 4.01] {
             s.rate = rate;
             assert!(s.validate().is_err());
         }
         s.offset = 0.0;
+        s.rate = 2.0;
+        s.duration = 3600.0 / s.frame_rate;
+        s.validate().unwrap();
+        s.duration = 3602.0 / s.frame_rate;
+        assert!(s.validate().is_err());
         s.rate = 0.25;
         s.duration = 900.0 / s.frame_rate;
         assert_eq!(s.picture_window().unwrap(), (0, 900, 3600));
@@ -615,7 +670,7 @@ mod tests {
             preserve_pitch: false,
             frame_rate: fps,
             rate: 0.0,
-            offset: 3599.0 / fps,
+            offset: 215_999.0 / fps,
             duration: 1.0 / fps,
             freeze_frames: Some(3600),
             ..settings()
@@ -624,7 +679,7 @@ mod tests {
         assert_eq!(value["freezeFrames"], 3600);
         let parsed: Settings = serde_json::from_value(value.clone()).unwrap();
         parsed.validate().unwrap();
-        assert_eq!(parsed.picture_window().unwrap(), (3599, 1, 3600));
+        assert_eq!(parsed.picture_window().unwrap(), (215_999, 1, 3600));
         assert!(process(&[[0.0, 0.0]], &parsed).is_err());
         value["freezeFrames"] = serde_json::json!(1.5);
         assert!(serde_json::from_value::<Settings>(value).is_err());
@@ -675,7 +730,7 @@ mod tests {
                 preserve_pitch: false,
                 frame_rate: fps,
                 rate: 1.5,
-                offset: 3576.0 / fps,
+                offset: 215_976.0 / fps,
                 duration: 24.0 / fps,
                 ..settings()
             };
@@ -683,7 +738,7 @@ mod tests {
             assert!(!text.contains("freezeFrames"));
             let parsed: Settings = serde_json::from_str(&text).unwrap();
             assert_eq!(picture_rate(parsed.frame_rate), Some((num, den)));
-            assert_eq!(parsed.picture_window().unwrap(), (3576, 24, 16));
+            assert_eq!(parsed.picture_window().unwrap(), (215_976, 24, 16));
         }
         for fps in [23.976, 29.97, 59.94, 48.0, 120.0] {
             assert!(picture_rate(fps).is_none());
@@ -694,21 +749,33 @@ mod tests {
     fn verify_camera_prefix_through_the_exclusive_end() {
         use serde_json::json;
         let rate = (30000, 1001);
+        let check = |doc: &serde_json::Value, end, rate| {
+            let bytes = serde_json::to_vec(doc).unwrap();
+            let probe = serde_json::from_reader(bytes.as_slice()).unwrap();
+            check_picture_prefix(&probe, end, rate)
+        };
         let mut doc = json!({
             "streams": [{"width":64, "height":64, "time_base":"1/30000"}],
             "frames": [{"pts":0}, {"pts":1001}, {"pts":2002, "duration":1001}]
         });
-        check_picture_prefix(&doc, 1, rate).unwrap();
-        check_picture_prefix(&doc, 3, rate).unwrap();
-        assert!(check_picture_prefix(&doc, 1, (30, 1)).is_err());
-        assert!(check_picture_prefix(&doc, 4, rate).is_err());
+        check(&doc, 1, rate).unwrap();
+        check(&doc, 3, rate).unwrap();
+        assert!(check(&doc, 1, (30, 1)).is_err());
+        assert!(check(&doc, 4, rate).is_err());
+        // The extra decoder lookahead is outside the checked prefix.
+        for bad in [json!(2003), json!(-1), json!(null)] {
+            doc["frames"][2]["pts"] = bad;
+            check(&doc, 1, rate).unwrap();
+            assert!(check(&doc, 2, rate).is_err());
+        }
+        doc["frames"][2]["pts"] = json!(2002);
         doc["frames"][1]["pts"] = json!(1000);
-        assert!(check_picture_prefix(&doc, 3, rate).is_err());
+        assert!(check(&doc, 3, rate).is_err());
         doc["frames"] = json!([{"pts":0, "pkt_duration":1001}]);
-        check_picture_prefix(&doc, 1, rate).unwrap();
-        assert!(check_picture_prefix(&doc, 1, (30, 1)).is_err());
+        check(&doc, 1, rate).unwrap();
+        assert!(check(&doc, 1, (30, 1)).is_err());
         doc["frames"][0]["pts"] = json!(u64::MAX);
-        assert!(check_picture_prefix(&doc, 1, rate).is_err());
+        assert!(check(&doc, 1, rate).is_err());
     }
 
     #[test]

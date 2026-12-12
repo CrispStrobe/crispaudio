@@ -1,5 +1,15 @@
 # Engineering checkpoint and remaining work
 
+### 12 December 2026 · Late camera cuts
+
+- Repeat the [picture checks](OTIO_PICTURE_SPEED.md#repeat-the-synchronization-check).
+  On desktop, use a long constant-rate recording with visible frame numbers
+  and a separate microphone pulse. Verify the scan count in review. Cancel
+  during a late cut, check that the timeline is unchanged and retry.
+  Compare the MP4 and both editable OTIO versions after reopening. Record
+  the camera format, drive, platform, scan time and receiving editor version.
+  The generated slates do not measure performance on production footage.
+
 ### 12 December 2026 · OTIO freeze frames
 
 - Repeat the [picture checks](OTIO_PICTURE_SPEED.md#repeat-the-synchronization-check).

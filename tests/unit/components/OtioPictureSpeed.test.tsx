@@ -5,7 +5,7 @@ import {CutExchangeControls} from '../../../src/components/timeline/CutExchangeC
 import {useProjectStore} from '../../../src/stores/projectStore';
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({t: (key: string) => key, i18n: {language: 'en'}}),
+  useTranslation: () => ({t: (key: string, args?: {frames: string}) => key === 'otio.pictureScan' ? key + ' ' + args?.frames : key, i18n: {language: 'en'}}),
   initReactI18next: {type: '3rdParty', init: () => {}},
 }));
 const {open, invoke, saveText} = vi.hoisted(() => ({open: vi.fn(), invoke: vi.fn(), saveText: vi.fn()}));
@@ -15,18 +15,18 @@ vi.mock('../../../src/lib/transcript', async original => ({
   ...await original<typeof import('../../../src/lib/transcript')>(), saveText,
 }));
 
-async function review(desktop: boolean, speed = 2, rate = 25, withSound = false) {
+async function review(desktop: boolean, speed = 2, rate = 25, withSound = false, offset = 12) {
   const rt = (value: number) => ({OTIO_SCHEMA: 'RationalTime.1', value, rate});
   const range = (start: number, duration: number) => ({
     OTIO_SCHEMA: 'TimeRange.1', start_time: rt(start), duration: rt(duration),
   });
   render(<CutExchangeControls desktop={desktop}/>);
   const video = {OTIO_SCHEMA: 'Track.1', kind: 'Video', children: [{
-    OTIO_SCHEMA: 'Clip.1', name: 'Shot', source_range: range(12, 8),
+    OTIO_SCHEMA: 'Clip.1', name: 'Shot', source_range: range(offset, 8),
     effects: [speed === 0
       ? {OTIO_SCHEMA: 'FreezeFrame.1', effect_name: 'FreezeFrame', enabled: true, time_scalar: 0}
       : {OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: speed}],
-    media_reference: {OTIO_SCHEMA: 'ExternalReference.1', target_url: 'file:///offline.avi', available_range: range(0, 100)},
+    media_reference: {OTIO_SCHEMA: 'ExternalReference.1', target_url: 'file:///offline.avi', available_range: range(0, Math.max(100, offset + 1))},
   }]};
   const sound = {OTIO_SCHEMA: 'Track.1', kind: 'Audio', children: [{
     OTIO_SCHEMA: 'Clip.1', name: 'Mic', source_range: range(0, 8),
@@ -51,6 +51,14 @@ it('shows desktop requirements in the browser and never tries to render a camera
   expect(screen.getByText('otio.pictureSpeedDesktop')).toBeVisible();
   expect(screen.getByLabelText('otio.allowSpeed')).toBeDisabled();
   expect(button('otio.apply')).toBeDisabled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('explains the full camera scan for a late hold and removes it in audio-only review', async () => {
+  await review(true, 0, 25, true, 215999);
+  expect(screen.getByText('otio.pictureScan 216,000')).toBeVisible();
+  fireEvent.click(screen.getByLabelText('otio.audioOnly'));
+  expect(screen.queryByText(/otio\.pictureScan/)).toBeNull();
   expect(invoke).not.toHaveBeenCalled();
 });
 

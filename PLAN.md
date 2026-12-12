@@ -144,8 +144,13 @@ and recovery v5.
   keep a single camera frame through whole-frame trims, splits and
   editable Clip.1 and Clip.2 returns. Compare the first, interior and
   last camera frames in the [native checks](scripts/verify-otio-picture-limits.py).
-  Verify both versions in receiving editors. Longer camera ranges and
-  reverse playback remain open.
+  Verify both versions in receiving editors.
+- **IX-09g.6** · [Late camera cuts](docs/OTIO_PICTURE_SPEED.md#use-a-later-part-of-a-recording)
+  extend the source range to 216,000 frames. Check timestamps incrementally
+  from frame zero through the exclusive end. Limit each edit to 432,000
+  scanned frames and 14,400 frames of effects. Compare the last allowed
+  frame and refuse a one-tick timing error before the cut. Reverse playback
+  and checks on long physical camera recordings remain open.
 - **IX-06g.1** · [OMF 2 writer checks](docs/OMF_QUALIFICATION.md) cover
   eight linked and embedded fixtures with an independent Python reader.
   Check both modes in a workstation before adding application support.
