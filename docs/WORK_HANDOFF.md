@@ -1,5 +1,16 @@
 # Engineering checkpoint and remaining work
 
+### 12 December 2026 · Flat FCPXML captions and desktop extraction
+
+- Run the [caption and bundle checks](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings)
+  after changes to anchor clocks or XML handling. In Final Cut, open a
+  flat export, choose a caption language, edit the text and return the
+  XML. Compare the first and last displayed frames of a cue that crosses
+  a cut and a one-frame cue at the sequence end. Repeat at 29.97 DF.
+- On desktop, request Stop immediately after selecting an extraction
+  destination. Check the final status, the new folder and a retry.
+  Repeat while closing the review during a large extraction.
+
 ### 12 December 2026 · Selective XML and loose OTIO
 
 - Repeat [the paired returns](../scripts/verify-selective-portable.py) after

@@ -118,6 +118,10 @@ and recovery v5.
   [measurements](docs/evidence/editable-gain.json) with real editor returns
   before changing the rendered default. Check Final Cut interpolation,
   Premiere and Resolve split edits and stereo grouping in IX-03a.
+- **IX-09f.1** · [Editable FCPXML captions](docs/DELIVERY.md#editable-fcpxml-captions)
+  transfer one plain text lane with picture. [Clock and bundle tests](scripts/test-fcpxml-captions.py)
+  cover gaps, cuts and one-frame cues at 25 fps and 29.97 DF. Verify
+  caption roles, styling and frame boundaries in Final Cut.
 - **IX-06f.5** · [Full 8 GiB extraction and linked reopen](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
   passed in [GitHub CI](https://github.com/CrispStrobe/crispaudio/actions/runs/48952198327/job/150561822938#step:14:1).
   Physical storage, native pickers and workstation qualification remain open.
