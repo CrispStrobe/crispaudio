@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Review and render constant-speed OTIO picture clips on desktop with
+  FFmpeg. Select exact source frames at integer speeds from 1× through 4×.
+  Return the camera originals and editable speed effects during the import
+  session or use the rendered picture copies.
+
 - Choose one caption role from a multilingual Final Cut sequence. Keep its
   language label through editing, project reopen and flat XML export.
   Save synchronized SRT and WebVTT files from the same review. Reports

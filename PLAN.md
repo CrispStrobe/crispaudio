@@ -128,6 +128,12 @@ and recovery v5.
   use the reviewed cue boundaries. Check an actual multilingual return,
   role assignment, caption styling and placement in Final Cut. Simultaneous
   editing of multiple caption tracks remains open.
+- **IX-09g.1** · [Constant picture speed in OTIO](docs/OTIO_PICTURE_SPEED.md)
+  supports 1× through 4× in whole steps at matching 24, 25 and 30 fps on
+  desktop with FFmpeg. [Decoded frame and audio comparisons](scripts/verify-otio-picture-speed.py)
+  cover both loose OTIO schemas. Qualify camera identity after reopening,
+  longer trims, fractional rates, slow motion, reverse and freeze frames
+  separately. Verify camera relinking in receiving editors.
 - **IX-06f.5** · [Full 8 GiB extraction and linked reopen](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
   passed in [GitHub CI](https://github.com/CrispStrobe/crispaudio/actions/runs/48952198327/job/150561822938#step:14:1).
   Physical storage, native pickers and workstation qualification remain open.
@@ -166,7 +172,7 @@ faders, combined envelopes or dry cuts. Check the reader-specific losses
 in the [AAF matrix](docs/AAF_LIBRARY_EVALUATION.md#editable-gain).
 [IX-09c](docs/DELIVERY.md#constant-speed-otio-audio) supports independent
 OTIO audio at constant speed. Return rendered WAVs or verify originals
-for editable Clip.1 and Clip.2 effects. Video speed and ramps remain open.
+for editable Clip.1 and Clip.2 effects. For picture see IX-09g.1 above. Speed ramps remain open.
 See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 for exact coverage and omissions.
 

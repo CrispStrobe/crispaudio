@@ -1488,9 +1488,22 @@ Set `FCPXML_DTD_DIR` as described above to include syntax validation.
 Final Cut playback, caption language assignment and editor-exported
 returns still need workstation testing.
 
+**IX-09g.1 · [Constant picture speed in OTIO](OTIO_PICTURE_SPEED.md)**
+
+Read and write one positive integer speed per independent picture clip.
+Use the duration on the record clock and consume that many frames times
+the speed on the camera clock. The [synchronization test](../scripts/verify-otio-picture-speed.py)
+decodes the H.264 copies and compares each frame with a generated source
+number. Independent 48 kHz Web Audio pulses land at the expected sample
+in the corresponding frames. The 24, 25 and 30 fps trials covered 96
+decoded frames, 12 pulse positions and both loose OTIO schemas. Each
+trial also rejected a mismatched camera rate. The bridge uses a compiled
+media CLI with simulated desktop calls. Verify playback separately in
+receiving editors.
+
 **Further mappings**
 
-- Add transitions, automation, opacity, transforms, picture retiming, reverse, freeze
+- Add transitions, automation, opacity, transforms, fractional picture speeds, reverse, freeze
   frames, parallel caption tracks, styling, titles, multicam choices and nested
   sequences by format. Preserve editable parameters where possible. Offer
   selective rendering and audio stems for other features.

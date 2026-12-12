@@ -164,7 +164,7 @@ transcripts are omitted.
 independent audio clip. Review each speed, source offset, number of samples
 read and number of samples produced. At 2×, a one-second placement reads
 two seconds of the original. Pitch follows speed. A/V links, transitions,
-video speed, reverse, freeze frames, variable speed and stacked effects
+reverse, freeze frames, variable speed and stacked effects
 need rendering in the source editor first.
 
 1. Match the original recording. When choosing a file, use mono or stereo
@@ -193,6 +193,18 @@ The supported range is 0.25× to 4× at 8–192 kHz. Each operation accepts
 up to 64 speed clips and 64 MiB of rendered 32-bit samples across channels.
 Both the consumed and the played ranges must use whole samples. For example,
 a 48 kHz stereo render uses 384,000 bytes per second.
+
+### Constant-speed OTIO picture
+
+Use **Import OTIO cuts** on desktop with FFmpeg. Match the camera to the
+project at 24, 25 or 30 fps. Check the displayed source frame and frame
+counts. Enable **Render these speed changes when adding tracks** to make
+silent MP4 copies at 1×, 2×, 3× or 4×. Import sound on its own track.
+The default export references the copies. For editable speed in the same
+session choose loose Clip.1 or Clip.2 and enable **Export original picture
+and sound with editable OTIO speed effects**. Keep the camera files
+unchanged. An external replacement at the same path can go undetected.
+See [picture speed limits and checks](OTIO_PICTURE_SPEED.md).
 
 ### OTIO verification
 

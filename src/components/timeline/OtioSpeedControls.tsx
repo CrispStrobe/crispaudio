@@ -1,15 +1,21 @@
 import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {AudioSource} from '../../types/audio';
+import type {pictureSpeedReport} from '../../lib/interchange/otioPictureSpeed';
 import type {speedReport} from '../../lib/interchange/otioSpeed';
 
-export function SpeedReview({items, disabled, checked, onChange}: {
+export function SpeedReview({items, pictures = [], disabled, checked, onChange}: {
+  pictures?: ReturnType<typeof pictureSpeedReport>;
   items: ReturnType<typeof speedReport>; disabled: boolean; checked: boolean; onChange: (value: boolean) => void;
 }) {
   const {t} = useTranslation();
   return <div className="space-y-1 rounded border border-gray-700 p-2">
-    <p>{t('otio.speedHelp')}</p>
+    {items.length > 0 && <p>{t('otio.speedHelp')}</p>}
+    {pictures.length > 0 && <p>{t('otio.pictureSpeedHelp')}</p>}
     <ul className="max-h-40 space-y-1 overflow-y-auto break-words text-xs tabular-nums" tabIndex={0}>
+      {pictures.map((item, i) => <li key={'v' + i}>{item.track} · {item.clip} · {item.speed}×
+        <p className="text-gray-300">{t('otio.pictureSpeedFrames', {...item, startTime: item.startTime.toFixed(6)})}</p>
+      </li>)}
       {items.map((item, i) => <li key={i}>{item.track} · {item.clip} · {item.speed}×
         <p className="text-gray-300">{t('otio.speedFrames', {...item, startTime: item.startTime.toFixed(6)})}</p>
       </li>)}
