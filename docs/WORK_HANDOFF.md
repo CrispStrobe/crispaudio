@@ -1,5 +1,13 @@
 # Engineering checkpoint and remaining work
 
+### 12 December 2026 · OMF 2 test files
+
+- Repeat the [OMF 2 checks](OMF_QUALIFICATION.md) when changing the Craft
+  revision. Import the linked and embedded files separately in a DAW.
+  Check the gap and final one-sample cut, compare each channel with the
+  reference WAV and record any timecode padding. Retain an independent
+  return for the next reader comparison. Application support remains open.
+
 ### 12 December 2026 · OTIO picture speed
 
 - Keep [the generated camera and microphone](OTIO_PICTURE_SPEED.md#repeat-the-synchronization-check)

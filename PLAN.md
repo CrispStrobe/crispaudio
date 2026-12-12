@@ -134,6 +134,9 @@ and recovery v5.
   cover both loose OTIO schemas. Qualify camera identity after reopening,
   longer trims, fractional rates, slow motion, reverse and freeze frames
   separately. Verify camera relinking in receiving editors.
+- **IX-06g.1** · [OMF 2 writer checks](docs/OMF_QUALIFICATION.md) cover
+  eight linked and embedded fixtures with an independent Python reader.
+  Check both modes in a workstation before adding application support.
 - **IX-06f.5** · [Full 8 GiB extraction and linked reopen](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
   passed in [GitHub CI](https://github.com/CrispStrobe/crispaudio/actions/runs/48952198327/job/150561822938#step:14:1).
   Physical storage, native pickers and workstation qualification remain open.
@@ -185,7 +188,7 @@ Check Mac-to-Windows and Windows-to-Mac moves. Compare real XML gain,
 mute and fade returns with the [stereo references](docs/TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
 Verify real DAW gain and compare actual Final Cut angle switches
 against a continuous external recording. Picture packaging, physical large-file
-transfers and OMF 2 remain open. For IX-07b/c compare more native
+transfers and in-app OMF 2 remain open. For IX-07b/c compare more native
 Premiere projects with matching editor-exported XML and OTIO files,
 especially mixed camera audio and nested timelines. Verify ALE in Media Composer. Desktop
 picker tests on each OS and full rendered sync qualification remain open.

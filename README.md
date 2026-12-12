@@ -357,6 +357,9 @@ even if you renamed the file. To reopen the AAF, choose **Import embedded
 AAF** and **Verify and link extracted WAVs**. Keep those files with your
 project. See the [AAF guide](aaf/README.md) for limits and tests.
 
+For OMF 2, the [workstation test files](docs/OMF_QUALIFICATION.md) are
+available to developers. CrispAudio cannot yet import or export OMF.
+
 **Picture speed in OTIO.** On desktop with FFmpeg, review independent
 1×, 2×, 3× or 4× picture edits at 24, 25 or 30 fps. The default export
 references silent MP4 copies. To return editable speed effects during the
