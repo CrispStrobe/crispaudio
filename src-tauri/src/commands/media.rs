@@ -356,6 +356,11 @@ pub async fn retime_media_asset(
             path.hash(&mut hash);
             metadata.len().hash(&mut hash);
             metadata.modified().ok().hash(&mut hash);
+            if settings.otio_picture {
+                // Older copies only checked frame starts. Require a fresh
+                // end-boundary check even when the cut spans a single frame.
+                "otio-picture-v2".hash(&mut hash);
+            }
             serde_json::to_string(&settings)
                 .map_err(|e| e.to_string())?
                 .hash(&mut hash);

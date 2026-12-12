@@ -14,19 +14,23 @@ vi.mock('../../../src/lib/transcript', async original => ({
   ...await original<typeof import('../../../src/lib/transcript')>(), saveText,
 }));
 
-const rt = (value: number) => ({OTIO_SCHEMA: 'RationalTime.1', value, rate: 25});
-const range = (start: number, duration: number) => ({
-  OTIO_SCHEMA: 'TimeRange.1', start_time: rt(start), duration: rt(duration),
-});
-async function review(desktop: boolean, speed = 2) {
+async function review(desktop: boolean, speed = 2, rate = 25, withSound = false) {
+  const rt = (value: number) => ({OTIO_SCHEMA: 'RationalTime.1', value, rate});
+  const range = (start: number, duration: number) => ({
+    OTIO_SCHEMA: 'TimeRange.1', start_time: rt(start), duration: rt(duration),
+  });
   render(<CutExchangeControls desktop={desktop}/>);
   const video = {OTIO_SCHEMA: 'Track.1', kind: 'Video', children: [{
     OTIO_SCHEMA: 'Clip.1', name: 'Shot', source_range: range(12, 8),
     effects: [{OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: speed}],
     media_reference: {OTIO_SCHEMA: 'ExternalReference.1', target_url: 'file:///offline.avi', available_range: range(0, 100)},
   }]};
+  const sound = {OTIO_SCHEMA: 'Track.1', kind: 'Audio', children: [{
+    OTIO_SCHEMA: 'Clip.1', name: 'Mic', source_range: range(0, 8),
+    media_reference: {OTIO_SCHEMA: 'ExternalReference.1', target_url: 'file:///mic.wav'},
+  }]};
   const text = JSON.stringify({OTIO_SCHEMA: 'Timeline.1', name: 'Slate', global_start_time: rt(0),
-    tracks: {OTIO_SCHEMA: 'Stack.1', children: [video]}});
+    tracks: {OTIO_SCHEMA: 'Stack.1', children: withSound ? [video, sound] : [video]}});
   fireEvent.change(document.querySelector('input[accept=".otio"]')!, {target: {files: [{size: text.length, text: async () => text}]}});
   await screen.findByText('otio.pictureSpeedFrames');
 }
@@ -44,6 +48,21 @@ it('shows desktop requirements in the browser and never tries to render a camera
   expect(screen.getByText('otio.pictureSpeedDesktop')).toBeVisible();
   expect(screen.getByLabelText('otio.allowSpeed')).toBeDisabled();
   expect(button('otio.apply')).toBeDisabled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('flags a project rate conflict before rendering and still permits audio-only review', async () => {
+  await review(true, 1.5, 30000/1001, true);
+  expect(screen.getByText('otio.pictureSpeedProjectRate')).toBeVisible();
+  expect(screen.queryByText('otio.clockConflict')).toBeNull();
+  expect(screen.getByLabelText('otio.allowSpeed')).toBeDisabled();
+  fireEvent.click(button('otio.report'));
+  const report = JSON.parse(saveText.mock.calls[0][0]);
+  expect(report.warnings).toContain('otio.pictureSpeedProjectRate');
+  expect(report.pictureSpeeds[0].frameRate).toBe(30000/1001);
+  fireEvent.click(screen.getByLabelText('otio.audioOnly'));
+  expect(screen.queryByText('otio.pictureSpeedProjectRate')).toBeNull();
+  expect(screen.queryByLabelText('otio.allowSpeed')).toBeNull();
   expect(invoke).not.toHaveBeenCalled();
 });
 

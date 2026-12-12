@@ -11,6 +11,15 @@ function requirePicture(ok: unknown, key = 'otio.pictureSpeedGrid'): asserts ok 
 
 const changed = 'otio.pictureSpeedChanged';
 export const maxPictureFrames = 14400;
+const pictureRates = [24000/1001, 24, 25, 30000/1001, 30, 50, 60000/1001, 60];
+
+// FFprobe reports container duration to the nearest microsecond. Recover
+// the boundary only for camera metadata. OTIO ranges remain strict and
+// the native renderer still requires every requested frame through EOF.
+export function cameraDuration(seconds: number, fps: number) {
+  const boundary = Math.round(seconds * fps) / fps;
+  return Math.abs(boundary - seconds) <= .5e-6 ? boundary : seconds;
+}
 
 function frames(seconds: number, fps: number, key?: string) {
   const n = seconds * fps;
@@ -26,7 +35,7 @@ export function pictureFrameCost({offset, input, output}: ReturnType<typeof pict
 
 export function pictureWindow(clip: CutItem, media: CutMedia, fps?: number) {
   const speed = clip.speed;
-  requirePicture(fps && [24, 25, 30].includes(fps) && media.kind === 'Video' && media.sourceRate === fps &&
+  requirePicture(fps && pictureRates.includes(fps) && media.kind === 'Video' && media.sourceRate === fps &&
     speed !== undefined && speed >= .25 && speed <= 4 && !clip.linkGroup && !clip.dissolve);
   frames(clip.startTime, fps);
   const offset = frames(clip.sourceOffset, fps);
@@ -62,7 +71,8 @@ export async function preparePictureSpeeds(
     const span = pictureWindow(clip, ref, edit.frameRate);
     const {offset, input, output, frameRate} = span;
     const camera = cameras.get(bindings.get(clip.mediaKey) ?? '');
-    requirePicture(camera?.path && Number.isFinite(camera.duration) && offset + input <= camera.duration * frameRate + 1e-7 &&
+    requirePicture(camera?.path && Number.isFinite(camera.duration) &&
+      offset + input <= cameraDuration(camera.duration, frameRate) * frameRate + 1e-7 &&
       (!camera.frameRate || camera.frameRate === frameRate), 'otio.pictureSpeedMedia');
     total += pictureFrameCost(span);
     requirePicture(total <= maxPictureFrames, 'otio.pictureSpeedLimit');

@@ -7,6 +7,7 @@ import {cutInterchange, writeOtio} from '../../../src/lib/cutInterchange';
 import {serializeProject, deserializeProject} from '../../../src/lib/projectFile';
 import {splitClips, trimClips} from '../../../src/lib/projectEdits';
 import {applyRetime, planRetime} from '../../../src/lib/clipRetime';
+import {withFrameRate} from '../../../src/lib/interchange/projectClock';
 
 const invoke = vi.fn();
 beforeEach(() => {
@@ -16,8 +17,8 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 const fps = 25;
 const rt = (value: number, rate = fps) => ({OTIO_SCHEMA: 'RationalTime.1', value, rate});
-const range = (start: number, length: number) =>
-  ({OTIO_SCHEMA: 'TimeRange.1', start_time: rt(start), duration: rt(length)});
+const range = (start: number, length: number, rate = fps) =>
+  ({OTIO_SCHEMA: 'TimeRange.1', start_time: rt(start, rate), duration: rt(length, rate)});
 const origin = 7200 * fps;
 function clip(speed = 2) {
   return {OTIO_SCHEMA: 'Clip.1', name: 'Camera', source_range: range(origin + 5, 8),
@@ -40,6 +41,59 @@ function review(cuts = read()): CutReview {
 }
 const apply = (input = review(), signal = new AbortController().signal) =>
   assembleTimedCutImport(input, false, true, signal);
+
+function endCut(rate: number, available = 164) {
+  const first = Math.round(7200 * rate);
+  const drop = rate === 30000/1001 || rate === 60000/1001;
+  const shot = {...clip(.5), source_range: range(first + 160, 8, rate),
+    media_reference: {...clip().media_reference, available_range: range(first, available, rate),
+      metadata: {crispaudio: {drop_frame: drop}}}};
+  return readOtio(JSON.stringify({OTIO_SCHEMA: 'Timeline.1', global_start_time: rt(Math.round(3600 * rate), rate),
+    metadata: {crispaudio: {drop_frame: drop}}, tracks: {OTIO_SCHEMA: 'Stack.1', children: [
+      {OTIO_SCHEMA: 'Track.1', name: 'Camera', kind: 'Video',
+        children: [{OTIO_SCHEMA: 'Gap.1', source_range: range(0, 3, rate)}, shot]},
+    ]}}));
+}
+
+it.each([[23.976, 24000/1001], [24, 24], [25, 25], [29.97, 30000/1001],
+  [30, 30], [50, 50], [59.94, 60000/1001], [60, 60]])(
+  'uses the exact %s menu clock through an EOF split and both editable returns', async (label, rate) => {
+    const input = review(endCut(rate));
+    input.project = withFrameRate(input.project, label);
+    const probed = Number((164/rate).toFixed(6));
+    input.staged.set('media-0', {kind: 'Video', info: {path: '/chosen.avi', has_video: true,
+      channels: 0, sample_rate: 0, duration: probed}});
+    const {project, sources} = await apply(input);
+    expect(invoke.mock.calls[0][1].settings).toMatchObject({rate: .5, frameRate: rate, offset: 160/rate, duration: 4/rate});
+    expect(project.video!.duration).toBe(probed);
+    const id = project.video!.clips![0].id;
+    const split = splitClips(project, [id], 7/rate);
+    await verifySpeedExport(split, sources, new AbortController().signal);
+    for (const schema of ['Clip.1', 'Clip.2'] as const) {
+      const {document} = cutInterchange(split, sources, schema, 'en', true);
+      const returned = readOtio(JSON.stringify(document));
+      expect(returned.frameRate).toBe(rate);
+      expect(returned.dropFrame).toBe(input.cuts.dropFrame);
+      expect(returned.media[0]).toMatchObject({duration: 164/rate, sourceRate: rate,
+        sourceStart: input.cuts.media[0].sourceStart, sourceDropFrame: input.cuts.media[0].sourceDropFrame});
+      expect(pictureSpeedReport(returned)).toMatchObject([
+        {input: 2, output: 4, offset: 160, frameRate: rate},
+        {input: 2, output: 4, offset: 162, frameRate: rate},
+      ]);
+    }
+  });
+
+it('distinguishes probe rounding from a short file, a short OTIO range and a rounded clock', async () => {
+  const rate = 30000/1001;
+  const input = review(endCut(rate));
+  input.project.frameRate = rate;
+  input.staged.set('media-0', {kind: 'Video', info: {path: '/short.avi', has_video: true,
+    channels: 0, sample_rate: 0, duration: 164/rate - 2e-6}});
+  await expect(apply(input)).rejects.toThrow('otio.pictureSpeedMedia');
+  expect(() => endCut(rate, 164 - rate * .3e-6)).toThrow(/outside/);
+  for (const rounded of [23.976, 29.97, 59.94, 48, 120]) expect(() => endCut(rounded)).toThrow(/fps/);
+  expect(invoke).not.toHaveBeenCalled();
+});
 
 it('reviews independent frame counts, derives from the chosen camera and can restore the whole source window', async () => {
   const input = review();

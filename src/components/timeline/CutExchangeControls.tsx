@@ -758,7 +758,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const speeds = cuts ? speedReport(cuts) : [];
   const pictures = cuts && !audioOnly ? pictureSpeedReport(cuts) : [];
   const timed = speeds.length + pictures.length > 0;
-  const unavailableSpeed = pictures.length > 0 && !desktop;
+  const pictureRateConflict = pictures.length > 0 && desktop && review?.project.frameRate !== undefined &&
+    review.project.frameRate !== cuts?.frameRate;
+  const unavailableSpeed = pictures.length > 0 && (!desktop || pictureRateConflict);
   const media = cuts?.media.filter(m => !audioOnly || m.kind === 'Audio') ?? [];
   const missing = media.filter(m => !review?.bindings.has(m.key) && !review?.staged.has(m.key)).length;
   const hasAudio = cuts?.tracks.some(track => track.kind === 'Audio' && track.clips.length);
@@ -778,7 +780,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const includeCaptions = captionCount > 0 && canKeepCaptions && (captionTracks ? !!chosen : keepCaptions);
   const canKeepHierarchy = !!dest && !!cuts && !audioOnly && keepLevels && canRetainFcpxHierarchy(cuts, dest);
   if (dest && cuts) {
-    if ((dest.frameRate !== undefined && cuts.frameRate !== undefined &&
+    if (pictureRateConflict) {
+      importWarnings.unshift(t('otio.pictureSpeedProjectRate', {fps: frameRateLabel(pictures[0].frameRate)}));
+    } else if ((dest.frameRate !== undefined && cuts.frameRate !== undefined &&
         frameRateLabel(dest.frameRate) !== frameRateLabel(cuts.frameRate)) ||
         (dest.sequenceStartSeconds !== undefined && Math.abs(dest.sequenceStartSeconds - cuts.globalStart) > 1e-9) ||
         (dest.sequenceStartSeconds !== undefined && !!dest.sequenceDropFrame !== !!cuts.dropFrame)) {
@@ -989,7 +993,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         <p>{t('otio.append')}</p>
         {timed && <SpeedReview items={speeds} pictures={pictures} disabled={busy || unavailableSpeed}
           checked={allowSpeed} onChange={setAllowSpeed}/>}
-        {unavailableSpeed && <p className="text-amber-200">{t('otio.pictureSpeedDesktop')}</p>}
+        {unavailableSpeed && !desktop && <p className="text-amber-200">{t('otio.pictureSpeedDesktop')}</p>}
         {captionTracks ? <label className="flex flex-wrap items-center gap-2">
           {t('otio.captionRole')}
           <select aria-label={t('otio.captionRole')} className="min-h-11 min-w-0 max-w-full rounded bg-gray-800 px-2"
