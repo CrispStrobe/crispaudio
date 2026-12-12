@@ -30,6 +30,7 @@ const maxSeconds = 7 * 24 * 3600;
 export function projectCuts(
   project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de' = 'en',
   profile: 'flat' | 'xmeml' | 'edl' = 'flat', originalSpeed = false,
+  generated?: ReadonlyMap<string, Pick<AudioSource, 'name' | 'filePath' | 'duration' | 'sampleRate' | 'channels'>>,
 ): CutTimeline {
   const message = (en: string, de: string) => language === 'de' ? de : en;
   const fps = project.frameRate ?? 25;
@@ -43,6 +44,9 @@ export function projectCuts(
   const warnings = new Set([profile === 'edl' ? message(
     'Only cuts and supported picture dissolves on the selected lane transfer. Audio, other lanes, markers, titles, effects, compositing and retiming are omitted.',
     'Nur Schnitte und unterstützte Bildüberblendungen der gewählten Spur werden übertragen. Ton, andere Spuren, Marker, Titel, Effekte, Bildkomposition und Tempoänderungen entfallen.',
+  ) : generated?.size ? message(
+    'The render WAVs include the selected effects and routing. Original tracks contain full recordings. Check their mute switches in the receiving editor to avoid doubled audio. Take comps and transcripts are omitted.',
+    'Die Render-WAVs enthalten die gewählten Effekte und Signalwege. Die Originalspuren enthalten vollständige Aufnahmen. Stummschaltung im Zielprogramm prüfen, um doppelten Ton zu vermeiden. Take-Auswahl und Transkripte entfallen.',
   ) : message(
     'Effects, pan, track fades, routing, master processing, picture composition, titles, captions, take comps and transcripts are omitted. Retiming is lost.',
     'Effekte, Panorama, Spurblenden, Signalwege, Master-Bearbeitung, Bildkomposition, Titel, Untertitel, Take-Auswahl, Transkripte und Tempoänderungen entfallen.',
@@ -96,7 +100,7 @@ export function projectCuts(
     const identity = JSON.stringify([kind, sourceId, clock]);
     let ref = media.get(identity);
     if (!ref) {
-      const audio = kind === 'Audio' ? sources.get(sourceId) : undefined;
+      const audio = kind === 'Audio' ? sources.get(sourceId) ?? generated?.get(sourceId) : undefined;
       const video = kind === 'Video' ? cameras.get(sourceId) : undefined;
       ref = {
         kind, key: 'source-' + media.size, name: audio?.name || video?.name || cut.name || cut.id,

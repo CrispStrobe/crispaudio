@@ -1318,3 +1318,40 @@ it.each([true, false])('keeps linked OTIOZ approval specific to the desktop snap
     expect(invoke).not.toHaveBeenCalled();
   } finally {vi.unstubAllGlobals();}
 });
+
+it('requires a new full-recording approval for selective OTIOZ and reports the affected PCM only', () => {
+  const {state, clip} = recallFixture(48000, 1);
+  clip.effects = [{type: 'delay', enabled: true, params: {time: .125, mix: .5, feedback: 0}}];
+  const tracks = [{...state.project.tracks[0], segments: [clip]}];
+  useProjectStore.getState().loadProjectState({...state.project, tracks}, state.sources);
+  const before = useProjectStore.getState();
+  saveText.mockResolvedValue(undefined);
+  render(<CutExchangeControls desktop={false}/>);
+  fireEvent.click(button('delivery.reviewCuts'));
+  expect(screen.getByText(/Effects · delay/)).toHaveTextContent('otio.processing.omitted');
+  expect(screen.queryByText('otio.selective')).toBeNull();
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: 'otioz2'}});
+  const select = () => screen.getByRole('checkbox', {name: 'otio.selective'});
+  const confirm = () => screen.getByRole('checkbox', {name: 'otio.otiozConfirm'});
+  expect(select()).not.toBeChecked();
+  fireEvent.click(confirm());
+  expect(button('otio.otiozSave')).toBeEnabled();
+  fireEvent.click(select());
+  expect(select()).toBeChecked();
+  expect(confirm()).not.toBeChecked();
+  expect(button('otio.otiozSave')).toBeDisabled();
+  expect(screen.getByText(/otio.render.clip/)).toBeVisible();
+  fireEvent.click(button('otio.report'));
+  const report = JSON.parse(saveText.mock.calls[0][0]);
+  expect(report.audioProcessing.renders.items).toMatchObject([{mode: 'clip', file: 'media/0002.wav',
+    inputs: [{track: 1, clips: [{file: 'media/0001.wav'}]}]}]);
+  expect(report.otioz.files).toHaveLength(2);
+  expect(report.otioz.files[1].rendered).toBe(true);
+  expect(saveText.mock.calls[0][0]).not.toMatch(/fixture|saved-base|vst3|file:/i);
+  fireEvent.click(confirm());
+  fireEvent.click(select());
+  expect(confirm()).not.toBeChecked();
+  expect(screen.queryByText(/otio.render.clip/)).toBeNull();
+  expect(useProjectStore.getState()).toBe(before);
+  expect(invoke).not.toHaveBeenCalled();
+});

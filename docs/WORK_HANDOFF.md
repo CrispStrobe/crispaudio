@@ -1,5 +1,19 @@
 # Engineering checkpoint and remaining work
 
+### 11 December 2026 · Selective OTIOZ and linked archive recovery
+
+- Repeat [selective processing](../scripts/verify-selective-otioz.py)
+  after changes to routing, tails, render history or WAV encoding.
+  In a receiving editor, listen across overlapping tails. Confirm the
+  original tracks stay muted and the unaffected clips retain their
+  levels. Check a retimed derivative and repeat with an offline drive.
+- Build the PWA and run `python3 scripts/verify-linked-otioz.py --large --editor`
+  to check the production picker, save, autosave, reload and recovery.
+  Repeat on portable storage with real recordings. Verify refusal of
+  changed media, working cancellation and a second save after relink.
+- Extend selective renders to other destinations only after mapping how
+  they represent muted originals, track gain and editable automation.
+
 ### 11 December 2026 · Linked sample-rate conversion
 
 - Repeat the [signal and real-time checks](TIMELINE_INTERCHANGE.md#ix-08f1420--linked-timeline-audio)
@@ -61,8 +75,8 @@
   keeps the previous snapshot usable.
 - Exercise large ZIP64 files with the native queue on a machine with
   sufficient free storage before considering larger production saves.
-  Existing evidence covers the large seekable writer and a small native
-  ZIP64 replay. The editor still exports ZIP32 within 64 MiB.
+  IX-08f.19 and .22 above now cover large desktop publication and linked
+  input. The 64 MiB limit still applies to browser downloads.
 
 ### 11 December 2026 · OTIOZ desktop staging and PCM blocks
 
@@ -74,8 +88,8 @@
 - On sandboxed macOS try the startup volume and a removable disk. Check
   the folder grant and the final no-replace rename. Repeat on Linux and
   Windows. The four small Python ZIP64 fixtures cover input compatibility.
-  Keep admission unchanged until decoded editor memory, large ZIP64 output
-  and individual WAVs beyond RIFF32 have been qualified.
+  Keep the resident decoding limits in place. Test linked ZIP64 and
+  RF64 separately from the resident path.
 
 ### 11 December 2026 · Short and overlapping fades
 

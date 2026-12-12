@@ -1,6 +1,6 @@
 import {Ducking} from '../audio/dsp/ducking';
 import {limiterParameters, SamplePeakLimiter, validOutputLimiter} from '../audio/dsp/samplePeakLimiter';
-import type {AudioSource, GainPoint, TimelineProject, TimelineTrack} from '../types/audio';
+import type {AudioSegment, AudioSource, GainPoint, TimelineProject, TimelineTrack} from '../types/audio';
 import {envelopeValue} from './audioEnvelope';
 import {routingOrder} from './audioRouting';
 import {normalizeGainPoints, normalizePanPoints} from './mixAutomation';
@@ -8,6 +8,7 @@ import {hasNativeEffects} from './nativeEffects';
 import {prepareEffects} from './streamingEffects';
 import {readTimelineFrames, timelineSource} from './timelineSource';
 import {audibleTracks} from './timelineView';
+import type {StreamingPcm} from './wavExport';
 
 export const mixBlock = 32768;
 type Stereo = [Float32Array, Float32Array];
@@ -30,8 +31,8 @@ function lane(points: GainPoint[], fallback: number) {
   };
 }
 
-function clipsFor(track: TimelineTrack, sources: Map<string, AudioSource>, rate: number) {
-  return track.segments.map(clip => {
+function clipsFor(clips: AudioSegment[], sources: Map<string, AudioSource>, rate: number) {
+  return clips.map(clip => {
     const source = sources.get(clip.sourceId);
     if (!source || source.id !== clip.sourceId || (!source.buffer && !source.regions)) invalid();
     const media = timelineSource(source);
@@ -92,6 +93,42 @@ async function addClip(item: ClipPlan, rack: Rack, from: number, count: number,
   }
 }
 
+function renderCheckpoint(): Checkpoint {
+  let slice = performance.now();
+  return async signal => {
+    if (performance.now() - slice >= 12) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      slice = performance.now();
+    }
+    signal.throwIfAborted();
+  };
+}
+
+/** Capture just one voice before the track fader, automation and pan matrix.
+ * Preserve mono unless an insert actually expands it. Use the original
+ * timeline frame for modulation, even when this WAV starts hours into a cut. */
+export function prepareStreamingClip(clip: AudioSegment, sources: Map<string, AudioSource>, rate: number) {
+  const [item] = clipsFor([clip], sources, rate);
+  const {start, end, stop, effects} = item;
+  const length = stop - start, channels = effects.mono ? 1 : 2;
+  function open(): StreamingPcm {
+    const rack = effects.create(), scratch = stereo(), checkpoint = renderCheckpoint();
+    let cursor = 0;
+    return {length, sampleRate: rate, numberOfChannels: channels, async fill(first, planes, signal) {
+      const size = planes[0].length;
+      if (first !== cursor || first + size > length || size < 1 || size > mixBlock ||
+          planes.length !== channels || planes.some(p => p.length !== size)) invalid();
+      await checkpoint(signal);
+      // addClip accumulates, and the WAV encoder can recycle the previous block.
+      for (const plane of planes) plane.fill(0);
+      await addClip(item, rack, start + first, size, rate, [planes[0], planes[1] ?? scratch[1]],
+        scratch, checkpoint, signal);
+      cursor += size;
+    }};
+  }
+  return {start, length, channels, tailFrames: stop - end, open};
+}
+
 /** Prepare channel layouts, last audible frames and retained buffers before
  * opening a destination. Only bus sums and detector peaks live across strips. */
 export function prepareStreamingMixer(project: TimelineProject, sources: Map<string, AudioSource>) {
@@ -107,7 +144,7 @@ export function prepareStreamingMixer(project: TimelineProject, sources: Map<str
   const strips = order.filter(t => audible.has(t.id) && (t.kind === 'bus' || t.segments.length)).map(track => {
     if (!Number.isFinite(track.volume) || !Number.isFinite(track.pan)) invalid();
     const bus = track.kind === 'bus';
-    const clips = clipsFor(track, sources, rate);
+    const clips = clipsFor(track.segments, sources, rate);
     const mono = bus ? !!inputs.get(track.id)?.mono : clips[0].effects.mono;
     // A panner switches matrix at a browser-dependent quantum if the channel layout changes.
     if (clips.some(item => item.effects.mono !== mono)) throw new Error('streamingMix.channels');
@@ -149,14 +186,7 @@ export function prepareStreamingMixer(project: TimelineProject, sources: Map<str
     const limiter = project.outputLimiter?.enabled ? new SamplePeakLimiter(rate) : undefined;
     const {ceiling, release} = limiterParameters(project.outputLimiter);
     limiter?.configure(ceiling, release);
-    let slice = performance.now();
-    async function checkpoint(signal: AbortSignal) {
-      if (performance.now() - slice >= 12) {
-        await new Promise(resolve => setTimeout(resolve, 0));
-        slice = performance.now();
-      }
-      signal.throwIfAborted();
-    }
+    const checkpoint = renderCheckpoint();
 
     async function render(from: number, out: Stereo, signal: AbortSignal) {
       const block = out[0].length;

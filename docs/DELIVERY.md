@@ -795,6 +795,37 @@ replays the edit and checks the samples before writing. Check pitch and
 speed in the receiving editor. Audio levels and fades use OTIO metadata
 which other editors may ignore.
 
+#### Render affected audio for OTIOZ
+
+In **File → Delivery → Timeline exchange**, open **Review cut exchange**.
+The processing review shows which settings the selected format can
+omit, change or store as metadata. A track or clip number refers to its
+position in the current project unless the review names an output lane.
+
+1. Choose either OTIOZ audio version. For clips with a speed change,
+   keep the rendered speed copy. Editable speed and selective rendering
+   are separate export options.
+2. Select **Render affected clips, tracks and routing groups** when offered.
+   An effect on one clip creates a new WAV for that clip. Track processing
+   such as pan or a track fade creates a stereo stem. Tracks linked by buses,
+   sends or ducking share a stem so the mix plays once. Independent cuts
+   stay editable. Effect tails can extend the edit or overlap a later cut.
+3. Review the new WAV list, length, total size and render details. Save
+   the JSON report if you need a record of the processing. Approve the
+   complete recordings again and choose **Save OTIOZ archive**.
+
+**The package includes full source recordings on muted tracks.** Anyone
+with the archive can listen to material outside the edit. Confirm the
+original tracks stay muted in the receiving editor to avoid double playback.
+Keep the project for changing effects later. The render record describes
+the export and cannot rebuild a live effects rack. Other editors may
+ignore CrispAudio level and automation metadata.
+
+Use a [full mix](#export-a-linked-mix) for master gain, master effects,
+a limiter or a routed group with muted members. Clear Solo and disable
+native plug-ins before selective export. The same browser size and
+desktop linked-source rules apply as for other OTIOZ packages.
+
 #### Reopen a packed edit
 
 1. In **Delivery → Timeline exchange**, choose **Import OTIOZ audio**

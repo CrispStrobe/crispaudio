@@ -2,15 +2,18 @@ import type {AudioSource, TimelineProject} from '../../types/audio';
 import {writeOtio} from '../cutInterchange';
 import type {PcmWav} from '../pcmWav';
 import {videoClips} from '../videoEditing';
-import {sourceWavBlocks} from '../wavExport';
-import {otiozPcm} from './otiozLinked';
+import {sourceWavBlocks, type StreamingPcm} from '../wavExport';
+import type {SelectivePlan} from './selectiveOtioz';
+import {otiozPcm, type PageDigests} from './otiozLinked';
 import {otiozOutput, otiozBlob, otiozBlocks, otiozMemoryLimit, planOtiozStream, type OtiozSink} from './otiozZip';
 import {verifySpeedExport} from './otioSpeed';
 import {projectCuts} from './projectCuts';
 import {OTIO_MAX_BYTES, readOtio} from './readOtio';
 
-type FileDetails = {name: string; source: string; size: number; seconds: number; rf64?: true; linked?: true};
-type Recording = {file: FileDetails; open: ReturnType<typeof otiozPcm>};
+type FileDetails = {name: string; source: string; size: number; seconds: number; rf64?: true; linked?: true; rendered?: true};
+type Recording = {file: FileDetails; open: (digests?: PageDigests) => AudioBuffer | StreamingPcm};
+type Render = {id: string; name: string; filePath: string; channels: number; sampleRate: number;
+  duration: number; length: number; open: (digests?: PageDigests) => StreamingPcm};
 const validRate = (rate: number) => Number.isSafeInteger(rate) && rate >= 8000 && rate <= 192000;
 
 function requireSource(valid: unknown): asserts valid {
@@ -27,15 +30,27 @@ function label(value: string | undefined, fallback: string) {
  * path. Opt-in editable speed requires a verified original and derivative. */
 export function reviewOtioz(
   project: TimelineProject, sources: Map<string, AudioSource>, schema: 'Clip.1' | 'Clip.2', language: 'en' | 'de',
-  originalSpeed = false, target: 'browser' | 'desktop' = 'browser',
+  originalSpeed = false, target: 'browser' | 'desktop' = 'browser', selective?: SelectivePlan,
 ) {
   if (videoClips(project.video).length || project.video?.graphics?.some(t => t.clips.length) ||
       project.video?.captions?.cues.length) throw new Error('otio.otiozAudio');
   requireSource(validRate(project.sampleRate));
   const virtual = new Map<string, AudioSource>();
-  const references = new Map<string, AudioSource>();
+  const generated = new Map<string, Render>();
+  const references = new Map<string, AudioSource | Render>();
   const links = new Map<string, string>();
   function register(id: string) {
+    const rendered = selective?.generated.get(id);
+    if (rendered) {
+      requireSource(!originalSpeed && !sources.has(id));
+      if (!generated.has(id)) {
+        const filePath = 'render-' + generated.size;
+        const copy = {...rendered, filePath, id};
+        generated.set(id, copy);
+        references.set(filePath, copy);
+      }
+      return rendered;
+    }
     const src = sources.get(id);
     requireSource(id && src && src.id === id && !!src.buffer !== !!src.regions);
     if (!virtual.has(id)) {
@@ -78,38 +93,47 @@ export function reviewOtioz(
     ...project, video: undefined, tracks, name: label(project.name, 'OTIO'),
     markers: project.markers?.map(m => ({...m, name: label(m.name, 'Marker')})),
     sections: project.sections?.map(s => ({...s, name: label(s.name, 'Section')})),
-  }, virtual, language, 'flat', originalSpeed);
+  }, virtual, language, 'flat', originalSpeed, generated);
   if (rendered && !originalSpeed) cuts.warnings.unshift(language === 'de'
     ? 'Tempoänderungen sind in den enthaltenen WAV-Dateien bereits gerendert. Mit normalem Tempo abspielen.'
     : 'Speed changes are rendered into the included WAVs. Play these files at normal speed.');
 
   // Distinct timecodes and aliases can share one PCM owner. Never match
   // on a label or path. Keep the captured fingerprint private to this review.
-  const audio = new Map<AudioBuffer | PcmWav, Recording>();
-  for (const media of cuts.media) {
+  const audio = new Map<AudioBuffer | PcmWav | Render, Recording>();
+  const paths = new Map<string, string>();
+  // The writer visits members in insertion order. Verify all originals
+  // before rendering from them, without changing the actual track order.
+  const rank = (m: typeof cuts.media[number]) => Number(!!m.url?.startsWith('render-'));
+  const ordered = selective ? [...cuts.media].sort((a, b) => rank(a) - rank(b)) : cuts.media;
+  for (const media of ordered) {
     const src = media.url && references.get(media.url);
     requireSource(src && media.sampleRate === src.sampleRate && media.channels === src.channels);
-    const owner = src.buffer ?? src.regions.wav;
+    const owner = 'open' in src ? src : src.buffer ?? src.regions.wav;
     let item = audio.get(owner);
     if (!item) {
       const name = 'media/' + String(audio.size + 1).padStart(4, '0') + '.wav';
-      const frames = src.buffer ? src.buffer.length : src.regions.wav.frames;
+      const frames = 'open' in src ? src.length : src.buffer ? src.buffer.length : src.regions.wav.frames;
       const bytes = 4 * frames * src.channels;
       const rf64 = bytes + 48 > 0xffffffff;
       const size = bytes + (rf64 ? 92 : 56);
       const file: FileDetails = {name, source: src.name, size, seconds: frames / src.sampleRate};
       if (rf64) file.rf64 = true;
-      if (src.regions) file.linked = true;
-      item = {file, open: otiozPcm(owner)};
+      if ('open' in owner) file.rendered = true;
+      else if ('readBlock' in owner) file.linked = true;
+      item = {file, open: 'open' in owner ? owner.open : otiozPcm(owner)};
       audio.set(owner, item);
     }
     media.url = item.file.name;
+    paths.set(src.id, media.url);
     delete media.width;
     delete media.height;
     media.reel = label(media.reel, '') || undefined;
     media.sourceStart ??= 0;
   }
   const {document, warnings} = writeOtio(cuts, schema, language);
+  const renders = selective?.history(paths);
+  if (renders) Object.assign(document.metadata.crispaudio, {renders});
   const encoder = new TextEncoder();
   const text = JSON.stringify(document);
   const headers = [
@@ -122,11 +146,12 @@ export function reviewOtioz(
   if (headers[1].bytes.length > OTIO_MAX_BYTES) throw new Error('otio.large');
   readOtio(text, language);
 
-  async function* wavBlocks({file, open}: Recording, signal: AbortSignal) {
+  async function* wavBlocks({file, open}: Recording, signal: AbortSignal, digests?: PageDigests) {
     try {
-      yield* sourceWavBlocks(open(), signal, 'borrowed', file.rf64 ? 'rf64' : 'riff');
+      yield* sourceWavBlocks(open(digests), signal, 'borrowed', file.rf64 ? 'rf64' : 'riff');
     } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof Error && error.message === 'otio.otiozChanged') throw error;
       throw new Error(file.linked ? 'otio.otiozChanged' : 'otio.otiozSource', {cause: error});
     }
   }
@@ -135,10 +160,11 @@ export function reviewOtioz(
     signal.throwIfAborted();
     // The save dialog may have stayed open while a recording changed.
     if (originalSpeed) await verifySpeedExport(project, sources, signal);
+    const digests: PageDigests | undefined = selective && linked ? new Map() : undefined;
     return [
       ...headers.map(({name, bytes}) => ({name, size: bytes.length, blocks: otiozBlocks(bytes)})),
       ...Array.from(audio.values(), item => ({
-        name: item.file.name, size: item.file.size, blocks: wavBlocks(item, signal),
+        name: item.file.name, size: item.file.size, blocks: wavBlocks(item, signal, digests),
       })),
     ];
   }
@@ -156,6 +182,7 @@ export function reviewOtioz(
     requireSource(archive.size === size);
     await archive.stream(signal, write);
   }
-  return {name: cuts.name, size, zip64, files, warnings, build, stream, tracks: cuts.tracks.length, markers: cuts.markers.length,
+  return {name: cuts.name, size, zip64, files, warnings, build, stream, ...(renders && {renders}),
+    tracks: cuts.tracks.length, markers: cuts.markers.length,
     clips: cuts.tracks.reduce((total, track) => total + track.clips.length, 0)};
 }
