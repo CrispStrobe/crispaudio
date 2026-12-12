@@ -17,6 +17,29 @@ export function aafRenderFade(c: Pick<AudioSegment, 'fadeInDuration' | 'fadeOutD
 export const trackNeedsRender = (t: TimelineTrack) => !!(activeRack(t.effects) || t.pan || t.panAutomation?.length ||
   t.fadeInDuration || t.fadeOutDuration || t.ducking || t.sends?.length || (t.output && t.output !== 'master'));
 
+export type SelectiveTarget = 'otioz' | 'aaf' | 'otio' | 'fcpxml' | 'xmeml';
+
+// A loose OTIO reader need not understand our private level metadata.
+// XML keeps editable scalar clip levels, but track automation needs a stem.
+export function printClip(c: AudioSegment, target: SelectiveTarget) {
+  if (clipNeedsRender(c)) return true;
+  const fades = !!(c.fadeInDuration || c.fadeOutDuration);
+  if (target === 'otio') return fades || c.gain !== 1;
+  if (target === 'xmeml') return fades || c.gain > maxXmlLevel;
+  return (target === 'aaf' || target === 'fcpxml') && aafRenderFade(c);
+}
+
+export function printTrack(t: TimelineTrack, target: SelectiveTarget) {
+  if (trackNeedsRender(t)) return true;
+  if (target === 'otioz' || target === 'aaf') return false;
+  if (t.automation?.length) return true;
+  if (target === 'otio') return t.volume !== 1;
+  // A rendered voice already owns its input gain. Keep a static fader
+  // editable unless any resulting XML clip level would be out of range.
+  const limit = target === 'xmeml' ? maxXmlLevel : 4;
+  return t.segments.some(c => t.volume * (printClip(c, target) ? 1 : c.gain) > limit);
+}
+
 export function selectiveBlock(project: TimelineProject) {
   if (activeRack(project.masterEffects) || (project.masterVolume ?? 1) !== 1 || project.outputLimiter?.enabled)
     return 'otio.selectiveMaster';
@@ -54,6 +77,8 @@ export function processingReview(
   }
   const otio = format === 'Clip.1' || format === 'Clip.2' || format === 'otioz1' || format === 'otioz2';
   const aaf = format === 'aaf', dry = aaf && mode === 'dry';
+  const target: SelectiveTarget | undefined = format === 'Clip.1' || format === 'Clip.2' ? 'otio'
+    : format === 'otioz1' || format === 'otioz2' ? 'otioz' : format === 'hierarchy' || dry ? undefined : format;
   const levels = format === 'xmeml' || format === 'fcpxml' || dry;
   function effects(rack: EffectConfig[] | undefined, native: NativeEffect[] | undefined, track?: number, clip?: number) {
     const types = rack?.filter(fx => fx.enabled).map(fx => fx.type);
@@ -82,7 +107,8 @@ export function processingReview(
     if (t.ducking) add('omitted', 'Ducking');
     if (t.sends?.length || (t.output && t.output !== 'master')) add('omitted', tr('Sends and routing', 'Sends und Signalwege'));
     if (t.kind === 'bus') return;
-    canRender ||= trackNeedsRender(t);
+    const eligible = target && (!t.muted || target === 'otioz');
+    canRender ||= !!(eligible && printTrack(t, target));
     if ((t.volume ?? 1) !== 1 || t.automation?.length) {
       const valid = validCutMix({volume: t.volume ?? 1, automation: t.automation ?? []});
       if (!valid || levels || otio)
@@ -95,7 +121,7 @@ export function processingReview(
     }
     t.segments.forEach((c, j) => {
       const clip = j + 1;
-      canRender ||= clipNeedsRender(c) || (aaf && aafRenderFade(c));
+      canRender ||= !!(eligible && printClip(c, target));
       effects(c.effects, c.nativeEffects, track, clip);
       if (c.retime && !(otio && originals)) add('rendered', tr('Speed in source WAV', 'Tempo in der Quell-WAV'), clip);
       if (c.gain !== 1 && (dry || otio || (format === 'xmeml' && c.gain > maxXmlLevel)))
@@ -118,6 +144,6 @@ export function processingReview(
           ' · Clip ' + (j + 1)});
     });
   });
-  return {findings, canRender: canRender && (format === 'otioz1' || format === 'otioz2' || (aaf && !dry)) && !originals,
+  return {findings, canRender: canRender && !originals,
     block: selectiveBlock(project)};
 }

@@ -1,9 +1,11 @@
 import type {AudioSource, AudioSegment, EffectConfig, GainPoint, TimelineProject, TimelineTrack} from '../../types/audio';
 import {prepareStreamingClip, prepareStreamingMixer} from '../streamingMixer';
 import {streamingMixPlan} from '../streamingMixdown';
+import type {StreamingPcm} from '../wavExport';
+import {xmemlRate} from './xmemlTime';
 import {reviewOtioz} from './otioz';
 import {renderInputs, type PageDigests} from './otiozLinked';
-import {aafRenderFade, clipNeedsRender, selectiveBlock, trackNeedsRender} from './processingReview';
+import {aafRenderFade, printClip, printTrack, selectiveBlock, type SelectiveTarget} from './processingReview';
 
 // The description is inert data, deliberately independent of project IDs,
 // embedded plug-in state, source journals, paths, labels and editorial groups.
@@ -54,10 +56,37 @@ function components(tracks: TimelineTrack[]) {
 type Voice = ReturnType<typeof prepareStreamingClip>;
 type Mode = 'clip' | 'track' | 'group';
 
+export function selectiveXmlRate(rate: number) {
+  try { return xmemlRate(rate).fps; }
+  catch { throw new Error('otio.portableGrid'); }
+}
+
+// xmeml has integer sequence frames. Extend only the end of a printed
+// effect tail and only with silence. The processing record separates the
+// real PCM extent from the alignment samples. Never pad the dry recording.
+function padTail(voice: Voice, fps: number, rate: number) {
+  const end = (voice.start + voice.length) / rate;
+  const next = Math.ceil((end - 1e-9) * fps) / fps;
+  const padding = Math.round(next * rate) - voice.start - voice.length;
+  if (padding < 0 || padding > rate || Math.abs(Math.round(next * rate) / rate - next) > 1e-9)
+    throw new Error('otio.portableGrid');
+  return padding;
+}
+
+function extend(pcm: StreamingPcm, padding: number): StreamingPcm {
+  if (!padding) return pcm;
+  return {...pcm, length: pcm.length + padding, async fill(first, planes, signal) {
+    signal.throwIfAborted();
+    const n = Math.max(0, Math.min(planes[0].length, pcm.length - first));
+    if (n) await pcm.fill(first, planes.map(p => p.subarray(0, n)), signal);
+    for (const plane of planes) plane.fill(0, n);
+  }};
+}
+
 export function planSelective(project: TimelineProject, sources: Map<string, AudioSource>,
-  language: 'en' | 'de', format: 'otioz' | 'aaf' = 'otioz') {
-  const aaf = format === 'aaf';
-  const needsRender = (c: AudioSegment) => clipNeedsRender(c) || (aaf && aafRenderFade(c));
+  language: 'en' | 'de', format: SelectiveTarget = 'otioz') {
+  const separate = format !== 'otioz';
+  const needsRender = (c: AudioSegment) => printClip(c, format);
   const block = selectiveBlock(project);
   if (block) throw new Error(block);
   // Validate the complete topology, insert state and post-insert layouts
@@ -66,13 +95,16 @@ export function planSelective(project: TimelineProject, sources: Map<string, Aud
   const rate = project.sampleRate;
   const number = new Map(project.tracks.map((t, i) => [t.id, i + 1]));
   const originals: TimelineTrack[] = [], tracks: TimelineTrack[] = [];
-  const generated = new Map<string, Voice & {name: string; duration: number; sampleRate: number}>();
+  const generated = new Map<string, Voice & {name: string; duration: number; sampleRate: number; padding: number}>();
   const jobs: {id: string; mode: Mode; tracks: TimelineTrack[]}[] = [];
   function add(mode: Mode, prepare: (inputs: Map<string, AudioSource>) => Voice, input: TimelineTrack[], clip: AudioSegment) {
     const voice = prepare(sources);
-    const id = crypto.randomUUID(), name = 'Render ' + (jobs.length + 1), duration = voice.length / rate;
-    generated.set(id, {...voice, name, duration, sampleRate: rate,
-      open: (digests?: PageDigests) => digests ? prepare(renderInputs(sources, digests)).open() : voice.open()});
+    const padding = format === 'xmeml' && voice.tailFrames
+      ? padTail(voice, selectiveXmlRate(project.frameRate ?? 25), rate) : 0;
+    const length = voice.length + padding;
+    const id = crypto.randomUUID(), name = 'Render ' + (jobs.length + 1), duration = length / rate;
+    generated.set(id, {...voice, name, duration, length, padding, sampleRate: rate,
+      open: (digests?: PageDigests) => extend(digests ? prepare(renderInputs(sources, digests)).open() : voice.open(), padding)});
     jobs.push({id, mode, tracks: input});
     // Each derivative already owns gain, clip fades and any audible tail.
     // A standalone voice still flows through the original editable track mix.
@@ -83,7 +115,7 @@ export function planSelective(project: TimelineProject, sources: Map<string, Aud
     } satisfies AudioSegment;
   }
   function retain(t: TimelineTrack, segments: AudioSegment[]) {
-    if (aaf) return; // AAF uses a separate complete composition below.
+    if (separate) return; // Folder exports carry a complete dry edit below.
     const id = crypto.randomUUID();
     originals.push({id, name: (language === 'de' ? 'Original (stumm) ' : 'Original (muted) ') + number.get(t.id),
       segments: segments.map(c => ({...c, trackId: id, linkGroup: undefined, effects: []})),
@@ -93,8 +125,8 @@ export function planSelective(project: TimelineProject, sources: Map<string, Aud
     const input = group.filter(t => t.segments.length);
     if (!input.length) continue;
     const t = input[0];
-    if (aaf && group.length === 1 && t.muted) continue;
-    if (group.length > 1 || trackNeedsRender(t)) {
+    if (separate && group.length === 1 && t.muted) continue;
+    if (group.length > 1 || printTrack(t, format)) {
       if (group.length > 1 && group.some(t => t.muted)) throw new Error('otio.selectiveMuted');
       // Stateful strips can need history from zero. Render through the last
       // local cut and its own tail, never through unrelated later material.
@@ -119,12 +151,12 @@ export function planSelective(project: TimelineProject, sources: Map<string, Aud
   }
   if (!jobs.length) throw new Error('otio.selectiveEmpty');
   // Use disabled lanes only during shared media planning. Split them back
-  // out into Originals.aaf before serialization. A reader that ignores mute
+  // out into a separate edit before serialization. A reader that ignores mute
   // flags can never accidentally play both the print and its dry inputs.
-  if (aaf) for (const track of project.tracks) {
+  if (separate) for (const track of project.tracks) {
     if (track.muted || track.kind === 'bus' || !track.segments.length) continue;
     originals.push({...track, muted: true, segments: track.segments.map(c => {
-      if (!aafRenderFade(c)) return c;
+      if (format !== 'aaf' || !aafRenderFade(c)) return c;
       // Keep the independent opposite edge when one is unsupported. Two
       // overlapping linear ramps are one product. Both live in history.
       const edge = (duration: number, curve: string) =>
@@ -154,11 +186,12 @@ export function planSelective(project: TimelineProject, sources: Map<string, Aud
       };
     }
     return {version: 1, sampleRate: rate, items: jobs.map(({id, mode, tracks}) => {
-      const {start, length, tailFrames} = generated.get(id)!;
-      return {file: files.get(id), mode, start, length, tailFrames, inputs: tracks.map(t => strip(t, mode))};
+      const {start, length, tailFrames, padding} = generated.get(id)!;
+      return {file: files.get(id), mode, start, length: length - padding, tailFrames,
+        ...(padding ? {paddingFrames: padding} : {}), inputs: tracks.map(t => strip(t, mode))};
     })};
   }
-  return {generated, history, project: {...project, tracks: [...tracks, ...originals]}};
+  return {generated, history, format, project: {...project, tracks: [...tracks, ...originals]}};
 }
 
 export type SelectivePlan = ReturnType<typeof planSelective>;

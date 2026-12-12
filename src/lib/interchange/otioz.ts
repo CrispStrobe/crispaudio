@@ -11,7 +11,7 @@ import {projectCuts} from './projectCuts';
 import {OTIO_MAX_BYTES, readOtio} from './readOtio';
 
 type FileDetails = {name: string; source: string; size: number; seconds: number; rf64?: true; linked?: true; rendered?: true};
-type Recording = {file: FileDetails; open: (digests?: PageDigests) => AudioBuffer | StreamingPcm};
+type Recording = {file: FileDetails; wave: {rate: number; channels: number; frames: number}; open: (digests?: PageDigests) => AudioBuffer | StreamingPcm};
 type Render = {id: string; name: string; filePath: string; channels: number; sampleRate: number;
   duration: number; length: number; open: (digests?: PageDigests) => StreamingPcm};
 const validRate = (rate: number) => Number.isSafeInteger(rate) && rate >= 8000 && rate <= 192000;
@@ -22,15 +22,15 @@ function label(value: string | undefined, fallback: string) {
   return typeof value !== 'string' || !value || /[\\/]|file:|%2f|%5c|^[a-z]:/i.test(value) ? fallback : value;
 }
 
-// Shared by OTIOZ and the two linked selective AAF compositions.
+// Shared by OTIOZ and selective folders with two separate edits.
 // Number by PCM owner and open each original before any derivative.
 export function prepareAudioFiles(
   project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de',
-  originalSpeed: boolean, target: 'desktop' | 'browser' | 'aaf', selective?: SelectivePlan,
+  originalSpeed: boolean, target: 'desktop' | 'browser' | 'aaf' | 'portable', selective?: SelectivePlan,
 ) {
-  const aaf = target === 'aaf';
+  const pcm32 = target === 'aaf' || target === 'portable';
   function requireSource(valid: unknown): asserts valid {
-    if (!valid) throw new Error(aaf ? 'otio.aafRenderSource' : 'otio.otiozSource');
+    if (!valid) throw new Error(pcm32 ? 'otio.aafRenderSource' : 'otio.otiozSource');
   }
   requireSource(validRate(project.sampleRate));
   const virtual = new Map<string, AudioSource>();
@@ -86,12 +86,13 @@ export function prepareAudioFiles(
         linkGroup: clip.linkGroup ? links.get(clip.linkGroup) : undefined};
     }),
   }));
-  if (!virtual.size) throw new Error(aaf ? 'otio.aafRenderSource' : 'otio.otiozAudio');
+  if (!virtual.size) throw new Error(pcm32 ? 'otio.aafRenderSource' : 'otio.otiozAudio');
   const cuts = projectCuts({
-    ...project, video: undefined, tracks, name: label(project.name, aaf ? 'AAF' : 'OTIO'),
+    ...project, video: undefined, tracks, name: label(project.name, target === 'aaf' ? 'AAF' : target === 'portable' ? 'Timeline' : 'OTIO'),
     markers: project.markers?.map(m => ({...m, name: label(m.name, 'Marker')})),
     sections: project.sections?.map(s => ({...s, name: label(s.name, 'Section')})),
-  }, virtual, language, 'flat', originalSpeed, generated);
+  }, virtual, language, selective?.format === 'xmeml' ? 'xmeml' : 'flat',
+    originalSpeed, generated, target === 'portable');
   if (rendered && !originalSpeed) cuts.warnings.unshift(language === 'de'
     ? 'Tempoänderungen sind in den enthaltenen WAV-Dateien bereits gerendert. Mit normalem Tempo abspielen.'
     : 'Speed changes are rendered into the included WAVs. Play these files at normal speed.');
@@ -113,13 +114,13 @@ export function prepareAudioFiles(
       const name = 'media/' + String(audio.size + 1).padStart(4, '0') + '.wav';
       const frames = 'open' in src ? src.length : src.buffer ? src.buffer.length : src.regions.wav.frames;
       const bytes = 4 * frames * src.channels;
-      const rf64 = !aaf && bytes + 48 > 0xffffffff;
-      const size = bytes + (aaf ? 44 : rf64 ? 92 : 56);
+      const rf64 = !pcm32 && bytes + 48 > 0xffffffff;
+      const size = bytes + (pcm32 ? 44 : rf64 ? 92 : 56);
       const file: FileDetails = {name, source: src.name, size, seconds: frames / src.sampleRate};
       if (rf64) file.rf64 = true;
       if ('open' in owner) file.rendered = true;
       else if ('readBlock' in owner) file.linked = true;
-      item = {file, open: 'open' in owner ? owner.open : otiozPcm(owner)};
+      item = {file, wave: {rate: src.sampleRate, channels: src.channels, frames}, open: 'open' in owner ? owner.open : otiozPcm(owner)};
       audio.set(owner, item);
     }
     media.url = item.file.name;
@@ -127,7 +128,7 @@ export function prepareAudioFiles(
     delete media.width;
     delete media.height;
     media.reel = label(media.reel, '') || undefined;
-    if (!aaf) media.sourceStart ??= 0;
+    if (target !== 'aaf') media.sourceStart ??= 0;
   }
   return {cuts, audio, paths, rendered};
 }
