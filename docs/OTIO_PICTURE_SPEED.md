@@ -1,8 +1,8 @@
 # Picture speed, freeze frames and reverse in OTIO
 
-The picture profile (IX-09g.1–7) accepts one enabled effect per
+The picture profile (IX-09g.1–8) accepts one enabled effect per
 independent picture clip in loose OTIO Clip.1 and Clip.2 documents.
-Use `LinearTimeWarp.1` for forward speed or reverse at exactly 1×,
+Use `LinearTimeWarp.1` for forward or reverse speed from 0.25× to 4×,
 and `FreezeFrame.1` for a hold.
 These effects require the desktop app with the optional FFmpeg backend.
 On macOS, launch CrispAudio with `CRISPAUDIO_MEDIA_BACKEND=ffmpeg` and
@@ -97,9 +97,12 @@ sound in the receiving editor.
 
 ## Reverse a picture interval
 
-Use `LinearTimeWarp.1` with `time_scalar` set to `-1` for normal-speed
-reverse. The duration is the number of frames on the timeline. Audio
-continues on its own track. Other negative speeds are outside this profile.
+Use `LinearTimeWarp.1` with a negative `time_scalar` from `-0.25` to
+`-4`. Its magnitude is the speed: `-0.5` is half-speed reverse and
+`-2` is double-speed reverse. The duration is the number of frames on
+the timeline. Multiply it by the speed magnitude to get the number of
+selected camera frames. Both counts must be whole frames. Audio
+continues on its own track.
 
 An unmarked OTIO file asks what the source range means before opening the
 ordinary media review. There is no default. Choose the convention used
@@ -108,10 +111,10 @@ camera frames. Changing the choice clears selected media and render
 approval. Cancel, a new file, a project change or starting playback
 discards the pending review.
 
-| Source-range convention | Meaning of source start | Example: start 100, duration 8 |
+| Source-range convention | Meaning of source start | Example: start 100, duration 8, speed −1× |
 | --- | --- | --- |
 | First displayed frame | The highest camera frame, played first | 100, 99, …, 93 |
-| Lowest frame of the interval | The lowest selected camera frame, played last | 107, 106, …, 100 |
+| Lowest frame of the interval | The lowest selected camera frame | 107, 106, …, 100 |
 
 The examples use a zero camera timecode origin. A nonzero source timecode
 is independent of the frame numbers shown in review. Do not select a
@@ -119,11 +122,25 @@ convention merely because its interval fits the file: both can fit and
 show different footage. Compare with the source editor. If the convention
 is unknown, obtain a rendered reverse clip from that editor.
 
-For frames 107 through 100 played backwards, a one-frame left trim and a
+At speeds above 1×, the lowest selected camera frame may be skipped. For
+example, select the 16 camera frames from 100 through 115 and play them
+at 2× reverse speed for eight output frames. The pictures are
+**115, 113, 111, 109, 107, 105, 103, 101**. Review shows **115 → 101**
+and **16 → 8 frames**. The first-displayed-frame convention writes start
+115, duration 8 and scalar −2. The interval-start convention writes
+start 100 with the same duration and scalar. They select identical footage.
+
+At 0.5×, the same interval lasts 32 output frames. Each camera picture
+appears twice, starting with 115, 115, 114, 114 and ending with 100, 100.
+There is no motion interpolation.
+
+For frames 107 through 100 played backwards at 1×, a one-frame left trim and a
 two-frame right trim leave frames 106 through 102. Whole-frame splits keep
 the corresponding descending subsequences. Save and reopen, then verify
 the camera and MP4 before exporting the editable version. **Review original
-timing** restores the same selected interval in ascending order.
+timing** restores the selected camera interval in ascending order, including
+any frames that a faster reverse skipped. At other speeds, align cuts to
+whole frames on both clocks using the table below.
 
 Editable Clip.1 and Clip.2 returns use the first-displayed-frame convention.
 The document records that convention and the reverse clip count, so
@@ -137,8 +154,11 @@ reverse; the default return references the rendered MP4.
 FFmpeg retains the selected frames while reversing. CrispAudio converts
 the selected interval to 8-bit 4:2:0 and checks constant decoded dimensions
 before running the reverse filter. A conservative estimate must fit
-**256 MiB per interval**. This admits **32 frames at 1920×1080** or
-**eight frames at 3840×2160**. At a smaller frame size the ordinary
+**256 MiB per interval**. This admits **32 input frames at 1920×1080** or
+**eight input frames at 3840×2160**, before repetition or skipping. For
+example, 32 input frames can produce 128 output frames at 0.25× or eight
+output frames at 4×. Speeding up a longer source interval does not reduce
+its buffer requirement. At a smaller frame size the ordinary
 3,600-frame limit can apply. Shorten a larger reverse interval before
 importing it. Forward cuts and freezes keep their existing limits.
 
@@ -165,18 +185,22 @@ start of each output frame. There is no motion interpolation. To keep an
 editable effect, place the cut on a whole frame in both the MP4 and the
 original. Otherwise use the rendered export to keep exactly what you see.
 
-| Speed | Output frames to trim at a time | Camera frames removed |
+| Speed magnitude, forward or reverse | Output frames to trim at a time | Camera frames removed |
 | --- | ---: | ---: |
 | 0.25× | 4 | 1 |
 | 0.5× | 2 | 1 |
 | 0.75× | 4 | 3 |
 | 1.5× | 2 | 3 |
 | 2× | 1 | 2 |
+| 4× | 1 | 4 |
 
 For example, at half speed, output frames 0 and 1 both show camera
 frame 0. Starting the new cut at output frame 1 leaves only one copy
 of that image. Restarting a half-speed effect at camera frame 0 would
-play it twice and shift the rest of the cut.
+play it twice and shift the rest of the cut. For reverse, left trims
+remove camera frames from the high end of the selected interval, and
+right trims remove frames from its low end. A split must satisfy the
+same alignment rule for each half.
 
 ## Use a later part of a recording
 
@@ -206,9 +230,9 @@ edit. Each half of a split clip counts separately in that document.
 
 - Supply an external reference with an available range. Use whole frames
   for source trim, record position and output length. For motion, use a
-  forward speed from 0.25× through 4× equal to the camera frame count
-  divided by the output frame count, or reverse at exactly 1× with an
-  explicit source-range convention. A freeze holds one camera frame for
+  speed magnitude from 0.25× through 4× equal to the camera frame count
+  divided by the output frame count. Reverse additionally needs an explicit
+  source-range convention. A freeze holds one camera frame for
   1 to 3,600 output frames. Sequence and source timecode origins remain
   independent.
 - Start the first video stream at zero and use constant frame timestamps.
@@ -220,7 +244,7 @@ edit. Each half of a split clip counts separately in that document.
   produce up to 3,600 output frames.
 - The frame size limit is 16,384,000 pixels.
   The 64 speed clips per document include audio, picture and freezes.
-- Links, stacked effects, transitions, other reverse speeds, audio freezes, variable speed
+- Links, stacked effects, transitions, speeds outside this range, audio freezes, variable speed
   and mixed frame rates are outside this profile. Apply a separate audio
   effect to retime sound. The picture job never extracts camera audio.
 
@@ -248,21 +272,25 @@ H.264 encoding, checks each timestamp, compares the PCM peaks and silent
 gaps and rejects a camera with the wrong clock. It exercises all eight
 rates and each of the five possible sample positions relative to a
 frame boundary at 29.97 and 59.94 fps. It reopens each schema
-before and after trimming four clips. These include a 1.5× cut,
-a reverse with different trims on each side,
+before and after trimming and splitting clips. These include a 1.5× cut,
+reverse speeds with different aligned trims on each side,
 a two-sided trim of a freeze on the last camera frame and a quarter-speed
 trim to a single camera frame at the end of the file. The measured channel must
 match byte for byte across all returns. The test uses a simulated desktop
 bridge and the compiled CLI. Native file access, physical
 playback and commercial editor returns still need separate checks.
 
-The reverse reference uses `offset + inputFrames - 1 - i` with an
+The reverse reference uses
+`offset + inputFrames - 1 - floor(i × inputFrames / outputFrames)` with an
 ascending interval offset. Both unmarked source-range conventions must
 normalize to that same interval after an explicit choice. Initial imports
 alternate the conventions across the eight rates. Returned documents must
 record the first-displayed-frame convention and the exact reverse count.
 The microphone alongside reverse remains at normal speed and its pulse
-stays at the original absolute sample position through picture trims.
+stays at the original absolute sample position through picture trims and
+splits. The reverse cases cover 0.25×, 0.5×, 0.75×, 1×, 1.5× and 4×,
+including the actual last displayed frame when faster motion skips the
+low interval boundary.
 
 The separate [limit test](../scripts/verify-otio-picture-limits.py)
 needs only the CLI, Python, FFmpeg and FFprobe. It uses 3,600 numbered
@@ -273,12 +301,15 @@ frames respectively. A second fixture contains a single H.264 frame starting
 at zero. Its duration must distinguish the correct rate from a wrong
 one, even without a second timestamp.
 
-Reverse the last 1, 13 and 3,600 frames of each small camera, and the last
-3,600 frames at the 216,000-frame scan boundary. Compare every decoded
-number and timestamp. Reject other reverse speeds, a reversed freeze,
+Reverse the last 1, 13 and 3,600 frames of each small camera, then compare
+slow and fast reverse ratios through both extremes of the speed profile.
+Include reverse cuts ending at the 216,000-frame scan boundary. Compare every decoded
+number and timestamp. Reject out-of-range speeds, a reversed freeze,
 an over-limit interval and a bad source clock without producing a file.
-A separate 1920×1080 recording accepts a 32-frame reverse and refuses
-33 frames at the buffer limit while allowing the forward cut.
+A separate 1920×1080 recording accepts 32 input frames at normal, quarter
+and quadruple reverse speed. It refuses larger input intervals even when
+fast playback would fit fewer than 32 output frames. The same long forward
+cut remains available.
 
 A 216,001-frame camera at 60000/1001 fps exercises a 3,600-frame
 cut and a hold at the scan limit. The test compares decoded frames

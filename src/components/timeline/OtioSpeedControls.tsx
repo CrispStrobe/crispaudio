@@ -15,13 +15,15 @@ export function SpeedReview({items, pictures = [], disabled, checked, onChange}:
   return <div className="space-y-1 rounded border border-gray-700 p-2">
     {items.length > 0 && <p>{t('otio.speedHelp')}</p>}
     {pictures.length > 0 && <p>{t('otio.pictureSpeedHelp')}</p>}
-    {pictures.some(shot => shot.speed === -1) && <p>{t('otio.pictureReverseHelp')}</p>}
+    {pictures.some(shot => shot.speed < 0) && <p>{t('otio.pictureReverseHelp')}</p>}
     {pictures.some(shot => shot.offset + shot.input > maxPictureSpan) &&
       <p>{t('otio.pictureScan', {frames: scan.toLocaleString(i18n.language)})}</p>}
     <ul className="max-h-40 space-y-1 overflow-y-auto break-words text-xs tabular-nums" tabIndex={0}>
       {pictures.map((item, i) => <li key={'v' + i}>{item.track} · {item.clip} · {item.speed === 0
-        ? t('otio.freezeFrame') : item.speed === -1 ? t('otio.pictureReverse') : item.speed + '×'}
-        <p className="text-gray-300">{t(item.speed === -1 ? 'otio.pictureReverseFrames' : 'otio.pictureSpeedFrames', {...item,
+        ? t('otio.freezeFrame') : item.speed < 0
+          ? t('otio.pictureReverse', {speed: Math.abs(item.speed).toLocaleString(i18n.language, {maximumFractionDigits: 8})})
+          : item.speed + '×'}
+        <p className="text-gray-300">{t(item.speed < 0 ? 'otio.pictureReverseFrames' : 'otio.pictureSpeedFrames', {...item,
           frameRate: frameRateLabel(item.frameRate), startTime: item.startTime.toFixed(6)})}</p>
       </li>)}
       {items.map((item, i) => <li key={i}>{item.track} · {item.clip} · {item.speed}×

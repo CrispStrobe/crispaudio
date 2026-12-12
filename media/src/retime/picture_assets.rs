@@ -265,13 +265,16 @@ mod tests {
         let mut job = request(&camera);
         job.settings.offset = 24.0 / 25.0;
         job.settings.duration = 1.0 / 25.0;
-        job.settings.rate = 1.0;
+        job.settings.rate = 0.25;
         job.settings.reverse = true;
         let key = prefix(&job).unwrap();
         let copy = publish(root, &key, &digest(&camera).unwrap(), &stage).unwrap();
         let paths = vec![copy.to_str().unwrap().to_owned()];
         let check = |job: &Request| process(root, std::slice::from_ref(job), Some(&paths));
         assert_eq!(check(&job).unwrap(), paths);
+        job.settings.rate = 0.5;
+        assert!(check(&job).is_err());
+        job.settings.rate = 0.25;
         job.settings.reverse = false;
         assert!(check(&job).is_err());
         job.settings.reverse = true;
@@ -373,6 +376,10 @@ mod tests {
         let mut reverse = job.clone();
         reverse.settings.rate = 1.0;
         reverse.settings.reverse = true;
+        let mut slow_reverse = reverse.clone();
+        slow_reverse.settings.rate = 0.5;
+        let mut fast_reverse = reverse.clone();
+        fast_reverse.settings.rate = 2.0;
         let requests = [
             job.clone(),
             job,
@@ -380,17 +387,27 @@ mod tests {
             hold,
             reverse.clone(),
             reverse,
+            slow_reverse.clone(),
+            slow_reverse,
+            fast_reverse.clone(),
+            fast_reverse,
         ];
         let paths = process(&root, &requests, None).unwrap();
         assert_eq!(paths[0], paths[1]);
         assert_eq!(paths[2], paths[3]);
         assert_eq!(paths[4], paths[5]);
+        assert_eq!(paths[6], paths[7]);
+        assert_eq!(paths[8], paths[9]);
         assert_ne!(paths[0], paths[2]);
         assert_ne!(paths[0], paths[4]);
+        assert_ne!(paths[0], paths[6]);
+        assert_ne!(paths[4], paths[6]);
+        assert_ne!(paths[4], paths[8]);
+        assert_ne!(paths[6], paths[8]);
         let reopened: Vec<Request> =
             serde_json::from_str(&serde_json::to_string(&requests).unwrap()).unwrap();
         assert_eq!(process(&root, &reopened, Some(&paths)).unwrap(), paths);
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 5);
     }
 
     #[test]

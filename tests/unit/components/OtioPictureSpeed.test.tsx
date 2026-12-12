@@ -37,7 +37,7 @@ async function review(desktop: boolean, speed = 2, rate = 25, withSound = false,
     ...(metadata && {metadata: {crispaudio: metadata}}),
     tracks: {OTIO_SCHEMA: 'Stack.1', children: withSound ? [video, sound] : [video]}});
   fireEvent.change(document.querySelector('input[accept=".otio"]')!, {target: {files: [{size: text.length, text: async () => text}]}});
-  await screen.findByText(speed === -1
+  await screen.findByText(speed < 0
     ? metadata ? 'otio.pictureReverseFrames' : 'otio.pictureReverseChoose' : 'otio.pictureSpeedFrames');
   return text;
 }
@@ -81,14 +81,14 @@ it('flags a project rate conflict before rendering and still permits audio-only 
   expect(invoke).not.toHaveBeenCalled();
 });
 
-it.each([-1, 0, .25, 1.5, 2])('reviews and returns picture rate %d after consent in one undo step', async speed => {
+it.each([-4, -3, -2, -1.5, -1, -.75, -.5, -.25, 0, .25, 1.5, 2])('reviews and returns picture rate %d after consent in one undo step', async speed => {
   vi.stubGlobal('__TAURI_INTERNALS__', {invoke});
   open.mockResolvedValue('/picked.avi');
   invoke.mockResolvedValueOnce({duration: 4, channels: 0, has_video: true, sample_rate: 0})
     .mockResolvedValueOnce(['/render.mp4']).mockResolvedValueOnce(['/render.mp4']);
   const initial = useProjectStore.getState();
-  await review(true, speed);
-  if (speed === -1) {
+  await review(true, speed, 25, false, 48);
+  if (speed < 0) {
     fireEvent.change(screen.getByLabelText('otio.pictureReverseAnchor'), {target: {value: 'first-displayed-frame'}});
     fireEvent.click(button('otio.pictureReverseReview'));
     expect(await screen.findByText('otio.pictureReverseFrames')).toBeVisible();
@@ -101,10 +101,10 @@ it.each([-1, 0, .25, 1.5, 2])('reviews and returns picture rate %d after consent
   fireEvent.click(button('otio.report'));
   const report = JSON.parse(saveText.mock.calls[0][0]);
   expect(report.pictureSpeeds).toMatchObject([{speed, input: speed === 0 ? 1 : 8 * Math.abs(speed),
-    output: 8, offset: speed === -1 ? 5 : 12, frameRate: 25}]);
-  if (speed === -1) {
+    output: 8, offset: speed < 0 ? 49 - 8 * Math.abs(speed) : 48, frameRate: 25}]);
+  if (speed < 0) {
     expect(report.pictureReverseAnchor).toBe('first-displayed-frame');
-    expect(report.pictureSpeeds[0]).toMatchObject({firstFrame: 12, lastFrame: 5});
+    expect(report.pictureSpeeds[0]).toMatchObject({firstFrame: 48, lastFrame: 48 - Math.floor(7 * Math.abs(speed))});
   }
   expect(report.audioSpeeds).toBeUndefined();
   fireEvent.click(screen.getByRole('button', {name: /otio.locate/}));
@@ -114,6 +114,7 @@ it.each([-1, 0, .25, 1.5, 2])('reviews and returns picture rate %d after consent
   fireEvent.click(button('otio.apply'));
   await screen.findByText('otio.done');
   expect(invoke.mock.calls.map(args => args[0])).toEqual(['probe_media', 'otio_picture_assets']);
+  expect(invoke.mock.calls[1][1].requests[0].settings).toMatchObject({rate: Math.abs(speed), reverse: speed < 0});
   fireEvent.click(button('delivery.reviewCuts'));
   fireEvent.click(button('delivery.saveCuts'));
   expect(saveText.mock.calls[1][0]).toContain('file:///render.mp4');
@@ -125,6 +126,7 @@ it.each([-1, 0, .25, 1.5, 2])('reviews and returns picture rate %d after consent
     OTIO_SCHEMA: speed === 0 ? 'FreezeFrame.1' : 'LinearTimeWarp.1', time_scalar: speed,
   });
   expect(result.media_reference.target_url).toBe('file:///picked.avi');
+  expect(result.source_range.start_time.value).toBe(48);
   expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
   act(() => useProjectStore.temporal.getState().undo());
   expect(useProjectStore.getState().project).toBe(initial.project);

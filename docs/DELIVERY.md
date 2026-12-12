@@ -221,14 +221,17 @@ Check the [held camera frame](OTIO_PICTURE_SPEED.md#freeze-a-camera-frame)
 and the output length. Each whole-frame trim or split of a hold keeps
 that camera frame. Import sound on its own track.
 
-For [reverse at 1×](OTIO_PICTURE_SPEED.md#reverse-a-picture-interval),
+For [reverse from 0.25× to 4×](OTIO_PICTURE_SPEED.md#reverse-a-picture-interval),
 an unmarked OTIO file first asks whether its source start names the first
 displayed frame or the lowest frame of the selected interval. Choose the
 convention used by the source editor, then review the displayed first and
 last camera frames before allowing the render. Changing this choice clears
-the previous media review and render approval. Each reverse interval must
-fit a conservative 256 MiB frame-buffer estimate: at 1920×1080, up to 32
-frames; at 3840×2160, up to eight. Other reverse speeds are not supported.
+the previous media review and render approval. The review shows the actual
+displayed endpoints: a fast reverse can skip the lowest selected frame.
+Each reverse interval must fit a conservative 256 MiB frame-buffer estimate:
+at 1920×1080, up to 32 input frames; at 3840×2160, up to eight. These are
+camera frames before repetition or skipping. For example, 32 input frames
+can produce 128 output frames at 0.25× or eight at 4×.
 
 For [late cuts](OTIO_PICTURE_SPEED.md#use-a-later-part-of-a-recording),
 review shows how many camera frames CrispAudio may need to check.

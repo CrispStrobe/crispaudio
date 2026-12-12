@@ -101,7 +101,7 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
         if (!target || !chargePicture(span)) throw new Error('otio.pictureSpeedLimit');
         pictures++;
         if (cut.speed === 0) freezes++;
-        if (cut.speed === -1) reverses++;
+        if (cut.speed < 0) reverses++;
       }
       if (pictures + speeds > maxSpeedClips) throw new Error('otio.speedChanged');
       if (source.duration !== undefined && cut.sourceOffset + sourceSpan(duration, cut.speed, clock) > source.duration + 1e-9) {
@@ -114,7 +114,7 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
       // multi-hour clock. Add the verified trim in whole source samples.
       sourceRange.start_time.value = available.start_time.value + Math.round(cut.sourceOffset * clock);
       // Canonical exports name the first displayed (highest) source frame.
-      if (cut.speed === -1) sourceRange.start_time.value += Math.round(cut.duration * clock) - 1;
+      if (cut.speed < 0) sourceRange.start_time.value += Math.round(sourceSpan(cut.duration, cut.speed, clock) * clock) - 1;
     }
     const effect = cut.speed === 0 ? 'FreezeFrame' : 'LinearTimeWarp';
     return {

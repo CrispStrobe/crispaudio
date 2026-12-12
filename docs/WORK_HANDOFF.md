@@ -1,23 +1,30 @@
 # Engineering checkpoint and remaining work
 
-### 12 December 2026 · Explicit reverse picture interpretation
+### 12 December 2026 · Reverse speeds and explicit picture interpretation
 
-- IX-09g.7 supports exactly 1× reverse on the eight matching picture clocks.
+- IX-09g.8 extends IX-09g.7 to reverse speeds from 0.25× through 4× on
+  the eight matching picture clocks.
   Repeat the [reverse exercise](OTIO_PICTURE_SPEED.md#reverse-a-picture-interval)
   with each source editor. Record whether its OTIO source start names the
   first displayed frame or the lowest selected camera frame. An unmarked
   file requires a choice; do not infer it from a successful self round trip.
   Confirm the displayed first and last frames against the source editor.
-- Trim different amounts from each side, split, save and reopen. Compare
+  At 2× reverse, a selected interval of camera frames 100–115 produces
+  115, 113, 111, 109, 107, 105, 103 and 101. Review must show 115 → 101,
+  with 16 input and eight output frames. Check repeated frames at 0.25×,
+  skipped frames at 4× and the 0.75× and 1.5× alignment rules.
+- Trim different aligned amounts from each side, split, save and reopen. Compare
   the silent MP4 with both editable schemas. Keep the separate microphone
   pulse at its original sample. Verify that changing the convention clears
   selected media and render approval, and Cancel or a project change
   discards the pending interpretation.
 - The native reverse path checks constant decoded dimensions and admits
-  a conservative 256 MiB frame buffer. Repeat the 1080p 32/33-frame
-  boundary on desktop. This is not a process memory measurement. Larger
-  reverse intervals, other negative speeds, physical playback and actual
-  receiving editor interpretation remain open.
+  a conservative 256 MiB frame buffer. Repeat the 1080p 32/33-input-frame
+  boundary on desktop. At 0.25×, 32 input frames can produce 128 output
+  frames; at 4× they produce eight. A faster rate must not admit an input
+  interval that exceeds the buffer estimate. This is not a process memory
+  measurement. Larger reverse intervals, speeds outside this range, physical
+  playback and actual receiving editor interpretation remain open.
 
 ### 12 December 2026 · Late camera cuts
 

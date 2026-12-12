@@ -66,7 +66,7 @@ impl Settings {
             _ => return Err("Invalid OTIO picture speed or freeze frame".into()),
         };
         if !self.video
-            || (self.reverse && (self.rate != 1.0 || self.freeze_frames.is_some()))
+            || (self.reverse && self.freeze_frames.is_some())
             || self.preserve_pitch
             || self.semitones != 0.0
             || picture_rate(fps).is_none()
@@ -322,6 +322,7 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
     // Source frame i starts on output frame ceil(i * output / input).
     // Keep this ratio exact until the fps filter. Rounding starts up makes
     // frame j show floor(j * input / output), even on a coarse AVI clock.
+    // Reversing the input first selects input - 1 - floor(j * input / output).
     // One extra timestamp closes the last hold at EOF, including a single
     // input frame. For a freeze that frame fills the entire output window.
     // The encoder stops before the sentinel can be displayed.
@@ -721,7 +722,7 @@ mod tests {
         assert!(s.validate().is_err());
         s.offset = 0.0;
         s.reverse = true;
-        assert!(s.validate().is_err());
+        assert_eq!(s.picture_window().unwrap(), (0, 24, 12));
     }
 
     #[test]
@@ -775,7 +776,7 @@ mod tests {
     }
 
     #[test]
-    fn reverse_picture_is_one_to_one_on_each_exact_camera_clock() {
+    fn reverse_picture_uses_exact_input_output_ratios_on_each_camera_clock() {
         for fps in [
             24.0,
             25.0,
@@ -805,10 +806,34 @@ mod tests {
             assert!(s.validate().is_err());
             s.offset = 0.0;
             s.duration = 24.0 / fps;
-            for rate in [-1.0, 0.25, 0.5, 0.75, 1.5, 2.0, 3.0, 4.0] {
+            for (rate, output) in [
+                (0.25, 96),
+                (0.5, 48),
+                (0.75, 32),
+                (1.0, 24),
+                (1.5, 16),
+                (2.0, 12),
+                (2.4, 10),
+                (3.0, 8),
+                (4.0, 6),
+            ] {
+                s.rate = rate;
+                s.validate().unwrap();
+                assert_eq!(s.picture_window().unwrap(), (0, 24, output));
+            }
+            for rate in [-1.0, 0.0, 0.24, 1.25, 1.500000001, 2.5, 4.01] {
                 s.rate = rate;
                 assert!(s.validate().is_err());
             }
+            s.rate = 0.25;
+            s.offset = 215_100.0 / fps;
+            s.duration = 900.0 / fps;
+            assert_eq!(s.picture_window().unwrap(), (215_100, 900, 3600));
+            s.offset = 215_101.0 / fps;
+            assert!(s.validate().is_err());
+            s.offset = 0.0;
+            s.duration = 901.0 / fps;
+            assert!(s.validate().is_err());
             s.rate = 0.0;
             s.duration = 1.0 / fps;
             s.freeze_frames = Some(8);
@@ -859,7 +884,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn reverse_picture_decodes_the_selected_frames_in_descending_order() {
+    fn reverse_picture_decodes_exact_slow_fast_and_rational_frames() {
         use std::{fs, process::Command};
         if Command::new("ffmpeg").arg("-version").output().is_err() {
             return;
@@ -882,7 +907,6 @@ mod tests {
         ] {
             let fps = f64::from(num) / f64::from(den);
             let camera = temp.path().join(format!("camera-{num}.avi"));
-            let output = temp.path().join(format!("reverse-{num}.mp4"));
             assert!(Command::new("ffmpeg")
                 .args([
                     "-v",
@@ -903,48 +927,65 @@ mod tests {
                 .status()
                 .unwrap()
                 .success());
-            let s = Settings {
-                video: true,
-                otio_picture: true,
-                preserve_pitch: false,
-                reverse: true,
-                frame_rate: fps,
-                offset: 2.0 / fps,
-                duration: 4.0 / fps,
-                ..settings()
-            };
-            derive(camera.to_str().unwrap(), output.to_str().unwrap(), &s).unwrap();
-            let decoded = Command::new("ffmpeg")
-                .args(["-v", "error", "-i"])
-                .arg(&output)
-                .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
-                .output()
+            for (input, count) in [(6, 24), (6, 8), (6, 4), (6, 2), (4, 1), (5, 7), (4, 4)] {
+                let output = temp
+                    .path()
+                    .join(format!("reverse-{num}-{input}-{count}.mp4"));
+                let offset = 8 - input;
+                let s = Settings {
+                    video: true,
+                    otio_picture: true,
+                    preserve_pitch: false,
+                    reverse: true,
+                    frame_rate: fps,
+                    rate: input as f64 / count as f64,
+                    offset: offset as f64 / fps,
+                    duration: input as f64 / fps,
+                    ..settings()
+                };
+                derive(camera.to_str().unwrap(), output.to_str().unwrap(), &s).unwrap();
+                let decoded = Command::new("ffmpeg")
+                    .args(["-v", "error", "-i"])
+                    .arg(&output)
+                    .args([
+                        "-fps_mode",
+                        "passthrough",
+                        "-f",
+                        "rawvideo",
+                        "-pix_fmt",
+                        "gray",
+                        "-",
+                    ])
+                    .output()
+                    .unwrap();
+                assert!(decoded.status.success());
+                assert_eq!(decoded.stdout.len(), count * 64 * 64);
+                for index in 0..count {
+                    let frame = offset + input - 1 - index * input / count;
+                    let expected = 32 + frame as i32 * 24;
+                    assert!(
+                        decoded.stdout[index * 4096..(index + 1) * 4096]
+                            .iter()
+                            .all(|&pixel| (i32::from(pixel) - expected).abs() <= 2),
+                        "wrong camera frame {frame} at {num}/{den}, {input} to {count}, output {index}"
+                    );
+                }
+                let probe = crate::run(
+                    "ffprobe",
+                    &crate::strings(&[
+                        "-v",
+                        "error",
+                        "-show_entries",
+                        "stream=codec_type,time_base,start_pts,duration_ts,nb_frames",
+                        "-of",
+                        "json",
+                        output.to_str().unwrap(),
+                    ]),
+                )
                 .unwrap();
-            assert!(decoded.status.success());
-            assert_eq!(decoded.stdout.len(), 4 * 64 * 64);
-            for (index, frame) in [5, 4, 3, 2].into_iter().enumerate() {
-                let expected = 32 + frame * 24;
-                assert!(
-                    decoded.stdout[index * 4096..(index + 1) * 4096]
-                        .iter()
-                        .all(|&pixel| (i32::from(pixel) - expected).abs() <= 2),
-                    "wrong camera frame {frame} at {num}/{den}"
-                );
+                check_picture_render(&serde_json::from_slice(&probe).unwrap(), count, (num, den))
+                    .unwrap();
             }
-            let probe = crate::run(
-                "ffprobe",
-                &crate::strings(&[
-                    "-v",
-                    "error",
-                    "-show_entries",
-                    "stream=codec_type,time_base,start_pts,duration_ts,nb_frames",
-                    "-of",
-                    "json",
-                    output.to_str().unwrap(),
-                ]),
-            )
-            .unwrap();
-            check_picture_render(&serde_json::from_slice(&probe).unwrap(), 4, (num, den)).unwrap();
         }
     }
 
