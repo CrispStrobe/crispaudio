@@ -333,6 +333,37 @@ pub async fn export_linked_project_aac(
     .map_err(|e| e.to_string())?
 }
 
+/// Verify on explicit editable review only. Existing paths cannot select
+/// the destination directory or cause a new render.
+#[tauri::command]
+pub async fn otio_picture_assets(
+    app: tauri::AppHandle,
+    requests: Vec<media::retime::picture_assets::Request>,
+    existing: Option<Vec<String>>,
+    job_id: Option<String>,
+) -> Result<Vec<String>, String> {
+    let folder = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("derived-media");
+    let rendering = existing.is_none();
+    let results = tauri::async_runtime::spawn_blocking(move || {
+        media::jobs::run(job_id, || {
+            media::retime::picture_assets::process(&folder, &requests, existing.as_deref())
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    if rendering {
+        for path in &results {
+            app.asset_protocol_scope().allow_file(path).map_err(|e| e.to_string())?;
+            app.fs_scope().allow_file(path).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(results)
+}
+
 /// Derived media is durable, so undo/reopen never depends on a temporary render.
 #[tauri::command]
 pub async fn retime_media_asset(
@@ -357,9 +388,7 @@ pub async fn retime_media_asset(
             metadata.len().hash(&mut hash);
             metadata.modified().ok().hash(&mut hash);
             if settings.otio_picture {
-                // Older copies only checked frame starts. Require a fresh
-                // end-boundary check even when the cut spans a single frame.
-                "otio-picture-v2".hash(&mut hash);
+                return Err("Use the OTIO picture batch command".to_owned());
             }
             serde_json::to_string(&settings)
                 .map_err(|e| e.to_string())?

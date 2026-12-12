@@ -270,6 +270,7 @@ pub fn run() {
             media::measure_loudness,
             media::prepare_media_asset,
             media::retime_media_asset,
+            media::otio_picture_assets,
             media::analyze_media,
             media::align_media,
             media::export_media,

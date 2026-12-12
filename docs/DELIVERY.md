@@ -216,14 +216,15 @@ OTIO file. For a mixed edit you can also choose **Import audio and
 markers only**. Check the displayed source frame and frame counts.
 Enable **Render these speed changes when adding tracks** to make
 silent MP4 copies at 0.25× to 4×. Import sound on its own track.
-The default export references the copies. For editable speed in the same
-session choose loose Clip.1 or Clip.2 and enable **Export original picture
+The default export references the copies. For editable speed, including after a
+project reopen, choose loose Clip.1 or Clip.2 and enable **Export original picture
 and sound with editable OTIO speed effects**. You can split or trim the
 picture when both edges still land on whole camera frames. For example,
 at 1.5× trim two output frames to remove three camera frames. Keep the
-camera files unchanged. An external replacement at the same path can go
-undetected. After relinking a project, a new retime uses the current
-camera path. Use rendered OTIO export after reopening.
+camera and the CrispAudio MP4 in place. Editable review reads both files
+in full. On a slow drive this can take time. If either file has changed
+or moved, use the rendered version or import the OTIO edit again.
+A new retime after relinking uses the current camera path.
 See [picture speed limits and checks](OTIO_PICTURE_SPEED.md).
 
 ### OTIO verification

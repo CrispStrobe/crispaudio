@@ -47,20 +47,45 @@ export function pictureWindow(clip: CutItem, media: CutMedia, fps?: number) {
   return {frameRate: fps, offset, input, output};
 }
 
-type PictureEvidence = {
-  path: string; camera: string; cameraId: string; duration: number; fps: number;
-  offset: number; input: number; output: number; sourceStart?: number;
-};
-// Preserve evidence only for this session's own rendered sources. Do not
-// trust a loaded project to nominate an unrelated file as the original.
-const rendered = new WeakMap<VideoSource, PictureEvidence>();
+type Span = ReturnType<typeof pictureWindow>;
+type Origin = Pick<CutMedia, 'sourceStart' | 'sourceDropFrame' | 'reel'>;
+function pictureRequest(camera: VideoSource, {frameRate, offset, input, output}: Span, clock: Origin) {
+  const settings = {rate: input / output, reverse: false, semitones: 0, preservePitch: false,
+    frameRate, offset: offset / frameRate, duration: input / frameRate, video: true, otioPicture: true};
+  return {path: camera.path, cameraDuration: camera.duration, settings,
+    sourceStart: clock.sourceStart, sourceDropFrame: clock.sourceDropFrame, reel: clock.reel};
+}
+type PictureRequest = ReturnType<typeof pictureRequest>;
+
+// Only a completed native render or a full byte check can supply evidence.
+// Project files store the edit and references, never the verification result.
+const rendered = new WeakMap<VideoSource, string>();
+function identity(source: VideoSource, camera: VideoSource, request: PictureRequest) {
+  return JSON.stringify([source.id, source.path, camera.id, request]);
+}
+
+async function pictureAssets(requests: PictureRequest[], signal: AbortSignal, existing?: string[]) {
+  const error = existing ? changed : 'otio.pictureSpeedMedia';
+  try {
+    const paths = await mediaJob<string[]>('otio_picture_assets', {requests, existing}, signal);
+    signal.throwIfAborted();
+    requirePicture(Array.isArray(paths) && paths.length === requests.length && requests.every((request, i) =>
+      typeof paths[i] === 'string' && paths[i].trim() && paths[i] !== request.path &&
+      (!existing || existing[i] === paths[i])), error);
+    return paths;
+  } catch {
+    signal.throwIfAborted();
+    throw new Error(error);
+  }
+}
 
 export async function preparePictureSpeeds(
   edit: CutTimeline, project: TimelineProject, bindings: Map<string, string>,
   prepared: Map<CutItem, PreparedSpeed>, signal: AbortSignal,
 ) {
   const media = new Map(edit.media.map(m => [m.key, m]));
-  const cameras = new Map(videoSources(project.video).map(s => [s.id, s]));
+  const available = videoSources(project.video);
+  const cameras = new Map(available.map(s => [s.id, s]));
   let total = 0;
   const jobs = edit.tracks.filter(t => t.kind === 'Video').flatMap(track => track.clips.flatMap((clip, i) => {
     if (clip.speed === undefined) return [];
@@ -69,68 +94,104 @@ export async function preparePictureSpeeds(
     const ref = media.get(clip.mediaKey);
     requirePicture(ref && !track.clips[i + 1]?.dissolve && (!project.frameRate || project.frameRate === edit.frameRate));
     const span = pictureWindow(clip, ref, edit.frameRate);
-    const {offset, input, output, frameRate} = span;
+    const {offset, input, frameRate} = span;
     const camera = cameras.get(bindings.get(clip.mediaKey) ?? '');
     requirePicture(camera?.path && Number.isFinite(camera.duration) &&
       offset + input <= cameraDuration(camera.duration, frameRate) * frameRate + 1e-7 &&
       (!camera.frameRate || camera.frameRate === frameRate), 'otio.pictureSpeedMedia');
     total += pictureFrameCost(span);
     requirePicture(total <= maxPictureFrames, 'otio.pictureSpeedLimit');
-    return [{clip, camera, offset, input, output, frameRate, sourceStart: ref.sourceStart}];
+    return [{clip, camera, span, request: pictureRequest(camera, span, ref)}];
   }));
   if (!jobs.length) return project;
+  requirePicture(available.length === cameras.size && available.every(s => typeof s.id === 'string' && s.id), changed);
   requirePicture(jobs.length + prepared.size <= 64, 'otio.speedLimit');
   const video = project.video!;
   const sources = [...(video.sources ?? [])];
-  for (const {clip, camera, offset, input, output, frameRate, sourceStart} of jobs) {
-    signal.throwIfAborted();
-    const rate = clip.speed!, duration = output / frameRate;
-    const options = {rate, reverse: false, semitones: 0, preservePitch: false};
-    const settings = {...options, frameRate, offset: offset / frameRate, duration: input / frameRate,
-      video: true, otioPicture: true};
-    let path: string;
-    try {
-      path = await mediaJob<string>('retime_media_asset', {path: camera.path, settings}, signal);
-    } catch {
-      signal.throwIfAborted();
-      throw new Error('otio.pictureSpeedMedia');
-    }
-    signal.throwIfAborted();
-    requirePicture(typeof path === 'string' && path.trim() && path !== camera.path, 'otio.pictureSpeedMedia');
+  const paths = await pictureAssets(jobs.map(job => job.request), signal);
+  signal.throwIfAborted();
+  for (const [index, {clip, camera, span, request}] of jobs.entries()) {
+    const {frameRate, output} = span;
+    const {rate, offset, duration} = request.settings;
     const id = crypto.randomUUID();
-    const source = {id, path, name: 'Speed-' + id + '.mp4', frameRate, duration};
+    const source = {id, path: paths[index], name: 'Speed-' + id + '.mp4', frameRate, duration: output / frameRate};
     sources.push(source);
-    rendered.set(source, {path, camera: camera.path, cameraId: camera.id, duration: camera.duration,
-      fps: frameRate, offset, input, output, sourceStart});
-    prepared.set(clip, {sourceId: id, retime: {...options, renderDuration: duration,
-      original: {path: camera.path, ...(camera.id !== 'legacy-video' && {sourceId: camera.id}),
-        offset: settings.offset, duration: settings.duration}}});
+    rendered.set(source, identity(source, camera, request));
+    prepared.set(clip, {sourceId: id, retime: {rate, reverse: false, semitones: 0, preservePitch: false,
+      renderDuration: source.duration,
+      original: {path: camera.path, ...(camera.id !== 'legacy-video' && {sourceId: camera.id}), offset, duration}}});
   }
   return {...project, video: {...video, sources}};
 }
 
-export function originalPictureClip(clip: VideoClip, cameras: ReadonlyMap<string, VideoSource>, fps: number) {
+// Reconstruct the whole rendered window independently of any timeline trim.
+// Validate the visible edit against the same integer ratio before native I/O.
+function pictureReturn(clip: VideoClip, cameras: ReadonlyMap<string, VideoSource>, fps: number) {
   const r = clip.retime;
   const source = cameras.get(clip.sourceId ?? '');
   const camera = cameras.get(r?.original.sourceId ?? 'legacy-video');
-  const proof = source && rendered.get(source);
-  requirePicture(proof && r && source && camera && source.path === proof.path && camera.id === proof.cameraId &&
-    camera.path === proof.camera && camera.duration === proof.duration && r.original.path === camera.path &&
-    r.original.offset === proof.offset / fps && r.original.duration === proof.input / fps &&
-    r.rate === proof.input / proof.output && !r.reverse && !r.preservePitch && r.semitones === 0 && !clip.linkGroup &&
-    !clip.multicam && clip.transition === 'cut' && !clip.transitionDuration &&
-    clip.sourceClock?.sourceId === camera.id && clip.sourceClock.sourceRate === fps &&
-    clip.sourceClock.sourceStart === proof.sourceStart && fps === proof.fps && source.frameRate === fps &&
-    r.renderDuration === proof.output / fps && source.duration === proof.output / fps, changed);
+  requirePicture(pictureRates.includes(fps) && r && source?.path && camera?.path &&
+    source.path !== camera.path && r.original.path === camera.path && Number.isFinite(camera.duration) &&
+    (camera.frameRate === undefined || camera.frameRate === fps) && source.frameRate === fps &&
+    !r.reverse && !r.preservePitch && r.semitones === 0 && !clip.linkGroup && !clip.multicam &&
+    clip.transition === 'cut' && !clip.transitionDuration && clip.sourceClock?.sourceId === camera.id &&
+    clip.sourceClock.sourceRate === fps && r.renderDuration === source.duration, changed);
+  const first = frames(r.original.offset, fps, changed);
+  const input = frames(r.original.duration, fps, changed);
+  const output = frames(source.duration, fps, changed);
+  requirePicture(input && output && output <= 3600 && first + input <= 3600 &&
+    first + input <= cameraDuration(camera.duration, fps) * fps + 1e-7 &&
+    r.original.offset === first / fps && r.original.duration === input / fps && source.duration === output / fps &&
+    r.rate >= .25 && r.rate <= 4 && r.rate === input / output, changed);
   const start = frames(clip.startTime, fps, changed);
   const offset = frames(clip.sourceOffset, fps, changed);
   const length = frames(clip.duration, fps, changed);
-  // A new cut may only restart the sampling pattern on an exact camera
-  // boundary. Use the verified integer ratio even for e.g. 1/3 speed.
-  requirePicture(length && offset + length <= proof.output &&
-    (offset * proof.input) % proof.output === 0 && (length * proof.input) % proof.output === 0, changed);
-  return {...clip, sourceId: camera.id, startTime: start / fps, duration: length / fps,
-    sourceOffset: (proof.offset + offset * proof.input / proof.output) / fps};
+  requirePicture(length && offset + length <= output &&
+    (offset * input) % output === 0 && (length * input) % output === 0, changed);
+  const span = {offset: first, input, output, frameRate: fps};
+  const request = pictureRequest(camera, span, clip.sourceClock);
+  const original = {...clip, sourceId: camera.id, startTime: start / fps, duration: length / fps,
+    sourceOffset: (first + offset * input / output) / fps};
+  return {source, request, span, original, key: identity(source, camera, request)};
+}
+
+// Invalidate before the first await, including a cancelled audio replay.
+export function clearPictureVerification(project: TimelineProject) {
+  for (const source of project.video?.sources ?? []) rendered.delete(source);
+}
+
+export async function verifyPictureExport(project: TimelineProject, signal: AbortSignal) {
+  const clips = project.video?.clips?.filter(c => c.retime);
+  if (!clips?.length) return;
+  requirePicture(isTauri() && !isIOSApp(), 'otio.pictureSpeedDesktop');
+  const sources = videoSources(project.video);
+  const cameras = new Map(sources.map(v => [v.id, v]));
+  requirePicture(sources.length === cameras.size && sources.every(s => typeof s.id === 'string' && s.id), changed);
+  const pending = new Map<VideoSource, string>();
+  const copies = new Map<string, PictureRequest>();
+  let total = 0;
+  for (const clip of clips) {
+    const {source, request, span, key} = pictureReturn(clip, cameras, project.frameRate ?? 25);
+    requirePicture(!pending.has(source) || pending.get(source) === key, changed);
+    pending.set(source, key);
+    const previous = copies.get(source.path);
+    if (previous) {
+      requirePicture(JSON.stringify(previous) === JSON.stringify(request), changed);
+      continue;
+    }
+    total += pictureFrameCost(span);
+    requirePicture(total <= maxPictureFrames, 'otio.pictureSpeedLimit');
+    copies.set(source.path, request);
+  }
+  await pictureAssets([...copies.values()], signal, [...copies.keys()]);
+  signal.throwIfAborted();
+  for (const [source, key] of pending) rendered.set(source, key);
+}
+
+export function originalPictureClip(clip: VideoClip, cameras: ReadonlyMap<string, VideoSource>, fps: number) {
+  const {source, key, original} = pictureReturn(clip, cameras, fps);
+  requirePicture(rendered.get(source) === key, changed);
+  return original;
 }
 
 export function pictureSpeedReport(cuts: CutTimeline) {

@@ -1503,12 +1503,16 @@ both file formats with [range delivery](../tests/unit/lib/delivery.test.ts)
 and [caption replacement](../tests/unit/components/GraphicControls.test.tsx).
 Use WebVTT to preserve literal markup, including from a speech transcript.
 
-**IX-09g.1–3 · [Constant picture speed in OTIO](OTIO_PICTURE_SPEED.md)**
+**IX-09g.1–4 · [Constant picture speed in OTIO](OTIO_PICTURE_SPEED.md)**
 
 One independent picture clip can consume a whole number of camera frames
 at a constant speed from 0.25× through 4×. A trim or split can restart
 the effect when both camera edges and both edit edges are whole frames.
-Only the import session can establish which camera produced the copy.
+IX-09g.4 checks the complete original and MP4 against the application-owned
+[file name](../media/src/retime/picture_assets.rs) during editable review.
+The original camera path, source clock, reel and full render settings are
+part of that check. Reopening alone cannot authorize an editable return.
+The default rendered export remains independent of the check.
 
 The [synchronization test](../scripts/verify-otio-picture-speed.py)
 checked 704 decoded H.264 frames, their timestamps and 80 independent

@@ -1941,12 +1941,12 @@
     "clock": "Check the source timecodes, frame rate and drop-frame labels. End must follow Start on the same day and match any Duration."
   },
   "otio": {
-    "pictureSpeedHelp": "Desktop FFmpeg repeats or skips frames to create silent MP4 copies. Sound follows its own track. Keep original camera files unchanged. Editable picture export is available during this session only.",
+    "pictureSpeedHelp": "Desktop FFmpeg renders silent MP4 copies. Sound follows its own track. Keep both files in place. Editable export checks the complete camera file and MP4, including after reopening.",
     "pictureSpeedFrames": "{{startTime}} s · {{frameRate}} fps · source from frame {{offset}} · {{input}} → {{output}} frames",
     "pictureSpeedDesktop": "Use the desktop app with FFmpeg for picture speed or import audio only.",
     "pictureSpeedProjectRate": "Picture speed requires a {{fps}} fps project. Set the project frame rate before importing and reopen the OTIO file.",
     "pictureSpeedMedia": "Check FFmpeg availability, a constant camera rate matching the timeline, frame zero and the full trim. On macOS launch CrispAudio with CRISPAUDIO_MEDIA_BACKEND=ffmpeg.",
-    "pictureSpeedChanged": "For editable export, keep the original camera and rendered copy from this session. Align both ends to whole frames in the copy and the original. Otherwise export the rendered version.",
+    "pictureSpeedChanged": "Keep the original camera and its CrispAudio MP4 unchanged in their original locations. Align both ends to whole frames in both files. If verification fails, export the rendered version.",
     "pictureSpeedGrid": "Match project and camera at 23.976, 24, 25, 29.97, 30, 50, 59.94 or 60 fps. Use whole frames at 0.25× to 4× within the first 3,600 camera frames and up to 3,600 output frames.",
     "pictureSpeedLimit": "Split the edit to stay within 14,400 frames. For each clip count the larger of the camera frames from frame zero through the cut and the output frames.",
     "originalPictureSpeed": "Export original picture and sound with editable OTIO speed effects",

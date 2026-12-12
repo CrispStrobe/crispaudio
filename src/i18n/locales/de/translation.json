@@ -1954,12 +1954,12 @@
     "clock": "Quell-Timecodes, Bildrate und Drop-Frame-Angaben prüfen. End muss am selben Tag nach Start liegen und zur angegebenen Duration passen."
   },
   "otio": {
-    "pictureSpeedHelp": "FFmpeg wiederholt oder überspringt auf dem Desktop Bilder und erstellt stumme MP4-Kopien. Der Ton folgt seiner eigenen Spur. Kameraoriginale unverändert lassen. Das Bildtempo lässt sich nur in dieser Sitzung bearbeitbar exportieren.",
+    "pictureSpeedHelp": "FFmpeg erstellt auf dem Desktop stumme MP4-Kopien. Der Ton folgt seiner eigenen Spur. Beide Dateien am bisherigen Ort lassen. Beim bearbeitbaren Export prüft CrispAudio Kameraoriginal und MP4 vollständig, auch nach dem erneuten Öffnen.",
     "pictureSpeedFrames": "{{startTime}} s · {{frameRate}} fps · Quelle ab Bild {{offset}} · {{input}} → {{output}} Bilder",
     "pictureSpeedDesktop": "Für Bildtempo die Desktop-App mit FFmpeg verwenden oder nur Ton importieren.",
     "pictureSpeedProjectRate": "Für das Bildtempo muss das Projekt mit {{fps}} fps laufen. Die Bildrate vor dem Import einstellen und die OTIO-Datei erneut öffnen.",
     "pictureSpeedMedia": "FFmpeg, konstante Kamerabildrate passend zur Zeitleiste, Bild null und vollständigen Quellbereich prüfen. Unter macOS CrispAudio mit CRISPAUDIO_MEDIA_BACKEND=ffmpeg starten.",
-    "pictureSpeedChanged": "Für den bearbeitbaren Export Kameraoriginal und gerenderte Kopie aus dieser Sitzung beibehalten. Beide Schnittkanten müssen in Kopie und Original auf ganzen Bildern liegen. Andernfalls die gerenderte Fassung exportieren.",
+    "pictureSpeedChanged": "Kameraoriginal und die von CrispAudio erstellte MP4-Datei unverändert am ursprünglichen Ort lassen. Beide Schnittkanten müssen in beiden Dateien auf ganzen Bildern liegen. Schlägt die Prüfung fehl, die gerenderte Fassung exportieren.",
     "pictureSpeedGrid": "Für Projekt und Kamera dieselbe Bildrate wählen (23,976, 24, 25, 29,97, 30, 50, 59,94 oder 60 fps). Bei 0,25× bis 4× nur ganze Bilder verwenden. Die ersten 3.600 Kamerabilder und höchstens 3.600 Ausgabebilder nutzen.",
     "pictureSpeedLimit": "Schnitt aufteilen, um insgesamt 14.400 Bilder einzuhalten. Je Clip zählt die größere Anzahl aus Kamerabildern ab Bild null bis zum Schnittende und Ausgabebildern.",
     "originalPictureSpeed": "Originalbild und -ton mit bearbeitbaren OTIO-Tempoeffekten exportieren",

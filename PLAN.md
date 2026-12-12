@@ -132,14 +132,15 @@ and recovery v5.
   FCPXML review share [subtitle timing and text checks](docs/DELIVERY.md).
   Test literal markup, blank lines, subframe ranges and the half-millisecond
   boundary at 24000/1001 fps. Preserve existing cues during failed imports.
-- **IX-09g.1–3** · [OTIO picture speed](docs/OTIO_PICTURE_SPEED.md)
+- **IX-09g.1–4** · [OTIO picture speed](docs/OTIO_PICTURE_SPEED.md)
   supports 0.25× through 4× on desktop with FFmpeg at matching 24, 25,
   30, 50, 60, 24000/1001, 30000/1001 and 60000/1001 fps.
   [Frame and audio comparisons](scripts/verify-otio-picture-speed.py)
   cover both loose OTIO schemas before and after aligned trims and all
-  five 48 kHz sample phases at 29.97 and 59.94 fps. Verify camera
-  identity after reopening, longer trims, reverse and freeze frames
-  separately. Check receiving editor playback.
+  five 48 kHz sample phases at 29.97 and 59.94 fps. IX-09g.4 checks the
+  camera, rendered MP4 and source clock again on editable review after
+  reopening. Longer trims, reverse, freeze frames and receiving editor
+  playback remain open.
 - **IX-06g.1** · [OMF 2 writer checks](docs/OMF_QUALIFICATION.md) cover
   eight linked and embedded fixtures with an independent Python reader.
   Check both modes in a workstation before adding application support.
@@ -182,7 +183,7 @@ faders, combined envelopes or dry cuts. Check the reader-specific losses
 in the [AAF matrix](docs/AAF_LIBRARY_EVALUATION.md#editable-gain).
 [IX-09c](docs/DELIVERY.md#constant-speed-otio-audio) supports independent
 OTIO audio at constant speed. Return rendered WAVs or verify originals
-for editable Clip.1 and Clip.2 effects. For picture see IX-09g.1–2 above. Speed ramps remain open.
+for editable Clip.1 and Clip.2 effects. For picture see IX-09g.1–4 above. Speed ramps remain open.
 See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 for exact coverage and omissions.
 

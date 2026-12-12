@@ -70,7 +70,7 @@ it.each([.25, 1.5, 2])('reviews and returns %d× after consent in one undo step'
   vi.stubGlobal('__TAURI_INTERNALS__', {invoke});
   open.mockResolvedValue('/picked.avi');
   invoke.mockResolvedValueOnce({duration: 4, channels: 0, has_video: true, sample_rate: 0})
-    .mockResolvedValueOnce('/render.mp4');
+    .mockResolvedValueOnce(['/render.mp4']).mockResolvedValueOnce(['/render.mp4']);
   const initial = useProjectStore.getState();
   await review(true, speed);
   fireEvent.click(button('otio.report'));
@@ -83,12 +83,13 @@ it.each([.25, 1.5, 2])('reviews and returns %d× after consent in one undo step'
   fireEvent.click(screen.getByLabelText('otio.allowSpeed'));
   fireEvent.click(button('otio.apply'));
   await screen.findByText('otio.done');
-  expect(invoke.mock.calls.map(args => args[0])).toEqual(['probe_media', 'retime_media_asset']);
+  expect(invoke.mock.calls.map(args => args[0])).toEqual(['probe_media', 'otio_picture_assets']);
   fireEvent.click(button('delivery.reviewCuts'));
   fireEvent.click(button('delivery.saveCuts'));
   expect(saveText.mock.calls[1][0]).toContain('file:///render.mp4');
   fireEvent.click(screen.getByLabelText('otio.originalPictureSpeed'));
   fireEvent.click(await screen.findByRole('button', {name: 'delivery.saveCuts'}));
+  expect(invoke.mock.calls[2][1].existing).toEqual(['/render.mp4']);
   const result = JSON.parse(saveText.mock.calls[2][0]).tracks.children[0].children[0];
   expect(result.effects[0].time_scalar).toBe(speed);
   expect(result.media_reference.target_url).toBe('file:///picked.avi');
