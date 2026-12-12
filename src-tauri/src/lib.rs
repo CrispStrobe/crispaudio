@@ -200,6 +200,8 @@ pub fn run() {
             #[cfg(desktop)]
             commands::selective::begin_selective_aaf,
             #[cfg(desktop)]
+            commands::selective::begin_selective_portable,
+            #[cfg(desktop)]
             commands::selective::write_selective_aaf,
             #[cfg(desktop)]
             commands::selective::finish_selective_aaf,

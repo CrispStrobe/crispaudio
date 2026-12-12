@@ -57,6 +57,7 @@ jobs:
       - run: python3 scripts/verify-otio-speed.py
       - run: python3 scripts/verify-selective-otioz.py
       - run: python3 scripts/verify-selective-aaf.py aaf/target/debug/examples/selective aaf/target/debug/examples/exchange
+      - run: python3 scripts/verify-selective-portable.py aaf/target/debug/examples/selective
       - run: python3 scripts/verify-otioz.py --near-limit --native aaf/target/debug/examples/otioz
       - run: node scripts/verify-otioz-zip64.mjs --native aaf/target/debug/examples/otioz
       - run: python3 scripts/verify-linked-otioz.py --native aaf/target/debug/examples/otioz
@@ -79,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
@@ -95,12 +96,17 @@ jobs:
       - run: npm ci
       - run: python3 -m pip install opentimelineio==0.18.1 playwright==1.62.0 pyaaf2==1.7.1
       - run: python3 -m playwright install chromium --only-shell
-      # Reuse the temporary space across all three large transactions.
+      # Run sequentially so each large transaction releases its scratch space.
       - run: cargo test --release --locked --manifest-path aaf/Cargo.toml --lib publishes_four_gib_rf64 -- --ignored
       - run: cargo build --release --locked --manifest-path aaf/Cargo.toml --example otioz --example exchange
       - run: python3 scripts/verify-linked-otioz.py --large --native aaf/target/release/examples/otioz
       - run: cargo build --release --locked --manifest-path scripts/craft-aaf-probe/Cargo.toml --target-dir media/target-cli/craft-aaf
       - run: python3 scripts/verify-large-aaf.py aaf/target/release/examples/exchange --craft media/target-cli/craft-aaf/release/crispaudio-craft-qualification --link
+      - name: Extract all 8 GiB of PCM and reopen the linked three-track project
+        run: >-
+          python3 scripts/verify-large-aaf.py aaf/target/release/examples/exchange
+          --craft media/target-cli/craft-aaf/release/crispaudio-craft-qualification
+          --eight-gib --link
 
   native-aaf:
     name: Linked PCM AAF cross-readers

@@ -16,7 +16,8 @@ import {invoke} from '@tauri-apps/api/core';
 import {open} from '../../lib/nativeDialog';
 import {aafFolderPath, aafWarnings, fromAaf, toAaf, validAafFolder, type AafEdit, type AafLevels} from '../../lib/interchange/aaf';
 import {reviewSelectiveAaf, type SelectiveAaf} from '../../lib/interchange/selectiveAaf';
-import {SelectiveAafControls} from './SelectiveAafControls';
+import {reviewSelectivePortable, type SelectivePortable} from '../../lib/interchange/selectivePortable';
+import {SelectiveFolderControls} from './SelectiveFolderControls';
 import {largeExtractedAaf, linkExtractedAaf, type ExtractedAaf} from '../../lib/interchange/linkExtractedAaf';
 import {AafLevelOptions} from './AafLevelOptions';
 import {AafExportControls, type AafDelivery} from './AafExportControls';
@@ -47,6 +48,8 @@ import { formatTimecode } from '../../lib/interchange/xmemlTime';
 
 type XmlFormat = 'xmeml' | 'fcpxml';
 type ExportFormat = ProcessingFormat;
+const portableFormat = (format: ExportFormat) =>
+  format === 'Clip.1' || format === 'Clip.2' || format === 'fcpxml' || format === 'xmeml';
 type Sequences = {format: XmlFormat; names: string[]; read: (index: number) => CutTimeline};
 interface ExportReview {
   archive?: OtiozReview;
@@ -61,6 +64,7 @@ interface ExportReview {
   clips: number;
   markers: number;
   aaf?: {edit: AafEdit; signal: AbortSignal; id: string; processed?: SelectiveAaf};
+  folder?: {review: SelectivePortable; signal: AbortSignal; id: string};
   pictureTrack?: string;
   reels?: ReturnType<typeof writeEdl>['reels'];
 }
@@ -598,8 +602,17 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       start: project.sequenceStartSeconds ?? 0,
     };
     try {
-      const xml = format === 'xmeml' ? projectCuts(project, sources, language, 'xmeml') : undefined;
-      setProcessing(processingReview(project, format, language, mode, originals, xml));
+      // A failed ordinary XML projection must still allow the user to
+      // request the independent audio-only render and its own validation.
+      let xml: CutTimeline | undefined;
+      let projectionError: unknown;
+      if (format === 'xmeml') {
+        try { xml = projectCuts(project, sources, language, 'xmeml'); }
+        catch (error) { projectionError = error; }
+      }
+      const analysis = processingReview(project, format, language, mode, originals, xml);
+      setProcessing(!desktop && portableFormat(format) ? {...analysis, canRender: false} : analysis);
+      if (projectionError && !render) throw projectionError;
       if (originals) {
         setBusy(true);
         await verifySpeedExport(project, sources, token.signal);
@@ -642,6 +655,14 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           pictureTrack: track.name, clips: track.clips.length, markers: 0});
       } else if (format === 'hierarchy') {
         setOutput({...summary, ...writeFcpxmlHierarchy(project, sources, language)});
+      } else if (desktop && render && portableFormat(format)) {
+        const result = reviewSelectivePortable(project, sources, format, language, token.signal);
+        const {name, tracks, clips, markers} = result;
+        const warnings = [t('otio.portableRenderPrivacy'),
+          t(result.format === 'otio' ? 'otio.portableRenderOtio' : 'otio.portableRenderXml'),
+          ...result.warnings, ...(result.speed ? [t('otio.aafRenderSpeed')] : [])];
+        setOutput({...summary, name, tracks, clips, markers, text: '', warnings,
+          folder: {review: result, signal: token.signal, id: crypto.randomUUID()}});
       } else if (format === 'xmeml' || format === 'fcpxml') {
         const cuts = xml ?? projectCuts(project, sources, language);
         const write = format === 'xmeml' ? writeXmeml : writeFcpxml;
@@ -705,18 +726,27 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   }
 
   const processed = output?.aaf?.processed;
-  const renderHistory = output?.archive?.renders ?? processed?.renders;
+  const folder = output?.folder;
+  const pair = folder?.review;
+  const renderHistory = output?.archive?.renders ?? processed?.renders ?? pair?.renders;
+  const renderNote = t(schema === 'aaf' ? 'otio.aafRenderNote'
+    : portableFormat(schema) ? 'otio.portableRenderNote' : 'otio.selectiveNote');
   function report() {
     if (!output && !cuts) return;
     const details = output ? {
-      direction: 'export', format: processed ? 'Selective PCM AAF' : delivery?.embedded ? 'Embedded PCM AAF' : formats[schema][0], sequence: output.name,
+      direction: 'export', format: processed ? 'Selective PCM AAF' : pair ? 'Selective ' + formats[schema][0]
+        : delivery?.embedded ? 'Embedded PCM AAF' : formats[schema][0], sequence: output.name,
       originalSpeed: hasSpeed ? originalSpeed : undefined,
-      audioProcessing: processing?.findings.length ? (renderHistory
-        ? {beforeRendering: processing.findings, renders: renderHistory}
-        : {findings: processing.findings}) : undefined,
+      audioProcessing: renderHistory ? {beforeRendering: processing?.findings, renders: renderHistory}
+        : processing?.findings.length ? {findings: processing.findings} : undefined,
       otioz: output.archive && {bytes: output.archive.size, zip64: output.archive.zip64, files: output.archive.files,
         fullRecordings: true, sampleFormat: 'float32', warning: t('otio.otiozPrivacy')},
-      renderedWavs: !output.archive && !processed && !originalSpeed && renders.length ? renders.map(r => r.name) : undefined,
+      portableDelivery: pair && {
+        timeline: 'Timeline.' + pair.extension, originals: 'Originals.' + pair.extension, originalTracks: pair.originalTracks,
+        files: pair.files, handles: pair.handles, wavBytes: pair.size, fullRecordings: true, sampleFormat: 'pcm32',
+        history: 'processing.json', references: pair.format === 'otio' ? 'relative' : 'absolute', warning: renderNote,
+      },
+      renderedWavs: !output.archive && !processed && !pair && !originalSpeed && renders.length ? renders.map(r => r.name) : undefined,
       aaf: output.aaf?.edit,
       aafLevels: output.aaf ? aafLevels : undefined,
       aafDelivery: processed ? {
@@ -962,7 +992,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     {archiveProgress !== undefined ? <label className="block" role="status">
       {t(extracted ? 'otio.aafLinkChecking' : 'otio.otiozChecking')} · {Math.floor(archiveProgress * 100)}%
       <progress className="block w-full" value={archiveProgress}/>
-    </label> : busy && !portable && !publishing && <p role="status">{t(output?.archive ? 'otio.otiozPacking' : 'otio.reading')}</p>}
+    </label> : busy && !portable && !folder && !processed && !publishing && <p role="status">{t(output?.archive ? 'otio.otiozPacking' : 'otio.reading')}</p>}
     {exporting && <>
       <label className="flex flex-wrap items-center gap-2">{t('otio.schema')}
         <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" disabled={busy} value={schema}
@@ -995,12 +1025,12 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           onChange={e => void preview(schema, undefined, undefined, e.target.checked)}/>{t('otio.originalSpeed')}
       </label>}
       {processing && <ProcessingReview key={[schema, aafLevels, originalSpeed, selective].join('-')}
-        analysis={processing} aaf={schema === 'aaf'} rendered={renderHistory} disabled={busy} selected={selective}
+        analysis={processing} note={renderNote} rendered={renderHistory} disabled={busy} selected={selective}
         onChange={value => void preview(schema, undefined, aafLevels, false, value)}/>}
       {!originalSpeed && !selective && schema !== 'otioz1' && schema !== 'otioz2' && schema !== 'edl' && renders.length > 0 && renderSession &&
         <RenderedWavs assets={renders} disabled={busy} signal={renderSession.signal}
           setBusy={setBusy} onError={() => setError(t('otio.saveError'))}/>}
-      {!output?.aaf && <p>{t(originalSpeed && (schema === 'otioz1' || schema === 'otioz2')
+      {!output?.aaf && !(selective && portableFormat(schema)) && <p>{t(originalSpeed && (schema === 'otioz1' || schema === 'otioz2')
         ? 'otio.otiozOriginal' : formats[schema][2])}</p>}
     </>}
     {output && <>
@@ -1022,7 +1052,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     </>}
     {output?.archive && <OtiozControls key={output.archive.id} review={output.archive} desktop={desktop}
       name={filename(output.name)} busy={busy} setBusy={setBusy} setPublishing={setPublishing}/>}
-    {output?.aaf && processed && <SelectiveAafControls key={output.aaf.id} review={processed}
+    {output && folder && <SelectiveFolderControls key={folder.id} review={folder.review}
+      signal={folder.signal} name={filename(output.name)} busy={busy} setBusy={setBusy} setPublishing={setPublishing}/>}
+    {output?.aaf && processed && <SelectiveFolderControls key={output.aaf.id} review={processed}
       signal={output.aaf.signal} name={filename(output.name)} busy={busy} setBusy={setBusy} setPublishing={setPublishing}/>}
     {output?.aaf && !processed && <AafExportControls key={output.aaf.id} edit={output.aaf.edit}
       signal={output.aaf.signal} name={filename(output.name)} busy={busy} setBusy={setBusy}
@@ -1033,7 +1065,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       <button className="timeline-tool" disabled={publishing} onClick={reset}>{t('common.cancel')}</button>
       {(output || review) && <button className="timeline-tool" disabled={busy || invalidClock} onClick={report}>{t('otio.report')}</button>}
       {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || missing > 0 || (speeds.length > 0 && !allowSpeed)} onClick={apply}>{t('otio.apply')}</button>}
-      {output && !output.aaf && !output.archive && <button className="timeline-tool" disabled={busy}
+      {output && !output.aaf && !output.archive && !folder && <button className="timeline-tool" disabled={busy}
         onClick={() => save(output.text, output.name, formats[schema][1])}>
         {t(formats[schema][3])}
       </button>}

@@ -1,11 +1,13 @@
-//! Two linked AAF compositions share numbered PCM32 WAVs. Rendered and dry
+//! Two AAF or portable edits share numbered PCM32 WAVs. Rendered and dry
 //! material live in separate edits so opening one never sums them together.
 //! No locator from either edit or the history is used as a filesystem path.
 use super::*;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 
+mod text;
 pub use super::transfer::BLOCK;
+pub use text::{Format, Portable, WaveSpec};
 pub type Queue = transfer::Queue<Stage>;
 pub type Reservation = transfer::Reservation<Stage>;
 
@@ -94,6 +96,7 @@ struct Render {
     start: u64,
     length: u64,
     tail_frames: u64,
+    padding_frames: Option<u64>,
     inputs: Vec<Input>,
 }
 
@@ -169,6 +172,7 @@ fn validate(history: &str, timeline: &Composition, originals: &Composition) -> R
                 _ => false,
             } && item.start == clip.start
                 && item.length == clip.length
+                && item.padding_frames.is_none()
                 && item.tail_frames < item.length
                 && item.inputs.iter().any(|i| !i.clips.is_empty()),
         )?;
@@ -201,14 +205,18 @@ fn validate(history: &str, timeline: &Composition, originals: &Composition) -> R
     check(rendered.is_empty() && used == expected)
 }
 
+enum Edits {
+    Aaf(Box<(Composition, Composition)>),
+    Text(text::Pair),
+}
+
 pub struct Stage {
     // Close pending output before removing the directory on Windows.
     file: Option<File>,
     dir: tempfile::TempDir,
     output: PathBuf,
     parent: PathBuf,
-    timeline: Composition,
-    originals: Composition,
+    edits: Edits,
     history: String,
     waves: Vec<Wave>,
     hashes: Vec<String>,
@@ -218,12 +226,16 @@ pub struct Stage {
 
 impl Stage {
     fn open(output: PathBuf, edit: Edit, originals: Edit, history: String) -> Result<Self> {
-        let parent = destination(&output)?;
         let mut media = BTreeMap::new();
         let timeline = Composition::bind(edit, &output, &mut media)?;
         let originals = Composition::bind(originals, &output, &mut media)?;
         check(media.keys().copied().eq(1..=media.len()))?;
-        let waves: Vec<_> = media.into_values().collect();
+        let edits = Edits::Aaf(Box::new((timeline, originals)));
+        Self::create(output, edits, history, media.into_values().collect())
+    }
+
+    fn create(output: PathBuf, edits: Edits, history: String, waves: Vec<Wave>) -> Result<Self> {
+        let parent = destination(&output)?;
         let mut bytes = 0;
         for wave in &waves {
             bytes += wave.bytes();
@@ -231,7 +243,10 @@ impl Stage {
                 return Err(ErrorKind::FileTooLarge.into());
             }
         }
-        validate(&history, &timeline, &originals)?;
+        match &edits {
+            Edits::Aaf(pair) => validate(&history, &pair.0, &pair.1)?,
+            Edits::Text(pair) => bytes += pair.bytes(),
+        }
         let dir = staging(&parent, bytes + history.len() as u64)?;
         fs::create_dir(dir.path().join("media"))?;
         Ok(Self {
@@ -239,8 +254,7 @@ impl Stage {
             dir,
             output,
             parent,
-            timeline,
-            originals,
+            edits,
             history,
             waves,
             hashes: Vec::new(),
@@ -258,6 +272,9 @@ impl Stage {
         let wave = self.waves.get(n - 1).ok_or_else(invalid)?;
         let end = self.offset + bytes.len() as u64;
         check(end <= wave.bytes() && end >= 44 && (end - 44).is_multiple_of(wave.stride() as u64))?;
+        if let Edits::Text(pair) = &self.edits {
+            pair.check_padding(n, wave, end, bytes)?;
+        }
         if self.offset == 0 {
             check(bytes.starts_with(&wave.header()))?;
             self.file = Some(File::create_new(path(self.dir.path(), n))?);
@@ -285,8 +302,13 @@ impl Stage {
             let (len, actual) = portable::digest(&path(stage, i + 1), cancelled)?;
             check(len == self.waves[i].bytes() && &actual == hash)?;
         }
-        self.timeline.write(stage, "Timeline.aaf", cancelled)?;
-        self.originals.write(stage, "Originals.aaf", cancelled)?;
+        match &self.edits {
+            Edits::Aaf(pair) => {
+                pair.0.write(stage, "Timeline.aaf", cancelled)?;
+                pair.1.write(stage, "Originals.aaf", cancelled)?;
+            }
+            Edits::Text(pair) => pair.write(stage, cancelled)?,
+        }
         let sidecar = stage.join("processing.json");
         save(&sidecar, self.history.as_bytes())?;
         check(load(&sidecar)? == self.history.as_bytes())
@@ -298,6 +320,10 @@ impl Stage {
 }
 
 impl Reservation {
+    pub fn open_portable(self, output: PathBuf, request: Portable) -> Result<String> {
+        self.start(request.stage(output))
+    }
+
     pub fn open(
         self,
         output: PathBuf,

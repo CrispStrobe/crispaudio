@@ -31,6 +31,7 @@ export function projectCuts(
   project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de' = 'en',
   profile: 'flat' | 'xmeml' | 'edl' = 'flat', originalSpeed = false,
   generated?: ReadonlyMap<string, Pick<AudioSource, 'name' | 'filePath' | 'duration' | 'sampleRate' | 'channels'>>,
+  separateOriginals = false,
 ): CutTimeline {
   const message = (en: string, de: string) => language === 'de' ? de : en;
   const fps = project.frameRate ?? 25;
@@ -44,6 +45,9 @@ export function projectCuts(
   const warnings = new Set([profile === 'edl' ? message(
     'Only cuts and supported picture dissolves on the selected lane transfer. Audio, other lanes, markers, titles, effects, compositing and retiming are omitted.',
     'Nur Schnitte und unterstützte Bildüberblendungen der gewählten Spur werden übertragen. Ton, andere Spuren, Marker, Titel, Effekte, Bildkomposition und Tempoänderungen entfallen.',
+  ) : separateOriginals ? message(
+    'Play Timeline and Originals separately. Originals keeps the trims without live effects or routing. Take comps and transcripts are omitted.',
+    'Timeline und Originals getrennt abspielen. Originals enthält die Schnitte ohne Live-Effekte und Signalwege. Take-Auswahl und Transkripte entfallen.',
   ) : generated?.size ? message(
     'The render WAVs include the selected effects and routing. Original tracks contain full recordings. Check their mute switches in the receiving editor to avoid doubled audio. Take comps and transcripts are omitted.',
     'Die Render-WAVs enthalten die gewählten Effekte und Signalwege. Die Originalspuren enthalten vollständige Aufnahmen. Stummschaltung im Zielprogramm prüfen, um doppelten Ton zu vermeiden. Take-Auswahl und Transkripte entfallen.',
@@ -69,11 +73,15 @@ export function projectCuts(
     else warnings.add(message('Additional warnings omitted.', 'Weitere Hinweise ausgeblendet.'));
   };
   if (profile !== 'edl') {
-    if (profile === 'xmeml') warn(message(
+    if (separateOriginals && profile === 'xmeml') warn(message(
+      'Timeline renders fades. Originals preserves compatible linear crossfades.',
+      'Timeline rendert Blenden. Originals erhält kompatible lineare Überblendungen.',
+    ));
+    else if (profile === 'xmeml') warn(message(
       'Only picture dissolves and matching linear audio crossfades transfer as transitions.',
       'Nur Bildüberblendungen und passende lineare Audioüberblendungen werden als Übergänge übernommen.',
     ));
-    else warn(message('Picture transitions and transition links are omitted. Check overlapping clips.',
+    else if (!separateOriginals) warn(message('Picture transitions and transition links are omitted. Check overlapping clips.',
       'Bildübergänge und Übergangsverknüpfungen entfallen. Überlappende Clips prüfen.'));
     for (const t of project.tracks) {
       if (t.kind === 'bus') continue;

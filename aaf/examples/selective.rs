@@ -1,7 +1,7 @@
 //! Replay a frontend manifest and sibling media/ through the desktop queue.
 //! selective <manifest.json> <absolute-new-output-folder>
 use crispaudio_aaf::{
-    package::selective::{Queue, BLOCK},
+    package::selective::{Portable, Queue, BLOCK},
     Edit,
 };
 use serde::Deserialize;
@@ -12,10 +12,14 @@ use std::{
 };
 
 #[derive(Deserialize)]
-struct Replay {
-    edit: Edit,
-    originals: Edit,
-    history: String,
+#[serde(untagged)]
+enum Replay {
+    Aaf {
+        edit: Edit,
+        originals: Edit,
+        history: String,
+    },
+    Portable(Portable),
 }
 
 fn main() -> io::Result<()> {
@@ -28,10 +32,15 @@ fn main() -> io::Result<()> {
         .ok_or(ErrorKind::InvalidInput)?
         .join("media");
     let queue = Queue::default();
-    let token =
-        queue
-            .reserve("main")?
-            .open(output, request.edit, request.originals, request.history)?;
+    let job = queue.reserve("main")?;
+    let token = match request {
+        Replay::Aaf {
+            edit,
+            originals,
+            history,
+        } => job.open(output, edit, originals, history)?,
+        Replay::Portable(request) => job.open_portable(output, request)?,
+    };
     let mut block = vec![0; BLOCK];
     for n in 1..=1024 {
         let path = media.join(format!("{n:04}.wav"));

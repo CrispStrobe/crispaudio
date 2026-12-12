@@ -3,19 +3,22 @@ import {useTranslation} from 'react-i18next';
 import {open} from '../../lib/nativeDialog';
 import {aafFolderPath, validAafFolder} from '../../lib/interchange/aaf';
 import {saveSelectiveAaf, type SelectiveAaf} from '../../lib/interchange/selectiveAaf';
+import {saveSelectivePortable, type SelectivePortable} from '../../lib/interchange/selectivePortable';
 
 const rows = 12;
 const messages = new Set(['otio.aafSpace', 'otio.aafExists', 'otio.aafCancelled',
   'otio.aafRenderSource', 'otio.aafRenderPeak', 'otio.otiozChanged']);
 
-export function SelectiveAafControls({review, name, signal, busy, setBusy, setPublishing}: {
-  review: SelectiveAaf; name: string; signal: AbortSignal; busy: boolean;
+export function SelectiveFolderControls({review, name, signal, busy, setBusy, setPublishing}: {
+  review: SelectiveAaf | SelectivePortable; name: string; signal: AbortSignal; busy: boolean;
   setBusy: (value: boolean) => void; setPublishing: (value: boolean) => void;
 }) {
   const {t, i18n} = useTranslation();
+  const aaf = 'edit' in review;
+  const extension = aaf ? 'aaf' : review.extension;
   const [first, setFirst] = useState(0);
   const [approved, setApproved] = useState(false);
-  const [folder, setFolder] = useState(name + '-AAF');
+  const [folder, setFolder] = useState(name + '-' + (aaf ? 'AAF' : review.format.toUpperCase()));
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [verification, setVerification] = useState<AbortController>();
@@ -32,19 +35,22 @@ export function SelectiveAafControls({review, name, signal, busy, setBusy, setPu
     const abort = () => controller.abort();
     signal.addEventListener('abort', abort, {once: true});
     try {
-      const parent = await open({directory: true, multiple: false, title: t('otio.aafParent')});
+      const parent = await open({directory: true, multiple: false, title: t(aaf ? 'otio.aafParent' : 'otio.portableParent')});
       if (typeof parent !== 'string' || signal.aborted) return;
       const output = aafFolderPath(parent, folder);
       setProgress(0);
-      await saveSelectiveAaf(output, review, controller.signal, () => {
+      const verifying = () => {
         setPublishing(true);
         setVerification(controller);
-      }, setProgress);
+      };
+      if (aaf) await saveSelectiveAaf(output, review, controller.signal, verifying, setProgress);
+      else await saveSelectivePortable(output, review, controller.signal, verifying, setProgress);
       if (!signal.aborted) setSaved(output);
     } catch (error) {
       const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
       if (!signal.aborted) setError(controller.signal.aborted ? 'otio.aafCancelled'
-        : messages.has(message) ? message : 'otio.aafRenderError');
+        : message === 'otio.aafSpace' ? 'otio.portableSpace' : messages.has(message) ? message
+        : aaf ? 'otio.aafRenderError' : 'otio.portableRenderError');
     } finally {
       signal.removeEventListener('abort', abort);
       if (!signal.aborted) {
@@ -57,8 +63,9 @@ export function SelectiveAafControls({review, name, signal, busy, setBusy, setPu
     }
   }
   return <div className="space-y-2 rounded border border-gray-700 p-2">
-    <p className="font-medium tabular-nums">{t('otio.aafRenderSummary', {
-      printed: review.edit.tracks.length, originals: review.originals.tracks.length,
+    <p className="break-words font-medium tabular-nums">{t('otio.renderFolderSummary', {
+      extension, printed: aaf ? review.edit.tracks.length : review.tracks,
+      originals: aaf ? review.originals.tracks.length : review.originalTracks,
       files: review.files.length, bytes: count.format(review.size),
     })}</p>
     <ul className="max-h-44 overflow-y-auto break-words text-sm tabular-nums" tabIndex={0}>
@@ -71,7 +78,7 @@ export function SelectiveAafControls({review, name, signal, busy, setBusy, setPu
       </li>)}
     </ul>
     <details>
-      <summary className="min-h-11 cursor-pointer content-center">Originals.aaf · {t('otio.aafRenderHandles')}</summary>
+      <summary className="min-h-11 cursor-pointer content-center">Originals.{extension} · {t('otio.aafRenderHandles')}</summary>
       <ol className="max-h-44 overflow-y-auto break-words text-sm tabular-nums" tabIndex={0}>
         {review.handles.slice(first, first + rows).map((h, i) => <li key={i} className="py-1">
           {t('otio.processingLocation', {track: h.track})} · {h.name} · {h.file} · {h.rate} Hz
@@ -96,9 +103,9 @@ export function SelectiveAafControls({review, name, signal, busy, setBusy, setPu
         onChange={e => setApproved(e.target.checked)}/>{t('otio.otiozConfirm')}
     </label>
     <button className="timeline-tool" disabled={!valid || !approved || busy}
-      onClick={() => void save()}>{t('otio.aafRenderSave')}</button>
+      onClick={() => void save()}>{t(aaf ? 'otio.aafRenderSave' : 'otio.portableRenderSave')}</button>
     {progress !== undefined && <label className="block" role="status">
-      {t(progress < 1 ? 'otio.aafRenderWriting' : 'otio.aafRenderFinishing')} · {Math.floor(progress * 100)}%
+      {t(progress < 1 ? 'otio.aafRenderWriting' : 'otio.renderFolderFinishing')} · {Math.floor(progress * 100)}%
       <progress className="block w-full" value={progress}/>
     </label>}
     {verification && <button className="timeline-tool" disabled={stopping}

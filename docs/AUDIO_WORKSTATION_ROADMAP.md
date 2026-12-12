@@ -173,8 +173,10 @@ the edits after relocation without duplicating the media.
 implementations. Delivery also includes [ALE logging](DELIVERY.md#avid-ale-media-logs)
 and [Premiere cut review](DELIVERY.md#review-premiere-cuts) with optional
 recursive expansion of eligible child timelines. Render references remain
-available for nests and stills. Keep real DAW and editor returns, desktop
-picker and relocation checks, OMF 2, pan mapping and selective XML rendering open.
+available for nests and stills. [Selective XML and loose OTIO](DELIVERY.md#render-affected-audio-for-xml-and-loose-otio)
+share full recordings between separate processed and editable timelines.
+Keep real DAW and editor returns, desktop picker and relocation checks,
+OMF 2, native keyframes and pan mapping open.
 
 - Searchable local file/region browser with cancellable audition; portable session
   templates; project snapshots/version comparison and useful navigation.

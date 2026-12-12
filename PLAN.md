@@ -1,6 +1,6 @@
 # CrispAudio — Active roadmap
 
-Updated 2026-12-11. The October audio plan remains active. The December
+Updated 2026-12-12. The October audio plan remains active. The December
 interchange work extends session delivery and M8.
 
 ## Video and audio timeline interchange
@@ -106,8 +106,18 @@ and recovery v5.
   writes separate processed and editable AAFs with shared WAVs, complete
   handles and processing history. [Check](scripts/verify-selective-aaf.py)
   both fader modes and compare the returned audio including tails.
-  Portable XML and loose OTIO renders, IX-09e gain mappings and
-  commercial AAF round trips remain open.
+- **IX-09d.5a–c** · [Selective portable edits](docs/DELIVERY.md#render-affected-audio-for-xml-and-loose-otio)
+  now support FCPXML, xmeml and both loose OTIO schemas on desktop.
+  [Native publication and return checks](scripts/verify-selective-portable.py)
+  cover shared media, dry trims and effect tails across all four profiles.
+- **IX-09e.1** · The processed XML timeline folds compatible static track
+  volume into editable clip gains. Gain automation still uses stereo renders.
+  Next test destination-native keyframes, steps and interpolation against
+  a reference mix. Keep commercial import, listening and return checks open.
+- **IX-06f.5** · The large-delivery job includes the [full 8 GiB extraction
+  and linked reopen](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions).
+  Distinguish a completed run from the earlier readback-only measurement.
+  Physical storage, native pickers and workstation qualification remain open.
 
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.

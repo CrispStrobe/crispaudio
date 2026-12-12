@@ -140,8 +140,13 @@ The three largest runs and the linked rerun of the first case rejected a bad loc
 nonzero lock contents, duplicate FAT references and a missing DIFAT
 extension. Independent hashes caught substituted PCM. The [8 GiB
 allocation test](../aaf/src/compound/tests.rs) uses implicit zero sectors.
-Full-capacity extraction, dense edits, interrupted physical drives and
-commercial workstation returns still need qualification.
+The table records the original measurements. For IX-06f.5, the
+[large-delivery job](../.github/workflows/ci.yml) now also requests
+`--eight-gib --link`. Count this check as passed only with a completed
+run showing 8,589,934,592 scanned PCM bytes, the three verified WAVs
+and successful linked project reopening. Allow 17 GiB of temporary space.
+Dense edits, interrupted physical drives and commercial workstation
+returns still need qualification.
 
 **IX-06f.4 · Linked reopening.** During byte comparison the
 [extractor](../aaf/src/package/extract.rs) can also compute

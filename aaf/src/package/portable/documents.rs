@@ -24,6 +24,11 @@ struct Links {
 }
 
 impl Links {
+    fn bind(&mut self, url: &str) -> Result<String> {
+        let i = self.resolve(url)?;
+        Ok(self.urls[i].clone())
+    }
+
     fn resolve(&mut self, url: &str) -> Result<usize> {
         check(
             url.starts_with("file:///")
@@ -97,11 +102,11 @@ impl Collection {
         };
         checkpoint(&cancelled)?;
         if let Some(text) = docs.otio {
-            self.add("edit.otio", otio(&text, &mut links)?)?;
+            self.add("edit.otio", otio(&text, |url| links.bind(url))?)?;
         }
         checkpoint(&cancelled)?;
         if let Some(text) = docs.fcpxml {
-            self.add("edit.fcpxml", fcpxml(&text, &mut links)?)?;
+            self.add("edit.fcpxml", fcpxml(&text, |url| links.bind(url))?)?;
         }
         if let Some(mut edit) = docs.aaf {
             edit.prepare_export()?;
@@ -127,7 +132,10 @@ impl Collection {
     }
 }
 
-fn otio(text: &str, links: &mut Links) -> Result<Vec<u8>> {
+pub(in crate::package) fn otio(
+    text: &str,
+    mut bind: impl FnMut(&str) -> Result<String>,
+) -> Result<Vec<u8>> {
     check(text.len() as u64 <= TEXT_LIMIT)?;
     let mut doc: Value = serde_json::from_str(text)?;
     check(doc["OTIO_SCHEMA"] == "Timeline.1" && doc["tracks"]["OTIO_SCHEMA"] == "Stack.1")?;
@@ -157,8 +165,8 @@ fn otio(text: &str, links: &mut Links) -> Result<Vec<u8>> {
                 &mut item["media_references"]["DEFAULT_MEDIA"]
             };
             check(reference["OTIO_SCHEMA"] == "ExternalReference.1")?;
-            let i = links.resolve(reference["target_url"].as_str().ok_or_else(invalid)?)?;
-            reference["target_url"] = Value::String(links.urls[i].clone());
+            let url = bind(reference["target_url"].as_str().ok_or_else(invalid)?)?;
+            reference["target_url"] = Value::String(url);
             count += 1;
             check(count <= 10000)?;
         }
@@ -167,7 +175,10 @@ fn otio(text: &str, links: &mut Links) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(&doc)?)
 }
 
-fn fcpxml(text: &str, links: &mut Links) -> Result<Vec<u8>> {
+pub(in crate::package) fn fcpxml(
+    text: &str,
+    mut bind: impl FnMut(&str) -> Result<String>,
+) -> Result<Vec<u8>> {
     check(text.len() as u64 <= TEXT_LIMIT)?;
     let mut reader = Reader::from_str(text);
     let mut out = Writer::new(Vec::new());
@@ -219,7 +230,7 @@ fn fcpxml(text: &str, links: &mut Links) -> Result<Vec<u8>> {
                             let value = attr
                                 .decode_and_unescape_value(reader.decoder())
                                 .map_err(|_| invalid())?;
-                            url = Some(links.resolve(&value)?);
+                            url = Some(bind(&value)?);
                         }
                         b"kind" if media => original = attr.value.as_ref() == b"original-media",
                         _ => check(!media)?,
@@ -230,7 +241,7 @@ fn fcpxml(text: &str, links: &mut Links) -> Result<Vec<u8>> {
                     count += 1;
                     let mut rep = BytesStart::new("media-rep");
                     rep.push_attribute(("kind", "original-media"));
-                    rep.push_attribute(("src", links.urls[url.ok_or_else(invalid)?].as_str()));
+                    rep.push_attribute(("src", url.as_deref().ok_or_else(invalid)?));
                     out.write_event(Event::Empty(rep))?;
                     continue;
                 }
