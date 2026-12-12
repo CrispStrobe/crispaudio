@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 mod documents;
 pub use documents::Documents;
+pub(super) use documents::{fcpxml, otio};
 #[cfg(test)]
 mod tests;
 

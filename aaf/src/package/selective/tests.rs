@@ -355,3 +355,225 @@ fn concurrent_destination_keeps_its_contents_and_retry_succeeds() {
     q.publish(OWNER, &id).unwrap();
     assert!(next.join("Timeline.aaf").is_file());
 }
+
+fn portable_request(format: &str) -> Value {
+    let doc = |file: &str| {
+        let url = format!("file:///__CrispAudio_Package__/{file}");
+        match format {
+            "fcpxml" => format!(
+                r#"<fcpxml><resources><asset id="r1" name="{url}"><media-rep kind="original-media" src="{url}"/></asset></resources><project><sequence><spine><asset-clip ref="r1"/></spine></sequence></project></fcpxml>"#
+            ),
+            "xmeml" => format!(
+                r#"<!DOCTYPE xmeml><xmeml version="5"><sequence><name>A &amp; B</name><file id="f"><name>{url}</name><pathurl>{url}</pathurl></file><file id="f"/></sequence></xmeml>"#
+            ),
+            _ => {
+                let reference = json!({"OTIO_SCHEMA":"ExternalReference.1","target_url":file});
+                let item = if file.ends_with("2.wav") {
+                    json!({"OTIO_SCHEMA":"Clip.1","media_reference":reference})
+                } else {
+                    json!({"OTIO_SCHEMA":"Clip.2","media_references":{"DEFAULT_MEDIA":reference},
+                           "active_media_reference_key":"DEFAULT_MEDIA"})
+                };
+                json!({"OTIO_SCHEMA":"Timeline.1","tracks":{"OTIO_SCHEMA":"Stack.1",
+                    "children":[{"OTIO_SCHEMA":"Track.1","children":[item]}]}})
+                .to_string()
+            }
+        }
+    };
+    json!({
+        "format":format,"timeline":doc("media/0002.wav"),"originals":doc("media/0001.wav"),
+        "history":history().to_string(),
+        "waves":[{"rate":48000,"channels":1,"frames":10},{"rate":48000,"channels":2,"frames":3}]
+    })
+}
+
+fn open_text(q: &Queue, path: &Path, request: Value) -> Result<String> {
+    q.reserve(OWNER)?
+        .open_portable(path.to_path_buf(), serde_json::from_value(request)?)
+}
+
+#[test]
+fn portable_binds_only_xml_locators_and_preserves_relative_otio_in_both_schemas() {
+    let dir = tempfile::tempdir().unwrap();
+    let q = Queue::default();
+    for (format, ext) in [("otio", "otio"), ("xmeml", "xml"), ("fcpxml", "fcpxml")] {
+        let target = dir.path().join(format!("Ä & %2F #{format}"));
+        let request = portable_request(format);
+        let token = open_text(&q, &target, request.clone()).unwrap();
+        // One reservation for all formats, including linked AAF.
+        assert!(q.reserve(OWNER).is_err());
+        send(&q, &token);
+        assert!(!target.exists());
+        q.publish(OWNER, &token).unwrap();
+        assert_eq!(
+            fs::read_to_string(target.join("processing.json")).unwrap(),
+            request["history"]
+        );
+        for (name, n) in [("Originals", 1), ("Timeline", 2)] {
+            assert_eq!(fs::read(path(&target, n)).unwrap(), wav(n));
+            let text = fs::read_to_string(target.join(format!("{name}.{ext}"))).unwrap();
+            if format == "otio" {
+                assert_eq!(text, request[name.to_ascii_lowercase()]);
+                continue;
+            }
+            let url = pcm::local_url(path(&target, n).to_str().unwrap()).unwrap();
+            assert!(url.ends_with(&format!(
+                "%C3%84%20%26%20%252F%20%23{format}/media/{n:04}.wav"
+            )));
+            // A label which happens to match a placeholder stays literal.
+            assert_eq!(text.matches("__CrispAudio_Package__").count(), 1);
+            if format == "xmeml" {
+                assert!(text.contains(&format!("<pathurl>{url}</pathurl>")));
+                assert!(text.contains("A &amp; B"));
+            } else {
+                assert!(text.contains(&format!(r#" src="{url}""#)));
+            }
+        }
+    }
+}
+
+#[test]
+fn portable_rejects_foreign_locators_inconsistent_waves_and_invalid_history_before_staging() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("Refuse");
+    let q = Queue::default();
+    let reject = |request| {
+        assert!(open_text(&q, &target, request).is_err());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    };
+    for format in ["xmeml", "fcpxml", "otio"] {
+        let request = portable_request(format);
+        for url in [
+            "../0002.wav",
+            "file:///home/private",
+            "media/0000.wav",
+            "media/0003.wav",
+            "media/0001.wav",
+        ] {
+            let mut r = request.clone();
+            r["timeline"] = json!(request["timeline"]
+                .as_str()
+                .unwrap()
+                .replace("media/0002.wav", url));
+            reject(r);
+        }
+        for (field, value) in [
+            ("rate", json!(44100)),
+            ("channels", json!(3)),
+            ("frames", json!(u64::MAX)),
+        ] {
+            let mut r = request.clone();
+            r["waves"][1][field] = value;
+            reject(r);
+        }
+        let mut r = request.clone();
+        r["waves"]
+            .as_array_mut()
+            .unwrap()
+            .push(request["waves"][0].clone());
+        reject(r);
+        for (key, value) in [
+            ("mode", json!("mix")),
+            ("start", json!(2)),
+            ("length", json!(2)),
+            ("tailFrames", json!(0)),
+            ("inputs", json!([])),
+        ] {
+            let mut h = history();
+            h["items"][0][key] = value;
+            let mut r = request.clone();
+            r["history"] = json!(h.to_string());
+            reject(r);
+        }
+        let mut h = history();
+        h["items"][0]["inputs"][0]["clips"][0]["sourceOffset"] = json!(9.0 / 48000.0);
+        let mut r = request.clone();
+        r["history"] = json!(h.to_string());
+        reject(r);
+    }
+    let request = portable_request("xmeml");
+    for (from, to) in [
+        ("<pathurl>", "<pathurl>file:///etc/"),
+        ("</pathurl>", "</pathurl><pathurl>other</pathurl>"),
+        ("</pathurl>", "<name>other</name></pathurl>"),
+        (r#"<file id="f"/>"#, r#"<file id="other"/>"#),
+        (
+            "<!DOCTYPE xmeml>",
+            r#"<!DOCTYPE xmeml SYSTEM "file:///other">"#,
+        ),
+    ] {
+        let mut r = request.clone();
+        r["timeline"] = json!(request["timeline"].as_str().unwrap().replace(from, to));
+        reject(r);
+    }
+}
+
+#[test]
+fn only_xmeml_may_pad_a_tail_and_every_padding_sample_must_be_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("Padded");
+    let q = Queue::default();
+    let padded = |format: &str| {
+        let mut r = portable_request(format);
+        let mut h = history();
+        h["items"][0]["paddingFrames"] = json!(2);
+        r["history"] = json!(h.to_string());
+        r["waves"][1]["frames"] = json!(5);
+        r
+    };
+    for format in ["otio", "fcpxml"] {
+        assert!(open_text(&q, &target, padded(format)).is_err());
+    }
+    let mut bytes = wav(2);
+    bytes[4..8].copy_from_slice(&76u32.to_le_bytes());
+    bytes[40..44].copy_from_slice(&40u32.to_le_bytes());
+    bytes.extend([0; 16]);
+    // End of payload and first silent frame share a block.
+    for index in [68, 75, 76, 83] {
+        let token = open_text(&q, &target, padded("xmeml")).unwrap();
+        q.write(OWNER, &token, 1, 0, &wav(1)).unwrap();
+        bytes[index] = 1;
+        assert!(q
+            .write(OWNER, &token, 2, 0, &bytes[..76])
+            .and_then(|_| q.write(OWNER, &token, 2, 76, &bytes[76..]))
+            .is_err());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+        bytes[index] = 0;
+    }
+    let token = open_text(&q, &target, padded("xmeml")).unwrap();
+    q.write(OWNER, &token, 1, 0, &wav(1)).unwrap();
+    q.write(OWNER, &token, 2, 0, &bytes[..76]).unwrap();
+    q.write(OWNER, &token, 2, 76, &bytes[76..]).unwrap();
+    q.publish(OWNER, &token).unwrap();
+    assert_eq!(fs::read(path(&target, 2)).unwrap(), bytes);
+}
+
+#[test]
+fn portable_cancel_tamper_and_racing_destination_never_publish_partial_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("Set");
+    let q = Queue::default();
+    let upload = || {
+        let token = open_text(&q, &target, portable_request("otio")).unwrap();
+        send(&q, &token);
+        token
+    };
+    let id = upload();
+    q.cancel(OWNER, &id);
+    assert!(q.publish(OWNER, &id).is_err());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    let id = upload();
+    let stage = q.take(OWNER, &id).unwrap();
+    let mut bytes = wav(2);
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(path(stage.dir.path(), 2), bytes).unwrap();
+    q.restore(OWNER, &id, Ok(stage)).unwrap();
+    assert!(q.publish(OWNER, &id).is_err());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    let id = upload();
+    fs::create_dir(&target).unwrap();
+    fs::write(target.join("keep"), b"existing").unwrap();
+    assert!(q.publish(OWNER, &id).is_err());
+    assert_eq!(fs::read(target.join("keep")).unwrap(), b"existing");
+    assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+}

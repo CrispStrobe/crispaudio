@@ -1,6 +1,6 @@
 //! One revocable upload per desktop app, scoped to the initiating window.
 use crispaudio_aaf::{
-    package::selective::{Queue, BLOCK},
+    package::selective::{Format, Portable, Queue, Reservation, WaveSpec, BLOCK},
     Edit,
 };
 use std::io;
@@ -38,8 +38,44 @@ pub async fn begin_selective_aaf<R: Runtime>(
     history: String,
     output: String,
 ) -> Result<String, String> {
+    begin(window, transfers, move |job| {
+        job.open(output.into(), edit, originals, history)
+    })
+    .await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn begin_selective_portable<R: Runtime>(
+    window: WebviewWindow<R>,
+    transfers: State<'_, Transfers>,
+    format: Format,
+    timeline: String,
+    originals: String,
+    history: String,
+    waves: Vec<WaveSpec>,
+    output: String,
+) -> Result<String, String> {
+    let documents = Portable {
+        format,
+        timeline,
+        originals,
+        history,
+        waves,
+    };
+    begin(window, transfers, move |job| {
+        job.open_portable(output.into(), documents)
+    })
+    .await
+}
+
+async fn begin<R: Runtime>(
+    window: WebviewWindow<R>,
+    transfers: State<'_, Transfers>,
+    open: impl FnOnce(Reservation) -> io::Result<String> + Send + 'static,
+) -> Result<String, String> {
     let job = transfers.reserve(window.label()).map_err(|_| SAVE)?;
-    let token = blocking(move || job.open(output.into(), edit, originals, history)).await?;
+    let token = blocking(move || open(job)).await?;
     if window
         .app_handle()
         .get_webview_window(window.label())
@@ -155,6 +191,7 @@ mod tests {
             .manage(Transfers::default())
             .invoke_handler(tauri::generate_handler![
                 super::begin_selective_aaf,
+                super::begin_selective_portable,
                 super::write_selective_aaf,
                 super::finish_selective_aaf,
                 super::cancel_selective_aaf
@@ -224,6 +261,47 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(output.join("processing.json")).unwrap(),
             history
+        );
+        std::fs::remove_dir_all(&output).unwrap();
+
+        // Portable documents and AAF share a single owner-scoped upload.
+        let otio = |file: &str| {
+            json!({
+                "OTIO_SCHEMA":"Timeline.1",
+                "tracks":{"OTIO_SCHEMA":"Stack.1","children":[
+                    {"OTIO_SCHEMA":"Track.1","children":[
+                        {"OTIO_SCHEMA":"Clip.1","media_reference":{
+                            "OTIO_SCHEMA":"ExternalReference.1","target_url":file
+                        }}
+                    ]}
+                ]}
+            })
+            .to_string()
+        };
+        let wave = json!({"rate":48000,"channels":1,"frames":1});
+        let token = call(
+            &main,
+            "begin_selective_portable",
+            InvokeBody::Json(json!({
+                "output":output,"format":"otio","timeline":otio("media/0002.wav"),
+                "originals":otio("media/0001.wav"),"history":history,"waves":[wave,wave]
+            })),
+            None,
+        )
+        .unwrap();
+        let id = token.as_str().unwrap();
+        assert!(call(&peer, "finish_selective_aaf", args(&token), None).is_err());
+        for file in ["1", "2"] {
+            call(&main, "write_selective_aaf", pcm(), Some((id, file))).unwrap();
+        }
+        call(&main, "finish_selective_aaf", args(&token), None).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(output.join("Timeline.otio")).unwrap(),
+            otio("media/0002.wav")
+        );
+        assert_eq!(
+            std::fs::read_to_string(output.join("Originals.otio")).unwrap(),
+            otio("media/0001.wav")
         );
         std::fs::remove_dir_all(output).unwrap();
     }
