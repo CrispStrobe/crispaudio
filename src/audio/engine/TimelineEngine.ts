@@ -41,13 +41,15 @@ import { createEQ } from '../effects/Filter';
 // A trim just above an integer frame (e.g. 0.28 × 48000) can play
 // one extra sample in Chromium. Bound an aligned grain on the context
 // clock as well. The stop is upstream of inserts, so their tails survive.
-function startClip(node: AudioBufferSourceNode, hz: number, when: number, offset: number, duration: number) {
+function startClip(node: AudioBufferSourceNode, hz: number, when: number, offset: number, duration: number, recordEnd: number) {
   node.start(when, offset, duration);
   if (!Number.isFinite(hz) || node.buffer?.sampleRate !== hz) return;
   const end = (when + duration) * hz;
+  // A seek or split subtracts two record positions. Its rounding error
+  // depends on those positions even when the context restarts at zero.
   const aligned = (frame: number) => Math.abs(frame - Math.round(frame)) <=
-    8 * Number.EPSILON * Math.max(1, frame);
-  if (aligned(when * hz) && aligned(offset * hz) && aligned(duration * hz))
+    Math.min(.001, 8 * Number.EPSILON * Math.max(1, frame, recordEnd * hz));
+  if (aligned(when * hz) && aligned(offset * hz) && aligned(end))
     node.stop(Math.round(end) / hz);
 }
 
@@ -295,7 +297,7 @@ export class TimelineEngine {
     const output = engine.applyEffects(ctx, gain, clip.effects, undefined, clip.startTime);
     const fade = ctx.createGain(); output.connect(fade);
     engine.applyFade(fade, clip, 0, 0); fade.connect(ctx.destination);
-    startClip(input, ctx.sampleRate, 0, clip.sourceOffset, clip.duration);
+    startClip(input, ctx.sampleRate, 0, clip.sourceOffset, clip.duration, clip.startTime + clip.duration);
     return ctx.startRendering();
   }
 
@@ -503,7 +505,7 @@ export class TimelineEngine {
           const bufSrc = ctx.createBufferSource();
           bufSrc.buffer = source.buffer;
           bufSrc.connect(segGain);
-          startClip(bufSrc, ctx.sampleRate, contextStartTime, bufferOffset, playDuration);
+          startClip(bufSrc, ctx.sampleRate, contextStartTime, bufferOffset, playDuration, segEnd);
           this.activeSources.push(bufSrc);
         }
       }
@@ -692,7 +694,7 @@ export class TimelineEngine {
 
         fadeGain.connect(trackFade);
 
-        startClip(bufSrc, offCtx.sampleRate, scheduleAt, bufferOffset, playDuration);
+        startClip(bufSrc, offCtx.sampleRate, scheduleAt, bufferOffset, playDuration, segEnd);
 
         // Offline rendering has not started: wall-clock yields cannot shift audio.
         // Bound multi-segment setup tasks without delaying inexpensive graphs.
