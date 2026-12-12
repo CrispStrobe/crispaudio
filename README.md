@@ -336,7 +336,10 @@ stems for supported mixes. Export video with captions. In **File → Delivery**,
 import OTIO, [FCP 7 XML](docs/DELIVERY.md#final-cut-pro-7-xml) or
 [modern FCPXML](docs/DELIVERY.md#modern-final-cut-pro-xml) onto new tracks.
 Relink sources and review omissions before exporting OTIO Clip.1/Clip.2,
-xmeml v5 or FCPXML 1.10. The
+xmeml v5 or FCPXML 1.10. For audio-only desktop sessions, [render affected
+audio](docs/DELIVERY.md#render-affected-audio-for-xml-and-loose-otio) to
+deliver the processed timeline and editable originals as two files sharing
+one WAV folder. This includes full recordings and unused passages. The
 [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 distinguishes local tests from pending commercial editor checks. **Review Export** plays the actual saved file and
 shows its audio measurements and file information.

@@ -112,10 +112,11 @@ Only Apply adds tracks.
 
 ## Verification matrix
 
-Local Linux checks on 11 December 2026. Each row covers only the stated path.
+Local Linux checks through 12 December 2026. Each row covers only the stated path.
 
 | Path | Evidence | Remaining limits |
 | --- | --- | --- |
+| IX-09d.5 selective folders | [Four paired returns](../scripts/verify-selective-portable.py) checked 265,440 stereo frames, including tails and XML end silence. | Simulated desktop IPC, real Rust queue. Check commercial playback, relocation and return separately. |
 | IX-09d selective OTIOZ | [Clip.1 and Clip.2](../scripts/verify-selective-otioz.py) compared 132,000 stereo frames across the two returns, including tails. | Export record only. Validate mute and level metadata in each destination. |
 | IX-08f.22 linked input | [ZIP64 + RF64](../scripts/verify-linked-otioz.py) reopened 4,294,970,093 bytes, including project and recovery relink with one selection per operation. | Synthetic sparse file. Test physical devices and larger sessions. |
 | IX-09a audio render | [Chromium offline mixes](../scripts/verify-level-renders.py) cover 12 returns at 44.1, 48 and 96 kHz across both OTIO schemas and both XML formats. Compared 1,504,800 stereo frames with independent equations. Largest error below 1.6 × 10⁻⁷ of full scale locally. | Each reference contains only its format’s supported settings. Commercial playback and renders are open. |
@@ -1317,6 +1318,64 @@ Peak absolute error was 1.49 × 10⁻⁸ with resident sources and separate
 faders, and 2.24 × 10⁻⁸ with linked inputs and combined faders. Verify
 desktop IPC, actual relinking, automation playback and the separate
 editable edit in a receiving DAW before claiming workstation acceptance.
+
+**IX-09d.5a–c · [Selective XML and loose OTIO](DELIVERY.md#render-affected-audio-for-xml-and-loose-otio)**
+
+The [planner](../src/lib/interchange/selectivePortable.ts) reopens both
+documents before consent. It compares clip occurrences by locator, clock,
+start, offset and duration, checking the processed levels as well. The
+[desktop writer](../aaf/src/package/selective/text.rs) binds only XML
+media locators to the destination. Loose OTIO keeps relative links. It
+checks the referenced WAV sets and render history, verifies padding is
+zero, rereads each WAV with SHA-256 and checks both documents and the
+sidecar byte for byte. Only a successful final rename publishes the folder.
+
+**IX-09e.1 · Static faders in selective XML.** A supported product of
+track volume and clip gain becomes a scalar clip control in the processed
+timeline. The processing record lists the original `foldedFaders` by
+one-based logical output lane, before physical stereo expansion. A rendered
+voice starts at unity here because it already includes its own clip gain.
+A ride or an unsupported product requires the full strip. The ordinary
+cut exporter and unprocessed XML keep their existing mappings. Native
+automation and external interpolation remain open.
+
+The [test](../scripts/verify-selective-portable.py) used two full recordings
+at 44.1 and 48 kHz, eight original cuts, two clocks for one WAV, editable
+gain, an automated track, a bus, ducking and a 6,000-sample echo. Both XML
+returns used five renders. Both loose OTIO returns used six. The test
+checked the published WAVs and compared every sample after Apply in
+Chromium. A separate parser checked FCPXML with rational arithmetic.
+OpenTimelineIO read xmeml and both OTIO schemas. See the [recorded
+measurements](evidence/selective-portable.json).
+
+| Return | Input | Stereo frames | Max absolute sample error |
+| --- | --- | ---: | ---: |
+| FCPXML 1.10 | Linked | 67,200 | 2.98 × 10⁻⁸ |
+| xmeml v5 | Resident | 67,200 | 2.98 × 10⁻⁸ |
+| OTIO Clip.1 | Resident | 65,520 | 2.98 × 10⁻⁸ |
+| OTIO Clip.2 | Linked | 65,520 | 2.98 × 10⁻⁸ |
+
+The final 1,680 XML frames were silent. FCPXML extended the storyline.
+xmeml extended the affected WAVs and recorded the extra `paddingFrames`
+separately from the actual `length` and `tailFrames`. No commercial application
+was involved. The production UI check uses a simulated folder picker and
+IPC with the real Rust queue, in English and German at 375 px.
+
+```sh
+cargo build --locked --manifest-path aaf/Cargo.toml --example selective --example exchange --example portable
+python3 scripts/verify-selective-portable.py aaf/target/debug/examples/selective
+npm run build
+AAF_EXCHANGE_NATIVE=aaf/target/debug/examples/exchange python3 scripts/verify-exchange-browser.py
+```
+
+To create a workstation comparison set, add `--examples /path/to/new-folder`
+to the selective portable command. Each subfolder includes `Reference.wav`,
+the pre-export 48 kHz stereo mix in PCM32 with the expected end silence.
+Re-export only Timeline from the other editor at the same rate and extent,
+without normalization. Run `python3 scripts/compare-levels.py Reference.wav returned.wav`
+with the appropriate file paths. Record the application version, pan law,
+channel layout, sample-rate conversion, dither and any reported differences.
+The test signals include full-scale impulses in the unused source handles.
 
 **Further mappings**
 

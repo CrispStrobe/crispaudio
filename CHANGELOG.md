@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Deliver audio-only FCPXML, FCP 7 XML and loose OTIO Clip.1 or Clip.2
+  folders on desktop. Open the processed timeline and editable cuts
+  separately. Review full recordings, source handles and tail lengths
+  before saving. Compatible static XML faders remain editable as clip gain.
+
 - Import modern FCPXML 1.9–1.11 projects and bundle manifests. Export
   FCPXML 1.10 with rational timing, connected sound and picture, roles,
   markers and gaps. Review offline files and separated links before saving.

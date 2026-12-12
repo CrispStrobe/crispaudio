@@ -990,6 +990,53 @@ set master gain to unity. Resolve muted participants in connected groups
 first. Independent muted tracks, picture and markers are omitted. For
 a finished master with master processing, use mixdown.
 
+### Render affected audio for XML and loose OTIO
+
+Use this desktop option for an audio-only project when another editor needs
+both the processed sound and the ability to slip or recut the original takes.
+
+1. In **File → Delivery → Timeline exchange → Review cut exchange**, choose
+   FCPXML 1.10, FCP 7 XML (xmeml v5), OTIO Clip.1 or OTIO Clip.2. Choose one
+   format per folder. Keep the current speed-adjusted copies.
+2. Select **Render affected clips, tracks and routing groups** when the
+   review identifies processing to render. Check the file list, effect tails,
+   gain warnings and **Available handles by clip**. The handle counts use
+   source samples. Render lengths and tails use the project sample rate.
+3. **Anyone receiving the folder can hear unused passages.** Check that you
+   may share the entire recordings. Approve the file list, enter a fresh
+   folder name, choose **Save both edits and media in a new folder** and
+   select its parent. A new review requires fresh approval.
+4. Send the whole folder. Open `Timeline` for playback. Open `Originals`
+   separately to adjust the cuts. Playing both at once doubles shared audio.
+   Both reference the same numbered WAVs in `media/`. Keep `processing.json`
+   with them for the render settings. Keep the native project to change
+   effects, buses and routing.
+
+| Destination | Processed timeline | Editable originals and transfer |
+| --- | --- | --- |
+| FCPXML | Keeps compatible linear edge fades and clip gain. Prints nonlinear or overlapping fades. The storyline can extend to the next picture frame. | Uses the original trims at rational times. The XML contains the destination path. Relink after moving. |
+| FCP 7 XML | Prints fades and clip levels above 3.98109. Pads the end of a rendered tail with silence when necessary. | Preserves eligible matching linear crossfades. Use whole-frame cuts, source offsets and timecodes. For subframe cuts use FCPXML or OTIO. Relink after moving. |
+| Loose OTIO | Prints levels and fades that a reader could ignore in private metadata. Unaffected cuts remain editable. | Keeps compatible gain and automation in CrispAudio metadata. Keep the relative `media/` paths together and relink if requested. |
+
+Both processed XML formats multiply a constant fader into editable clip
+levels when the result fits. A printed clip already includes its input gain.
+A track with gain automation, pan, track effects or an out-of-range product
+becomes one stereo WAV. Connected sends, buses and ducking render together.
+The dry XML retains supported clip controls. Track faders and automation do
+not transfer as live track controls. Check the dry edit's warnings before
+auditioning it, especially where the project was silent.
+
+The folder excludes muted tracks and retains complete current recordings
+from participating tracks. Earlier source revisions are excluded. Clear Solo,
+disable native plug-ins and use a neutral master. Use a full mix for master
+processing or a connected group containing muted tracks. Picture, graphics
+and captions require a different export. Mono and stereo WAVs use signed
+32-bit PCM at 8–192 kHz. Conversion can change low bits. Samples outside
+full scale, including unused passages, stop publication. Each WAV must fit
+standard RIFF. Combined WAVs are limited to 64 GiB, each edit to 512 media
+references and each text file to 8 MiB. The writer checks the staged audio
+and documents before publishing and leaves an existing folder intact.
+
 ### Optional OTIO converter and handles
 
 The separate Python utility can consolidate files with handles. The app

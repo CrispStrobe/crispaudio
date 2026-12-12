@@ -1,5 +1,21 @@
 # Engineering checkpoint and remaining work
 
+### 12 December 2026 · Selective XML and loose OTIO
+
+- Repeat [the paired returns](../scripts/verify-selective-portable.py) after
+  changes to render placement, levels or locators. Verify both documents
+  and all linked WAVs. The [production test](../scripts/verify-exchange-browser.py)
+  needs the exchange, portable and selective examples alongside each other.
+- In Final Cut, Premiere and Resolve, open the processed timeline alone.
+  Compare PCM against a reference, then open the original cuts separately.
+  Check the two uses of one take with distinct clocks, slip handles, fader
+  products, crossfades, echo and trailing silence. Move the folder, relink
+  and export a return with the editor and OS versions recorded.
+- For IX-09e, start with linear automation on a trimmed clip and a step
+  inside a fade. Keep the rendered alternative available until the receiving
+  editor preserves interpolation and endpoint values. Also check the new
+  8 GiB extraction and linked reopen in the large-delivery job.
+
 ### 12 December 2026 · Large and selective AAF
 
 - Reproduce [IX-06f](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
@@ -11,8 +27,7 @@
   compositions separately. Compare tails, routing, gain and slip limits
   on receiving systems, then move the folder and relink. Test cancellation
   and free-space failures on removable media. Record editor and OS versions.
-- Next implement selective portable XML and loose OTIO delivery. Check
-  which level controls survive each round trip before extending IX-09e.
+- The subsequent selective XML and OTIO work is described above.
   OMF 2, Resolve project inspection and external acceptance remain open.
 
 ### 11 December 2026 · Selective OTIOZ and linked archive recovery

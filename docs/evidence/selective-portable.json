@@ -1,0 +1,135 @@
+{
+  "date": "2026-12-12",
+  "profile": [
+    "IX-09d.5a",
+    "IX-09d.5b",
+    "IX-09d.5c",
+    "IX-09e.1 static XML faders"
+  ],
+  "platform": "Linux x86-64, generated signals",
+  "tools": {
+    "chromium": "158.0.8127.0",
+    "playwright": "1.62.0",
+    "opentimelineio": "0.18.1",
+    "otioFcpAdapter": "1.0.0",
+    "node": "24.24.0",
+    "rust": "1.95.0"
+  },
+  "check": "scripts/verify-selective-portable.py",
+  "dryCutsPerEdit": 8,
+  "sourceRatesHz": [
+    44100,
+    48000
+  ],
+  "sampleRateHz": 48000,
+  "referenceFrames": 65520,
+  "tailFrames": 6000,
+  "maximumPermittedAbsoluteError": 1e-06,
+  "comparisons": {
+    "fcpxml": {
+      "independentReader": "ElementTree with rational clock arithmetic",
+      "linkedInput": true,
+      "wavFiles": 7,
+      "renderedFiles": 5,
+      "comparedStereoFrames": 67200,
+      "trailingSilentFrames": 1680,
+      "peakAbsoluteError": 2.9802322387695312e-08,
+      "tailPeak": 0.031687501817941666,
+      "referenceWavSha256": "4786c71c75ebd096344138e2c2977c3af0b37eaa670c6e6539516b4cb00da5f9",
+      "mediaSha256": {
+        "0001.wav": "a2e6cbce5ce5ea4b52563c9f2de10575bca250730d1f443c171a31995538f412",
+        "0002.wav": "17c075ce926c52ee40a70479554a2e6bef1b1f8cba50a18c23402e74a86f092e",
+        "0003.wav": "06433bd7e2060aaec7eb50cabe85c67b1aad1bee26e9cfe7c1be2ee10c2b1523",
+        "0004.wav": "908cc76e56d4d05736c4d0f92e51dc6eec7defd843362ee7ecc8b2afa9e0c54d",
+        "0005.wav": "912c77344985168a8adf06a462fe93475b32350c9bc881dfac508fe347b3392d",
+        "0006.wav": "eeaf08e8c584711f28c4764bf22da10acb2b3ae10d5611cee57a236ae83cff25",
+        "0007.wav": "6ecd282c05bf7f3ae0e6703f4c0faf5845b45cbb46c5dd1a641b985294293d0b"
+      }
+    },
+    "xmeml": {
+      "independentReader": "OpenTimelineIO fcp_xml",
+      "linkedInput": false,
+      "wavFiles": 7,
+      "renderedFiles": 5,
+      "comparedStereoFrames": 67200,
+      "trailingSilentFrames": 1680,
+      "peakAbsoluteError": 2.9802322387695312e-08,
+      "tailPeak": 0.031687501817941666,
+      "referenceWavSha256": "ce9ad9edb0e789703f0e39b4155877d623d8f1d22b7efa2f83a3b0076277041c",
+      "mediaSha256": {
+        "0001.wav": "a2e6cbce5ce5ea4b52563c9f2de10575bca250730d1f443c171a31995538f412",
+        "0002.wav": "17c075ce926c52ee40a70479554a2e6bef1b1f8cba50a18c23402e74a86f092e",
+        "0003.wav": "e5a62d61a00d8d34e8de1a16c1cf41aabc98d4cf6dcaf82fdda1ced90008432c",
+        "0004.wav": "908cc76e56d4d05736c4d0f92e51dc6eec7defd843362ee7ecc8b2afa9e0c54d",
+        "0005.wav": "f186916c13bae372422bb3b186329a9c136661250dba23fc56c5b02d2a780a4b",
+        "0006.wav": "eeaf08e8c584711f28c4764bf22da10acb2b3ae10d5611cee57a236ae83cff25",
+        "0007.wav": "6ecd282c05bf7f3ae0e6703f4c0faf5845b45cbb46c5dd1a641b985294293d0b"
+      }
+    },
+    "Clip.1": {
+      "independentReader": "OpenTimelineIO otio_json",
+      "linkedInput": false,
+      "wavFiles": 8,
+      "renderedFiles": 6,
+      "comparedStereoFrames": 65520,
+      "trailingSilentFrames": 0,
+      "peakAbsoluteError": 2.9802322387695312e-08,
+      "tailPeak": 0.031687501817941666,
+      "referenceWavSha256": "10ca90cec98e86652a9c0bf75b2a247c9f333cbe1e99c775f22946115d89f1d3",
+      "mediaSha256": {
+        "0001.wav": "a2e6cbce5ce5ea4b52563c9f2de10575bca250730d1f443c171a31995538f412",
+        "0002.wav": "17c075ce926c52ee40a70479554a2e6bef1b1f8cba50a18c23402e74a86f092e",
+        "0003.wav": "06433bd7e2060aaec7eb50cabe85c67b1aad1bee26e9cfe7c1be2ee10c2b1523",
+        "0004.wav": "908cc76e56d4d05736c4d0f92e51dc6eec7defd843362ee7ecc8b2afa9e0c54d",
+        "0005.wav": "912c77344985168a8adf06a462fe93475b32350c9bc881dfac508fe347b3392d",
+        "0006.wav": "eeaf08e8c584711f28c4764bf22da10acb2b3ae10d5611cee57a236ae83cff25",
+        "0007.wav": "6ecd282c05bf7f3ae0e6703f4c0faf5845b45cbb46c5dd1a641b985294293d0b",
+        "0008.wav": "515412139965db613a53a6868240e5d07666388701468af36f2202d826df130f"
+      }
+    },
+    "Clip.2": {
+      "independentReader": "OpenTimelineIO otio_json",
+      "linkedInput": true,
+      "wavFiles": 8,
+      "renderedFiles": 6,
+      "comparedStereoFrames": 65520,
+      "trailingSilentFrames": 0,
+      "peakAbsoluteError": 2.9802322387695312e-08,
+      "tailPeak": 0.031687501817941666,
+      "referenceWavSha256": "10ca90cec98e86652a9c0bf75b2a247c9f333cbe1e99c775f22946115d89f1d3",
+      "mediaSha256": {
+        "0001.wav": "a2e6cbce5ce5ea4b52563c9f2de10575bca250730d1f443c171a31995538f412",
+        "0002.wav": "17c075ce926c52ee40a70479554a2e6bef1b1f8cba50a18c23402e74a86f092e",
+        "0003.wav": "06433bd7e2060aaec7eb50cabe85c67b1aad1bee26e9cfe7c1be2ee10c2b1523",
+        "0004.wav": "908cc76e56d4d05736c4d0f92e51dc6eec7defd843362ee7ecc8b2afa9e0c54d",
+        "0005.wav": "912c77344985168a8adf06a462fe93475b32350c9bc881dfac508fe347b3392d",
+        "0006.wav": "eeaf08e8c584711f28c4764bf22da10acb2b3ae10d5611cee57a236ae83cff25",
+        "0007.wav": "6ecd282c05bf7f3ae0e6703f4c0faf5845b45cbb46c5dd1a641b985294293d0b",
+        "0008.wav": "515412139965db613a53a6868240e5d07666388701468af36f2202d826df130f"
+      }
+    }
+  },
+  "production": {
+    "check": "scripts/verify-exchange-browser.py",
+    "viewportCssPixels": 375,
+    "languages": [
+      "en",
+      "de"
+    ],
+    "picker": "simulated",
+    "ipc": "simulated",
+    "publication": "native Rust selective queue",
+    "selectiveFolderTransfers": 8,
+    "exactStereoFramesPerTransfer": {
+      "fcpxml": 25200,
+      "xmeml": 26880,
+      "Clip.1": 25200,
+      "Clip.2": 25200
+    }
+  },
+  "limits": [
+    "Commercial editor import, listening and return untested",
+    "Native desktop dialogs untested",
+    "Independent FCPXML check used ElementTree and Fraction without optional DTD validation"
+  ]
+}
