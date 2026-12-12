@@ -271,6 +271,11 @@ it('revokes a previous check and leaves the rendered edit available on native fa
   expect(original).toThrow('otio.pictureSpeedChanged');
   await verify();
   expect(original).not.toThrow();
+  const early = new AbortController();
+  early.abort();
+  await expect(verify(early.signal)).rejects.toMatchObject({name: 'AbortError'});
+  expect(original).toThrow('otio.pictureSpeedChanged');
+  await verify();
   invoke.mockRejectedValueOnce(new Error('file contents changed'));
   await expect(verify()).rejects.toThrow('otio.pictureSpeedChanged');
   expect(original).toThrow('otio.pictureSpeedChanged');

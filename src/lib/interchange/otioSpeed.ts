@@ -1,4 +1,4 @@
-import {verifyPictureExport} from './otioPictureSpeed';
+import {clearPictureVerification, verifyPictureExport} from './otioPictureSpeed';
 import type {AudioSegment, AudioSource, Retime, TimelineProject} from '../../types/audio';
 import type {PcmWav} from '../pcmWav';
 import type {CutItem, CutTimeline} from './model';
@@ -207,6 +207,7 @@ function originalJob(clip: AudioSegment, sources: Map<string, AudioSource>) {
 /** Validate even restored or externally replaced audio before referencing originals. */
 export async function verifySpeedExport(project: TimelineProject, sources: Map<string, AudioSource>, signal: AbortSignal) {
   const pictures = project.video?.clips?.filter(c => c.retime).length ?? 0;
+  if (pictures) clearPictureVerification(project);
   const jobs = project.tracks.flatMap(t => t.segments.filter(c => c.retime).map(c => originalJob(c, sources)));
   requireSpeed(jobs.length + pictures <= maxSpeedClips && jobs.reduce((sum, j) =>
     sum + j.job.output * j.job.source.channels, 0) <= maxSamples, 'otio.speedLimit');

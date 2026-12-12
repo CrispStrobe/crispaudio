@@ -48,6 +48,7 @@ BRIDGE = """async ({text, camera, microphone, duration, fps, frames, samples, tr
   const {serializeProject, deserializeProject} = await import('/src/lib/projectFile.ts');
   const known = new Map();
   window.__TAURI_INTERNALS__ = {invoke: async (command, {requests, existing}) => {
+    if (command === 'relocate_resource_paths') return {};
     if (command !== 'otio_picture_assets') throw Error(command);
     if (existing) {
       if (existing.length !== requests.length || requests.some((job, i) =>

@@ -84,7 +84,8 @@ export async function preparePictureSpeeds(
   prepared: Map<CutItem, PreparedSpeed>, signal: AbortSignal,
 ) {
   const media = new Map(edit.media.map(m => [m.key, m]));
-  const cameras = new Map(videoSources(project.video).map(s => [s.id, s]));
+  const available = videoSources(project.video);
+  const cameras = new Map(available.map(s => [s.id, s]));
   let total = 0;
   const jobs = edit.tracks.filter(t => t.kind === 'Video').flatMap(track => track.clips.flatMap((clip, i) => {
     if (clip.speed === undefined) return [];
@@ -103,6 +104,7 @@ export async function preparePictureSpeeds(
     return [{clip, camera, span, request: pictureRequest(camera, span, ref)}];
   }));
   if (!jobs.length) return project;
+  requirePicture(available.length === cameras.size && available.every(s => typeof s.id === 'string' && s.id), changed);
   requirePicture(jobs.length + prepared.size <= 64, 'otio.speedLimit');
   const video = project.video!;
   const sources = [...(video.sources ?? [])];
@@ -153,13 +155,17 @@ function pictureReturn(clip: VideoClip, cameras: ReadonlyMap<string, VideoSource
   return {source, request, span, original, key: identity(source, camera, request)};
 }
 
+// Invalidate before the first await, including a cancelled audio replay.
+export function clearPictureVerification(project: TimelineProject) {
+  for (const source of project.video?.sources ?? []) rendered.delete(source);
+}
+
 export async function verifyPictureExport(project: TimelineProject, signal: AbortSignal) {
   const clips = project.video?.clips?.filter(c => c.retime);
   if (!clips?.length) return;
   requirePicture(isTauri() && !isIOSApp(), 'otio.pictureSpeedDesktop');
   const sources = videoSources(project.video);
   const cameras = new Map(sources.map(v => [v.id, v]));
-  for (const source of sources) rendered.delete(source);
   requirePicture(sources.length === cameras.size && sources.every(s => typeof s.id === 'string' && s.id), changed);
   const pending = new Map<VideoSource, string>();
   const copies = new Map<string, PictureRequest>();

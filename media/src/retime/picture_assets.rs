@@ -32,7 +32,9 @@ fn check_cancel() -> Result<()> {
     Ok(())
 }
 
-fn stamp(path: &Path) -> Result<(u64, SystemTime)> {
+type Stamp = (u64, SystemTime);
+
+fn stamp(path: &Path) -> Result<Stamp> {
     let info = fs::metadata(path).map_err(|e| e.to_string())?;
     if !info.is_file() || info.len() == 0 {
         return Err(CHANGED.into());
@@ -72,11 +74,14 @@ fn name(prefix: &str, camera: &[u8; 32], copy: &Path) -> Result<String> {
 }
 
 fn check_location(folder: &Path, path: &Path, prefix: &str) -> Result<()> {
-    let valid = path.file_name().and_then(|s| s.to_str())
+    let valid = path
+        .file_name()
+        .and_then(|s| s.to_str())
         .and_then(|s| s.strip_prefix(prefix))
         .and_then(|s| s.strip_suffix(".mp4"))
         .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()));
-    if !valid || path.parent() != Some(folder)
+    if !valid
+        || path.parent() != Some(folder)
         || !fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
     {
         return Err(CHANGED.into());
@@ -102,8 +107,15 @@ fn publish(folder: &Path, prefix: &str, camera: &[u8; 32], stage: &Path) -> Resu
 
 /// With existing paths this is strictly read-only. Preflight the complete
 /// batch before opening a camera. Hash each camera once per operation.
-pub fn process(folder: &Path, requests: &[Request], existing: Option<&[String]>) -> Result<Vec<String>> {
-    if requests.is_empty() || requests.len() > 64 || existing.is_some_and(|p| p.len() != requests.len()) {
+pub fn process(
+    folder: &Path,
+    requests: &[Request],
+    existing: Option<&[String]>,
+) -> Result<Vec<String>> {
+    if requests.is_empty()
+        || requests.len() > 64
+        || existing.is_some_and(|p| p.len() != requests.len())
+    {
         return Err("Invalid OTIO picture batch".into());
     }
     let mut budget = 0;
@@ -114,7 +126,9 @@ pub fn process(folder: &Path, requests: &[Request], existing: Option<&[String]>)
         s.validate()?;
         let (offset, input, output) = s.picture_window()?;
         budget += (offset + input).max(output);
-        if !s.otio_picture || budget > 14_400 || !Path::new(&job.path).is_absolute()
+        if !s.otio_picture
+            || budget > 14_400
+            || !Path::new(&job.path).is_absolute()
             || !job.camera_duration.is_finite()
             || job.camera_duration + 0.5e-6 < (offset + input) as f64 / s.frame_rate
             || job.source_start.is_some_and(|start| !start.is_finite())
@@ -130,7 +144,8 @@ pub fn process(folder: &Path, requests: &[Request], existing: Option<&[String]>)
     if existing.is_none() {
         fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
-    let mut cameras: HashMap<&Path, ((u64, SystemTime), [u8; 32])> = HashMap::new();
+    let mut cameras: HashMap<&Path, (Stamp, [u8; 32])> = HashMap::new();
+    let mut copies = Vec::new();
     let mut results = Vec::new();
     let mut finished = HashMap::<String, PathBuf>::new();
     for (index, job) in requests.iter().enumerate() {
@@ -143,6 +158,7 @@ pub fn process(folder: &Path, requests: &[Request], existing: Option<&[String]>)
         let (_, hash) = &cameras[path];
         let output = if let Some(paths) = existing {
             let copy = Path::new(&paths[index]);
+            copies.push((copy, stamp(copy)?));
             if folder.join(name(key, hash, copy)?) != copy {
                 return Err(CHANGED.into());
             }
@@ -153,7 +169,11 @@ pub fn process(folder: &Path, requests: &[Request], existing: Option<&[String]>)
             let temp = tempfile::tempdir_in(folder).map_err(|e| e.to_string())?;
             let stage = temp.path().join("picture.mp4");
             let input = fs::canonicalize(path).map_err(|e| e.to_string())?;
-            derive(input.to_str().ok_or(CHANGED)?, stage.to_str().ok_or(CHANGED)?, &job.settings)?;
+            derive(
+                input.to_str().ok_or(CHANGED)?,
+                stage.to_str().ok_or(CHANGED)?,
+                &job.settings,
+            )?;
             if cameras[path].0 != stamp(path)? {
                 return Err(CHANGED.into());
             }
@@ -163,7 +183,10 @@ pub fn process(folder: &Path, requests: &[Request], existing: Option<&[String]>)
         };
         results.push(output.to_str().ok_or(CHANGED)?.to_owned());
     }
-    for (path, (before, _)) in cameras {
+    // A long batch can outlive the first file's read. Recheck both
+    // sides together, including copies verified before the last camera.
+    for (path, before) in cameras.into_iter().map(|(p, (s, _))| (p, s)).chain(copies) {
+        check_cancel()?;
         if stamp(path)? != before {
             return Err(CHANGED.into());
         }
@@ -218,7 +241,12 @@ mod tests {
         let (_, modified) = stamp(&camera).unwrap();
         *bytes.last_mut().unwrap() = 2;
         fs::write(&camera, &bytes).unwrap();
-        File::options().write(true).open(&camera).unwrap().set_modified(modified).unwrap();
+        File::options()
+            .write(true)
+            .open(&camera)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
         assert!(check(&job).is_err());
         *bytes.last_mut().unwrap() = 1;
         fs::write(&camera, &bytes).unwrap();
@@ -236,7 +264,7 @@ mod tests {
         fs::copy(&camera, &moved).unwrap();
         assert!(check(&request(&moved)).is_err());
         let other = tempfile::tempdir().unwrap();
-        assert!(process(other.path(), &[job.clone()], Some(&paths)).is_err());
+        assert!(process(other.path(), std::slice::from_ref(&job), Some(&paths)).is_err());
         fs::write(&copy, b"Render").unwrap();
         assert!(check(&job).is_err());
         fs::write(&stage, b"render").unwrap();
@@ -277,16 +305,16 @@ mod tests {
         let root = temp.path().join("derived-media");
         let mut job = request(&temp.path().join("input.mov"));
         assert!(process(&root, &[], None).is_err());
-        assert!(process(&root, &[job.clone()], Some(&[])).is_err());
+        assert!(process(&root, std::slice::from_ref(&job), Some(&[])).is_err());
         assert!(process(&root, &vec![job.clone(); 65], None).is_err());
         let id = format!("cancel-otio-{}", std::process::id());
         let result = jobs::run(Some(id.clone()), || {
             assert!(jobs::cancel(&id));
-            process(&root, &[job.clone()], None)
+            process(&root, std::slice::from_ref(&job), None)
         });
         assert_eq!(result.unwrap_err(), "Operation cancelled");
         job.settings.otio_picture = false;
-        assert!(process(&root, &[job.clone()], None).is_err());
+        assert!(process(&root, std::slice::from_ref(&job), None).is_err());
         job.settings.otio_picture = true;
         job.settings.duration = 900.0 / 25.0;
         job.settings.rate = 0.25;
