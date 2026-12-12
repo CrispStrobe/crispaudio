@@ -395,3 +395,32 @@ it('verifies both complete originals together and publishes no partial batch', a
   const first = {...restored.project, video: {...video, clips: video.clips!.slice(0, 1)}};
   expect(() => cutInterchange(first, sources, 'Clip.2', 'en', true)).toThrow('otio.pictureSpeedChanged');
 });
+
+it('round-trips an ordinary final frame after restoring a hold on a rounded NTSC camera', async () => {
+  const rate = 30000/1001;
+  const input = review(endCut(rate));
+  const hold = input.cuts.tracks[0].clips[0];
+  hold.speed = 0;
+  hold.sourceOffset = 163/rate;
+  input.project.frameRate = rate;
+  const probed = Number((164/rate).toFixed(6));
+  expect(probed).toBeLessThan(164/rate);
+  input.staged.set('media-0', {kind: 'Video', info: {path: '/end.avi', has_video: true,
+    channels: 0, sample_rate: 0, duration: probed}});
+  const {project, sources} = await apply(input);
+  const id = project.video!.clips![0].id;
+  const plans = planRetime(project, [id], {rate: 1, reverse: false, preservePitch: false, semitones: 0}, sources);
+  const restored = applyRetime(project, plans, new Map(), true);
+  for (const schema of ['Clip.1', 'Clip.2'] as const) {
+    const {document} = cutInterchange(restored, sources, schema);
+    const returned = readOtio(JSON.stringify(document));
+    expect(returned.media[0].duration).toBe(164/rate);
+    expect(pictureSpeedReport(returned)).toEqual([]);
+    expect(returned.tracks[0].clips[0]).toMatchObject({sourceOffset: 163/rate, duration: 1/rate});
+  }
+  expect(restored.video!.duration).toBe(probed);
+  // A larger discrepancy is not FFprobe rounding. The reader still refuses it.
+  const short = {...restored, video: {...restored.video!, duration: 164/rate - 2e-6}};
+  const {document} = cutInterchange(short, sources);
+  expect(() => readOtio(JSON.stringify(document))).toThrow(/outside/);
+});

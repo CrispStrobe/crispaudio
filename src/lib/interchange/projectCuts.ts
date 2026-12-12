@@ -1,3 +1,4 @@
+import {isOtioPictureRate} from './projectClock';
 import {cameraDuration, originalPictureClip} from './otioPictureSpeed';
 import {originalSpeedClip} from './otioSpeed';
 import {pcmLink} from '../pcmLinks';
@@ -127,8 +128,15 @@ export function projectCuts(
       };
       media.set(identity, ref);
     }
-    if (kind === 'Video' && speed !== undefined && ref.duration !== undefined) {
-      ref.duration = cameraDuration(ref.duration, fps);
+    if (profile === 'flat' && kind === 'Video' && ref.duration !== undefined &&
+        clock?.sourceRate && isOtioPictureRate(clock.sourceRate)) {
+      // Restore clears the effect but keeps the camera clock. FFprobe can
+      // round EOF down a fraction of a microsecond below the last frame.
+      // Leave ordinary subframe cuts and the project's media untouched.
+      const boundary = cameraDuration(ref.duration, clock.sourceRate);
+      if (speed !== undefined || (boundary > ref.duration && Math.abs(cut.sourceOffset + cut.duration - boundary) <= 1e-9)) {
+        ref.duration = boundary;
+      }
     }
     // Only the desktop AAF review can request an original again and
     // verify its full PCM identity. A ZIP member is not a standalone WAV.
