@@ -198,7 +198,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [done, setDone] = useState(false);
   const [premiere, setPremiere] = useState<PremiereSequence & {nests: PremiereNests}>();
   const [importedAaf, setImportedAaf] = useState<{edit: ExtractedAaf; folder?: string}>();
-  const [extracting, setExtracting] = useState<{requestId: string; stopping: boolean}>();
+  const [extracting, setExtracting] = useState<{stop: () => void; stopping: boolean}>();
   const [extraction, setExtraction] = useState<{path: string; folder: string}>();
   const [portable, setPortable] = useState<PortableSession>();
   const [delivery, setDelivery] = useState<AafDelivery>();
@@ -430,32 +430,45 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     }
   }
 
-  async function stopExtraction() {
-    if (!extracting || extracting.stopping) return;
-    const {requestId} = extracting;
-    setExtracting({requestId, stopping: true});
-    try {
-      await invoke('cancel_aaf_extraction', {requestId});
-    } catch {
-      setExtracting(active => active?.requestId === requestId ? {requestId, stopping: false} : active);
-    }
-    // The extraction result determines whether publication won the race.
-  }
-
   async function extractAaf() {
     const token = pending.current;
     if (!token || !extraction || busy || blocked || !validAafFolder(extraction.folder)) return;
     setError('');
     setBusy(true);
     const requestId = crypto.randomUUID();
-    const release = () => { void invoke('cancel_aaf_extraction', {requestId}).catch(() => {}); };
+    let finished = false, stopping = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // The blocking worker may not have registered this request yet. As in
+    // mediaJob, retry until acknowledged or the native operation settles.
+    const cancel = async () => {
+      try {
+        if (await invoke<boolean>('cancel_aaf_extraction', {requestId})) return;
+      } catch {
+        if (!finished && !token.signal.aborted) {
+          stopping = false;
+          setExtracting({stop, stopping: false});
+        } else if (!finished) {
+          // No button remains after the review closes.
+          retry = setTimeout(cancel, 1000);
+        }
+        return;
+      }
+      if (!finished) retry = setTimeout(cancel, 100);
+    };
+    const stop = () => {
+      if (stopping || finished) return;
+      stopping = true;
+      if (!token.signal.aborted) setExtracting({stop, stopping: true});
+      void cancel();
+    };
     try {
       const parent = await open({directory: true, multiple: false, title: t('otio.aafExtractParent')});
       if (typeof parent !== 'string' || token.signal.aborted) return;
       const folder = aafFolderPath(parent, extraction.folder);
       setPublishing(true);
-      setExtracting({requestId, stopping: false});
-      token.signal.addEventListener('abort', release, {once: true});
+      setExtracting({stop, stopping: false});
+      token.signal.addEventListener('abort', stop, {once: true});
+      // Only the extraction result determines whether publication won.
       const edit = await invoke<ExtractedAaf>('extract_aaf', {requestId, path: extraction.path, output: folder});
       if (token.signal.aborted) return;
       // A previously loaded asset can still point at a deleted file with the
@@ -471,7 +484,9 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
           : e === 'otio.aafExists' || e === 'otio.aafSpace' ? e : 'otio.aafExtractError'));
       }
     } finally {
-      token.signal.removeEventListener('abort', release);
+      finished = true;
+      clearTimeout(retry);
+      token.signal.removeEventListener('abort', stop);
       if (!token.signal.aborted) {
         setExtracting(undefined);
         setPublishing(false);
@@ -883,7 +898,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         onClick={() => void extractAaf()}>{t('otio.aafExtract')}</button>
       {extracting && <>
         <p role="status">{t('otio.aafExtracting')}</p>
-        <button className="timeline-tool" disabled={extracting.stopping} onClick={() => void stopExtraction()}>
+        <button className="timeline-tool" disabled={extracting.stopping} onClick={extracting.stop}>
           {t(extracting.stopping ? 'otio.aafStopping' : 'otio.aafExtractStop')}
         </button>
       </>}

@@ -538,6 +538,83 @@ it('allows a fresh extraction folder on name collision and ignores late extracti
   act(() => useProjectStore.setState({isPlaying: false}));
 });
 
+async function pendingExtraction() {
+  const {unmount} = render(<CutExchangeControls desktop/>);
+  open.mockResolvedValueOnce('/edit.aaf').mockResolvedValueOnce('/tmp');
+  fireEvent.click(button('otio.importEmbeddedAaf'));
+  await screen.findByText('otio.aafExtract');
+  const job = Promise.withResolvers<typeof aaf>();
+  invoke.mockReturnValueOnce(job.promise);
+  fireEvent.click(button('otio.aafExtract'));
+  await screen.findByText('otio.aafExtracting');
+  return {...job, unmount, requestId: invoke.mock.calls[0][1].requestId};
+}
+
+it('retries an early extraction stop until the worker registers, then waits for its final result', async () => {
+  const {reject, requestId} = await pendingExtraction();
+  vi.useFakeTimers();
+  try {
+    invoke.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    fireEvent.click(button('otio.aafExtractStop'));
+    await vi.advanceTimersByTimeAsync(99);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(invoke.mock.calls.slice(1)).toEqual(Array(3).fill(['cancel_aaf_extraction', {requestId}]));
+    expect(button('otio.aafStopping')).toBeDisabled();
+    await act(async () => reject('otio.aafCancelled'));
+    expect(screen.getByRole('alert')).toHaveTextContent('otio.aafExtractCancelled');
+  } finally { vi.useRealTimers(); }
+});
+
+it('continues extraction cancellation after unmount without duplicating the in-flight request', async () => {
+  const {resolve, unmount, requestId} = await pendingExtraction();
+  const before = useProjectStore.getState();
+  vi.useFakeTimers();
+  try {
+    invoke.mockRejectedValueOnce(new Error('IPC')).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    fireEvent.click(button('otio.aafExtractStop'));
+    unmount();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(invoke.mock.calls.slice(1)).toEqual(Array(3).fill(['cancel_aaf_extraction', {requestId}]));
+    await act(async () => resolve(aaf));
+    expect(useProjectStore.getState()).toBe(before);
+  } finally { vi.useRealTimers(); }
+});
+
+it('restores Stop after an IPC failure and clears a pending retry if extraction publishes first', async () => {
+  const {resolve} = await pendingExtraction();
+  vi.useFakeTimers();
+  try {
+    invoke.mockRejectedValueOnce(new Error('IPC')).mockResolvedValueOnce(false);
+    await act(async () => { fireEvent.click(button('otio.aafExtractStop')); });
+    expect(button('otio.aafExtractStop')).toBeEnabled();
+    await act(async () => { fireEvent.click(button('otio.aafExtractStop')); });
+    await act(async () => resolve(aaf));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('otio.aafExtracted')).toBeVisible();
+    expect(screen.queryByText('otio.aafExtractCancelled')).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+it('ignores a delayed cancellation reply after the extraction has settled', async () => {
+  const {reject} = await pendingExtraction();
+  vi.useFakeTimers();
+  try {
+    const reply = Promise.withResolvers<boolean>();
+    invoke.mockReturnValueOnce(reply.promise);
+    fireEvent.click(button('otio.aafExtractStop'));
+    await act(async () => reject('otio.aafSpace'));
+    reply.resolve(false);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent('otio.aafSpace');
+    expect(button('otio.aafExtract')).toBeEnabled();
+  } finally { vi.useRealTimers(); }
+});
+
 it('requests cancellation of extraction by request id, waits for confirmation and permits a retry', async () => {
   const before = useProjectStore.getState();
   render(<CutExchangeControls desktop/>);
