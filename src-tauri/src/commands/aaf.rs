@@ -36,9 +36,13 @@ pub fn cancel_aaf_extraction(request_id: String) -> bool {
 }
 
 #[tauri::command]
-pub async fn extract_aaf(path: String, output: String, request_id: String) -> Result<Edit, String> {
+pub async fn extract_aaf(
+    path: String,
+    output: String,
+    request_id: String,
+) -> Result<package::LinkedExtraction, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        extractions().extract(&request_id, Path::new(&path), Path::new(&output))
+        extractions().extract_linked(&request_id, Path::new(&path), Path::new(&output))
     })
     .await
     .map_err(|_| "otio.aafExtractError".to_string())?

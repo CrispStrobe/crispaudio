@@ -6,6 +6,7 @@ and cargo build --locked --release --manifest-path scripts/craft-aaf-probe/Cargo
 --target-dir media/target-cli/craft-aaf. Pass the exchange and craft probe paths below.
 Allow 5 GiB temporary disk space, 9 GiB for --four-gib or 10 GiB for --riff-boundary
 with native extraction, on a volume that supports sparse input WAVs.
+The --eight-gib fixture needs 9 GiB with --readers-only or 17 GiB with extraction.
 The small --smoke case checks the same readers without crossing 2 GiB.
 """
 import argparse
@@ -30,7 +31,7 @@ from check_aaf_cfb import audit, require, FREE, LOCK, SECTOR
 RATE = 48000
 MIB = 1 << 20
 CLOCK = dict(num=30000, den=1001, drop=True, frame=107892, sub=None)
-NAME = 'Offline • two sources'
+NAME = 'Offline • multi-track'
 
 
 @dataclass(frozen=True)
@@ -171,8 +172,30 @@ def check_craft(binary, path, stems, hashes):
                 probe.kill()
 
 
-def check_extraction(binary, path, output, stems, hashes):
-    result = invoke(binary, 'extract', path, output)
+def check_browser(edit, output, edges):
+    import os
+    import runpy
+    from playwright.sync_api import sync_playwright
+    vite = runpy.run_path(str(Path(__file__).with_name('verify-level-renders.py')))['vite']
+    with vite() as url, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'))
+        try:
+            page = browser.new_page()
+            page.route(url, lambda r: r.fulfill(content_type='text/html',
+                       body='<!doctype html><input type="file" multiple>'))
+            page.goto(url)
+            page.set_input_files('input', sorted(output.glob('*.wav'), reverse=True))
+            return page.evaluate("""async data => {
+              const {reopenExtractedAaf} = await import('/scripts/reopen-extracted-aaf.mjs');
+              return reopenExtractedAaf(data);
+            }""", dict(edit=edit, edges=edges))
+        finally:
+            browser.close()
+
+
+def check_extraction(binary, path, output, stems, hashes, link):
+    result = invoke(binary, 'extract-linked' if link else 'extract', path, output)
+    edges = []
     require(result['name'] == NAME and result['clock'] == CLOCK and
             result['tracks'] == [s.track(i) for i, s in enumerate(stems)], 'native extraction edit')
     for i, (src, stem) in enumerate(zip(result['sources'], stems, strict=True), 1):
@@ -184,6 +207,16 @@ def check_extraction(binary, path, output, stems, hashes):
                     'extracted WAV layout')
             hash_stream(lambda n: file.readframes(n // stem.stride), stem.size, hashes[stem.size], 'WAV')
             require(not file.readframes(1), 'unexpected extracted frame')
+            if link:
+                pair = []
+                for pos in [0, stem.frames - 1]:
+                    file.setpos(pos)
+                    raw, w = file.readframes(1), stem.width
+                    pair.append([int.from_bytes(raw[j:j+w], 'little', signed=True) / (1 << (8*w - 1))
+                                 for j in range(0, stem.stride, w)])
+                edges.append(pair)
+    if link:
+        return check_browser(result, output, edges)
 
 
 @contextmanager
@@ -250,6 +283,15 @@ def run(args, folder):
         stereo = ((4 << 30) - 40) // 8 - 2
         mono = (512 * MIB) // 3 + 5
     stems = [Stem('Stereo', 2, 4, stereo, (1 << 31) + 17), Stem('Mono', 1, 3, mono, 11)]
+    if args.eight_gib:
+        # Exact aggregate cap with all three integer depths. Each input and
+        # each possible extraction remains an ordinary, independently valid RIFF.
+        stereo = (3 << 30) // 8 + 511
+        mono = (3 << 30) // 3 + 4
+        remaining = (8 << 30) - stereo * 8 - mono * 3
+        stems = [Stem('Stereo', 2, 4, stereo, (1 << 31) + 17), Stem('Mono', 1, 3, mono, 11),
+                 Stem('Room', 1, 2, remaining // 2, 21)]
+        require(sum(stem.size for stem in stems) == 8 << 30, 'incorrect aggregate cap')
     inputs, hashes = [], {}
     edit = dict(name=NAME, clock=CLOCK, sources=[], tracks=[])
     for i, stem in enumerate(stems):
@@ -288,7 +330,10 @@ def run(args, folder):
     if not args.readers_only:
         start = monotonic()
         with TemporaryDirectory(dir=args.extract_temp_dir or folder) as staging:
-            check_extraction(args.native, moved, Path(staging).resolve() / 'Reopened', stems, hashes)
+            output = Path(staging).resolve() / 'Reopened'
+            browser = check_extraction(args.native, moved, output, stems, hashes, args.link)
+            if args.link:
+                report['browser'] = browser
         seconds['extractAndHash'] = round(monotonic() - start, 3)
     return report
 
@@ -301,10 +346,14 @@ if __name__ == '__main__':
     sizes = parser.add_mutually_exclusive_group()
     sizes.add_argument('--smoke', action='store_true', help='Use a small fixture without a range lock')
     sizes.add_argument('--four-gib', action='store_true', help='Make both stems longer than 2 GiB')
+    sizes.add_argument('--eight-gib', action='store_true', help='Fill the 8 GiB aggregate cap with three streams')
     sizes.add_argument('--riff-boundary', action='store_true', help='Largest stereo RIFF input and two DIFAT pages')
     extraction = parser.add_mutually_exclusive_group()
     extraction.add_argument('--readers-only', action='store_true', help='Skip the second full disk copy to WAV')
     extraction.add_argument('--extract-temp-dir', type=Path, help='Existing parent on a second volume for WAVs')
+    parser.add_argument('--link', action='store_true', help='Apply and reopen linked WAVs in Chromium (npm ci + Playwright)')
     options = parser.parse_args()
+    if options.link and options.readers_only:
+        parser.error('--link requires extraction')
     with TemporaryDirectory(dir=options.temp_dir) as tmp:
         print(json.dumps(run(options, Path(tmp).resolve()), indent=2))

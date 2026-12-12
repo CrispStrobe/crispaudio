@@ -8,7 +8,7 @@ use std::{
 };
 
 mod extract;
-pub use extract::{extract, extract_with_cancel, ExtractionQueue};
+pub use extract::{extract, extract_with_cancel, ExtractionQueue, LinkedExtraction};
 pub mod otioz;
 mod platform;
 pub mod portable;

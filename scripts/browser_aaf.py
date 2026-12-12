@@ -129,7 +129,7 @@ def verify_aaf(browser, url, folder, lang, native):
             return None
         if cmd == 'extract_aaf':
             assert args.pop('requestId') and args == {'path': str(returned_aaf), 'output': str(extracted)}
-            edit = json.loads(subprocess.check_output([native, 'extract', returned_aaf, extracted], timeout=20))
+            edit = json.loads(subprocess.check_output([native, 'extract-linked', returned_aaf, extracted], timeout=20))
             assert len(edit['tracks']) == 2
             for track in edit['tracks']:
                 assert 'volume' not in track
@@ -137,6 +137,10 @@ def verify_aaf(browser, url, folder, lang, native):
                 a, b = track['clips']
                 assert (a['gain'], a['fadeIn'], a['fadeOut'], b['gain']) == (.75, 1, 97, 0)
             assert [s['url'] for s in edit['sources']] == [p.as_uri() for p in extracted_files]
+            # The fixture fits one PCM identity page. Hash only the payload.
+            assert edit['pcmLinks'] == [
+                dict(frames=4096, bits=16, codec=1, sha256=sha256(sha256(p.read_bytes()[44:]).digest()).hexdigest())
+                for p in extracted_files]
             return edit
         errors.append(cmd)
         raise ValueError(f'Unexpected simulated IPC command: {cmd}')
@@ -274,7 +278,39 @@ def verify_aaf(browser, url, folder, lang, native):
         apply.wait_for()
         assert apply.is_disabled() and calls.count('plugin:fs|read_file') == 1
         assert panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
-        button('Select all extracted WAVs', 'Alle entpackten WAVs auswählen').click()
+        # The linked option uses an actual FileList, independent of path
+        # matching and the simulated whole-file Tauri read command.
+        def select_links(paths):
+            with page.expect_file_chooser() as picker:
+                button('Verify and link extracted WAVs', 'Extrahierte WAV-Dateien prüfen und verknüpfen').click()
+            assert picker.value.is_multiple()
+            picker.value.set_files(paths)
+
+        verified = panel.get_by_role('status').filter(
+            has_text='Alle Aufnahmen geprüft.' if de else 'All recordings verified.')
+        resident = button('Select all extracted WAVs', 'Alle entpackten WAVs auswählen')
+        select_links(extracted_files[::-1])
+        verified.wait_for()
+        assert apply.is_enabled() and resident.is_hidden()
+        assert panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+        # A same-name, same-size replacement with a changed final sample
+        # must invalidate all assignments, including the last good batch.
+        altered = root / extracted_files[-1].name
+        changed = bytearray(extracted_files[-1].read_bytes())
+        changed[-1] ^= 1
+        altered.write_bytes(changed)
+        select_links([*extracted_files[:-1], altered])
+        panel.get_by_role('alert').filter(
+            has_text='Die WAV-Dateien konnten nicht bestätigt werden' if de else 'The WAVs could not be verified').wait_for()
+        assert apply.is_disabled() and verified.is_hidden()
+        select_links(extracted_files)
+        verified.wait_for()
+        assert apply.is_enabled() and calls.count('plugin:fs|read_file') == 1
+        button('Change source', 'Quelle ändern').click()
+        assert apply.is_disabled() and verified.is_hidden()
+        print('PASS verified AAF links', lang, 'reverse order, changed sample refusal, retry, no whole-file IPC')
+        # Preserve the resident batch and Apply coverage on the same edit.
+        resident.click()
         for i, path in enumerate(extracted_files):
             with wave.open(str(path), 'rb') as wav:
                 assert wav.getnchannels() == 1 and wav.getnframes() == 4096

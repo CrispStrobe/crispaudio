@@ -2,7 +2,7 @@ import i18n from 'i18next';
 import type {AudioSource} from '../types/audio';
 import {isOtiozMember} from './interchange/otiozZip';
 import {pcmPeaks, requiredPcmIdentity} from './pcmPeaks';
-import {pcmRegions} from './pcmRegions';
+import {pcmPageCache, pcmRegions} from './pcmRegions';
 import {fileAudioSource} from './timelineSource';
 import {inspectPcmWav, type PcmFile, type PcmWav} from './pcmWav';
 
@@ -67,6 +67,9 @@ export async function restorePcmLinks(
 ) {
   const links = entries.filter(entry => entry.pcmLink !== undefined).map(entry => ({entry, key: identity(entry)}));
   const requested = new Set(links.map(({key}) => key));
+  // Reopening a batch must not multiply playback memory by the number
+  // of recordings. OTIOZ selections already supply their own shared cache.
+  const cache = pcmPageCache();
   const restored = new Map<string, AudioSource>();
   const verified = new Map<string, AudioSource>();
   for (const {entry, key} of links) {
@@ -107,7 +110,7 @@ export async function restorePcmLinks(
       const peaks = await pcmPeaks(wav, signal, progress && ((_, fraction) => progress(fraction)), true);
       signal.throwIfAborted();
       if (requiredPcmIdentity(wav) !== sha256) throw mismatch();
-      return fileAudioSource(name, {...pcmRegions(wav), otiozMember}, peaks);
+      return fileAudioSource(name, {...pcmRegions(wav, cache), otiozMember}, peaks);
     };
     let source = verified.get(key);
     if (!source) {

@@ -10,6 +10,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &args.collect::<Vec<_>>(),
             &path,
         )?,
+        "extract-linked" => {
+            let output = std::path::PathBuf::from(args.next().ok_or("missing extraction folder")?);
+            let result = crispaudio_aaf::package::ExtractionQueue::default().extract_linked(
+                &uuid::Uuid::new_v4().to_string(),
+                &path,
+                &output,
+            )?;
+            serde_json::to_writer(std::io::stdout(), &result)?;
+        }
         "extract" => {
             let output = std::path::PathBuf::from(args.next().ok_or("missing extraction folder")?);
             let edit = crispaudio_aaf::package::extract(&path, &output)?;

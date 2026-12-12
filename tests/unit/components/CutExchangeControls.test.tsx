@@ -1,3 +1,4 @@
+import {extractedAaf} from '../../fixtures/extractedAaf';
 import {Blob as NodeBlob} from 'node:buffer';
 import {webcrypto} from 'node:crypto';
 import {RecallBuffer, recallFixture} from '../../fixtures/sourcePluginRecall';
@@ -1437,5 +1438,92 @@ it.each([true, false])('waits for native verification to resolve a late cancella
     await act(async () => published ? gate.resolve() : gate.reject('otio.aafCancelled'));
     expect(screen.getByText(published ? 'otio.aafSaved' : 'otio.aafCancelled')).toBeVisible();
     expect(button('otio.aafRenderSave')).toBeEnabled();
+  } finally {vi.unstubAllGlobals();}
+});
+
+async function extractedReview(edit: ReturnType<typeof extractedAaf>['edit']) {
+  open.mockResolvedValueOnce('/incoming/Radio.aaf').mockResolvedValueOnce('/out');
+  invoke.mockResolvedValueOnce(edit);
+  render(<CutExchangeControls desktop/>);
+  fireEvent.click(button('otio.importEmbeddedAaf'));
+  await screen.findByText('otio.aafExtract');
+  fireEvent.click(button('otio.aafExtract'));
+  await screen.findByText('Radio');
+  expect(button('otio.apply')).toBeDisabled();
+  return (files: File[]) => fireEvent.change(document.querySelector('input[multiple][accept=".wav"]')!, {target: {files}});
+}
+
+it('links verified extractions only on Apply, clearing old assignments on a failed replacement', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  try {
+    const {edit, files} = extractedAaf(2, 5000);
+    const before = useProjectStore.getState();
+    const chooseFiles = await extractedReview(edit);
+    expect(button('otio.aafBatch')).toBeVisible();
+    expect(button('otio.aafLinkBatch')).toBeVisible();
+    chooseFiles(files.toReversed());
+    await screen.findByText('otio.aafLinkReady');
+    expect(button('otio.apply')).toBeEnabled();
+    expect(screen.queryByText('otio.aafBatch')).toBeNull();
+    chooseFiles([files[0], files[0]]);
+    await screen.findByText('otio.aafLinkError');
+    expect(screen.queryByText('otio.aafLinkReady')).toBeNull();
+    expect(button('otio.apply')).toBeDisabled();
+    expect(useProjectStore.getState()).toBe(before);
+    chooseFiles(files);
+    await screen.findByText('otio.aafLinkReady');
+    saveText.mockResolvedValue(undefined);
+    fireEvent.click(button('otio.report'));
+    expect(JSON.parse(saveText.mock.calls[0][0])).toMatchObject({verifiedAafLinks: true, missing: 0});
+    fireEvent.click(button('otio.apply'));
+    expect(screen.getByText('otio.done')).toBeVisible();
+    const {project, sources} = useProjectStore.getState();
+    for (const [i, t] of project.tracks.entries()) {
+      const src = sources.get(t.segments[0].sourceId);
+      expect(src?.regions?.wav).toMatchObject({frames: 5000, fileName: files[i].name});
+      expect(src?.buffer).toBeUndefined();
+      expect(t.segments[0].sourceOffset).toBe(1 / edit.sources[i].rate);
+    }
+    expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
+    act(() => useProjectStore.temporal.getState().undo());
+    expect(useProjectStore.getState().project).toBe(before.project);
+    act(() => useProjectStore.temporal.getState().redo());
+    expect(useProjectStore.getState().project).toBe(project);
+    expect(useProjectStore.getState().sources).toBe(sources);
+  } finally {vi.unstubAllGlobals();}
+});
+
+it.each([48000, 384000])('avoids whole-file loading for large extracted batches at %d Hz', async rate => {
+  const {edit} = extractedAaf(1, 480);
+  edit.sources[0].rate = edit.tracks[0].rate = rate;
+  edit.sources[0].frames = edit.pcmLinks![0].frames = 2 ** 30;
+  await extractedReview(edit);
+  expect(screen.getByText('otio.aafLinkLarge')).toBeVisible();
+  expect(screen.queryByText('otio.aafBatch')).toBeNull();
+  expect(screen.queryByText('otio.locate')).toBeNull();
+  expect(screen.queryByRole('combobox')).toBeNull();
+  if (rate <= 192000) expect(button('otio.aafLinkBatch')).toBeVisible();
+  else {
+    expect(screen.queryByText('otio.aafLinkBatch')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('otio.aafLinkUnsupported');
+  }
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+
+it('does not stage a late extracted WAV scan after a project change', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  try {
+    const {edit, files} = extractedAaf(1, 480);
+    const chooseFiles = await extractedReview(edit);
+    const wait = Promise.withResolvers<ArrayBuffer>();
+    vi.spyOn(files[0], 'slice').mockReturnValueOnce({arrayBuffer: () => wait.promise} as Blob);
+    chooseFiles(files);
+    expect(screen.getByText(/otio.aafLinkChecking/)).toBeVisible();
+    act(() => useProjectStore.setState({isPlaying: true}));
+    await act(async () => wait.resolve(new ArrayBuffer(12)));
+    expect(screen.getByText('otio.stale')).toBeVisible();
+    expect(screen.queryByText('otio.aafLinkReady')).toBeNull();
+    expect(screen.queryByText('otio.apply')).toBeNull();
+    act(() => useProjectStore.setState({isPlaying: false}));
   } finally {vi.unstubAllGlobals();}
 });
