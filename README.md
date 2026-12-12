@@ -360,8 +360,8 @@ project. See the [AAF guide](aaf/README.md) for limits and tests.
 For OMF 2, the [workstation test files](docs/OMF_QUALIFICATION.md) are
 available to developers. CrispAudio cannot yet import or export OMF.
 
-**Picture speed and freeze frames in OTIO.** With FFmpeg on desktop,
-import freeze frames and **0.25× to 4×** speed changes at **23.976, 24, 25, 29.97, 30,
+**Picture speed, freeze frames and reverse in OTIO.** With FFmpeg on desktop,
+import freezes, **reverse at 1×** and **0.25× to 4×** forward speed changes at **23.976, 24, 25, 29.97, 30,
 50, 59.94 or 60 fps**. Match the project rate to the camera and the edit.
 CrispAudio uses the exact fractional rates behind the three decimal labels.
 The first [216,000 frames of each recording](docs/OTIO_PICTURE_SPEED.md#use-a-later-part-of-a-recording)
@@ -374,6 +374,12 @@ MP4 in place. Desktop checks both files before referencing the original.
 Trim on whole frames in both versions. At half speed, trim in steps of
 two output frames. You can trim a freeze by a single output frame or
 split it anywhere on the frame grid. Both halves hold the same image.
+For [reverse picture](docs/OTIO_PICTURE_SPEED.md#reverse-a-picture-interval),
+choose what the source range means when the OTIO file leaves that ambiguous.
+Review shows the first and last displayed camera frames. A separate buffer
+limit allows 32 frames at 1920×1080 or eight at 3840×2160. Shorten a larger
+reverse interval before importing. Sound remains independent, and editable
+reverse returns still need checking in the receiving editor.
 
 **Editable captions.** When a Final Cut sequence has several subtitle
 languages, select one **Caption role** or skip captions. Edit the selected

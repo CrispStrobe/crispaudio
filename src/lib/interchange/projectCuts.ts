@@ -106,7 +106,8 @@ export function projectCuts(
   const media = new Map<string, CutMedia>();
   const cameras = new Map(videoSources(project.video).map(v => [v.id, v]));
   function item(cut: AudioSegment | VideoClip, kind: CutKind, enabled: boolean): CutItem {
-    const speed = originalSpeed ? cut.retime?.rate : undefined;
+    const speed = originalSpeed && cut.retime
+      ? cut.retime.rate * (kind === 'Video' && cut.retime.reverse ? -1 : 1) : undefined;
     if (speed !== undefined) cut = kind === 'Audio' ? originalSpeedClip(cut as AudioSegment, sources)
       : originalPictureClip(cut as VideoClip, cameras, fps);
     const sourceId = cut.sourceId ?? 'legacy-video';

@@ -149,8 +149,16 @@ and recovery v5.
   extend the source range to 216,000 frames. Check timestamps incrementally
   from frame zero through the exclusive end. Limit each edit to 432,000
   scanned frames and 14,400 frames of effects. Compare the last allowed
-  frame and refuse a one-tick timing error before the cut. Reverse playback
-  and checks on long physical camera recordings remain open.
+  frame and refuse a one-tick timing error before the cut. Checks on long
+  physical camera recordings remain open.
+- **IX-09g.7** · [Reverse picture at 1×](docs/OTIO_PICTURE_SPEED.md#reverse-a-picture-interval)
+  requires an explicit source-range convention for unmarked OTIO files.
+  Review the first and last displayed camera frames. Keep the chosen
+  interval through trims, splits, reopening and verified editable returns.
+  Bound the reverse frame buffer estimate to 256 MiB before rendering.
+  Check both conventions and all eight clocks with independent decoded
+  frame and microphone references. Other reverse speeds and receiving
+  editor interpretation remain open.
 - **IX-06g.1** · [OMF 2 writer checks](docs/OMF_QUALIFICATION.md) cover
   eight linked and embedded fixtures with an independent Python reader.
   Check both modes in a workstation before adding application support.
@@ -193,7 +201,7 @@ faders, combined envelopes or dry cuts. Check the reader-specific losses
 in the [AAF matrix](docs/AAF_LIBRARY_EVALUATION.md#editable-gain).
 [IX-09c](docs/DELIVERY.md#constant-speed-otio-audio) supports independent
 OTIO audio at constant speed. Return rendered WAVs or verify originals
-for editable Clip.1 and Clip.2 effects. For picture see IX-09g.1–5 above. Speed ramps remain open.
+for editable Clip.1 and Clip.2 effects. For picture see IX-09g.1–7 above. Speed ramps remain open.
 See the [verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
 for exact coverage and omissions.
 

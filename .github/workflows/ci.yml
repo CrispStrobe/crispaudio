@@ -163,9 +163,9 @@ jobs:
       - run: npm ci
       - run: python3 -m pip install opentimelineio==0.18.1 playwright==1.62.0
       - run: python3 -m playwright install chromium --only-shell
-      - name: Compare decoded OTIO picture numbers with the Web Audio pulse positions
+      - name: Compare OTIO picture and reverse frames with the Web Audio pulse positions
         run: python3 scripts/verify-otio-picture-speed.py media/target/release/crispaudio
-      - name: Verify single-frame sources, late OTIO cuts through frame 215,999 and timestamp errors
+      - name: Verify late OTIO cuts, reverse buffer limits and timestamp errors
         run: python3 scripts/verify-otio-picture-limits.py media/target/release/crispaudio
 
   frontend:

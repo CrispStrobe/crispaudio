@@ -116,6 +116,7 @@ Local Linux checks through 12 December 2026. Each row covers only the stated pat
 
 | Path | Evidence | Remaining limits |
 | --- | --- | --- |
+| IX-09g.7 picture reverse | [Native limits](../scripts/verify-otio-picture-limits.py) compare 83,608 numbered frames across 58 forward, freeze and reverse renders. [Chromium/CLI sync](../scripts/verify-otio-picture-speed.py) checks 896 frames, 96 microphone pulse positions and 32 OTIO returns at eight rates, with explicit source-range choices. | Reverse at exactly 1× with a 256 MiB estimated frame buffer. Desktop IPC is simulated; source-editor interpretation, native file grants and physical playback need separate acceptance. |
 | IX-09e.2 editable gain | [Two additional XML returns](evidence/editable-gain.json) checked 134,400 stereo frames. Peak absolute error 4.47 × 10⁻⁸. Independent equations check every gain segment including endpoints. | Local XML and Chromium playback. External interpolation, volume and relinking remain open. |
 | IX-09d.5 selective folders | [Four paired returns](../scripts/verify-selective-portable.py) checked 265,440 stereo frames, including tails and XML end silence. | Simulated desktop IPC, real Rust queue. Check commercial playback, relocation and return separately. |
 | IX-09d selective OTIOZ | [Clip.1 and Clip.2](../scripts/verify-selective-otioz.py) compared 132,000 stereo frames across the two returns, including tails. | Export record only. Validate mute and level metadata in each destination. |
@@ -1503,7 +1504,7 @@ both file formats with [range delivery](../tests/unit/lib/delivery.test.ts)
 and [caption replacement](../tests/unit/components/GraphicControls.test.tsx).
 Use WebVTT to preserve literal markup, including from a speech transcript.
 
-**IX-09g.1–6 · [Picture speed and freeze frames in OTIO](OTIO_PICTURE_SPEED.md)**
+**IX-09g.1–7 · [Picture speed, freeze frames and reverse in OTIO](OTIO_PICTURE_SPEED.md)**
 
 One independent picture clip can consume a whole number of camera frames
 at a constant speed from 0.25× through 4×. A trim or split can restart
@@ -1533,36 +1534,67 @@ incrementally, tracks the first break in the frame sequence and compares
 the interval against the exact camera time base. Cancellation takes
 precedence over a partial JSON document.
 
+IX-09g.7 accepts picture reverse at exactly 1×. Unmarked negative scalars
+require a source-range choice before media review: the first displayed
+frame or the lowest frame of the selected interval. No choice is inferred
+from bounds. Review displays the actual descending frame endpoints. The
+internal interval remains ascending and each whole-frame trim is taken
+from the corresponding end. Editable returns always name the first
+displayed frame and record `picture_reverse_anchor` together with
+`picture_reverse_clips` in timeline CrispAudio metadata. Missing, invalid
+or inconsistent convention/count fields in a marked return are rejected.
+See the [source-convention evidence](OTIO_PICTURE_SPEED.md#why-the-convention-is-explicit)
+before interpreting third-party reverse edits.
+
+Native reversal uses `trim,format=yuv420p,reverse` before the existing
+timestamp mapping. The streamed probe checks constant frame dimensions
+through the requested end. Charge each retained frame as four bytes per
+pixel with width and height rounded up to 64, plus 4,096 bytes. The
+256 MiB admission limit allows 32 frames at 1920×1080 and eight at
+3840×2160. It is not a process memory limit. Existing forward and freeze
+serialization and render arguments are preserved. Reverse direction is
+part of the existing request digest, including a one-frame interval where
+the pixels would otherwise be indistinguishable.
+
 The [synchronization test](../scripts/verify-otio-picture-speed.py)
-checked 792 decoded H.264 frames, their timestamps and 88 independent
+checked 896 decoded H.264 frames, their timestamps and 96 independent
 48 kHz pulse positions across 24, 25, 30, 50, 60, 24000/1001, 30000/1001
-and 60000/1001 fps. It exercised ten speeds and one freeze per frame
+and 60000/1001 fps. It exercised ten forward speeds, one reverse and one freeze per frame
 rate, with gaps covering each possible fractional sample position at
 the last two rates. Camera frame 7,363 remained visible throughout
 an eight-frame hold and its three-frame trim. A separate microphone
 clip continued at normal speed. OpenTimelineIO 0.18.1 read all 32 returns across Clip.1
 and Clip.2 before and after trimming. The measured Web Audio channel
 matched byte for byte. Each trial rejected a mismatched camera clock.
+Both unmarked reverse conventions normalized to the same camera interval
+after an explicit choice; initial imports alternated between them. The
+returned document recorded the first displayed frame and reverse count.
+The reverse trim removed one frame at the left and two at the right,
+while the separate microphone remained at its original sample position.
 The local run used a compiled media CLI with FFmpeg 7.1.6, Chromium
 158 and simulated desktop calls. Verify playback separately in receiving
 editors.
 
 The [native limit test](../scripts/verify-otio-picture-limits.py)
-compared 61,938 decoded frame numbers and timestamps across 42 renders.
+compared 83,608 decoded frame numbers and timestamps across 58 renders.
 These included 25 moving cuts ending on camera frame 3,599 and 15 holds
 on the first, an interior and the last camera frame. The longest hold
 lasted 3,600 frames. A longer 60000/1001 fps source tested a
 3,600-to-3,557 frame cut and an eleven-frame hold ending at the
-216,000-frame boundary. Three separate over-limit requests left no
+216,000-frame boundary. Reverse cases cover 1, 13 and 3,600 frames in
+each small camera and 3,600 frames ending at the late boundary. Four
+separate over-limit requests left no
 output. A one-tick displacement at frame 3,700 blocked cuts ending on
 or beyond the bad timestamp and allowed a cut ending before it.
 Five more one-frame sources passed at
 their own rate. The CLI refused all five mismatches without creating
-an output file. Both checks run in the Media CLI job.
+an output file. A 1920×1080 camera accepted a 32-frame reverse and rejected
+33 frames without output. Its forward cut still passed. Other reverse
+rates and reversed freezes were rejected. Both checks run in the Media CLI job.
 
 **Further mappings**
 
-- Add transitions, automation, opacity, transforms, speed ramps, reverse,
+- Add transitions, automation, opacity, transforms, speed ramps, other reverse speeds,
   parallel caption tracks, styling, titles, multicam choices and nested
   sequences by format. Preserve editable parameters where possible. Offer
   selective rendering and audio stems for other features.

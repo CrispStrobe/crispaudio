@@ -26,7 +26,7 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
   const message = (en: string, de: string) => language === 'de' ? de : en;
   const fps = cuts.frameRate!, hz = cuts.sampleRate!;
   const media = new Map(cuts.media.map(m => [m.key, m]));
-  let audioClips = 0, mixTracks = 0, gainPoints = 0, speeds = 0, pictures = 0, freezes = 0;
+  let audioClips = 0, mixTracks = 0, gainPoints = 0, speeds = 0, pictures = 0, freezes = 0, reverses = 0;
   const chargePicture = pictureBudget();
   function limit(): never {
     throw new Error(message('This edit exceeds OTIO import limits. Count gaps as items and each offline clip as a reference.',
@@ -101,6 +101,7 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
         if (!target || !chargePicture(span)) throw new Error('otio.pictureSpeedLimit');
         pictures++;
         if (cut.speed === 0) freezes++;
+        if (cut.speed === -1) reverses++;
       }
       if (pictures + speeds > maxSpeedClips) throw new Error('otio.speedChanged');
       if (source.duration !== undefined && cut.sourceOffset + sourceSpan(duration, cut.speed, clock) > source.duration + 1e-9) {
@@ -112,6 +113,8 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
       // Preserve a fractional origin even when adding a short trim to a
       // multi-hour clock. Add the verified trim in whole source samples.
       sourceRange.start_time.value = available.start_time.value + Math.round(cut.sourceOffset * clock);
+      // Canonical exports name the first displayed (highest) source frame.
+      if (cut.speed === -1) sourceRange.start_time.value += Math.round(cut.duration * clock) - 1;
     }
     const effect = cut.speed === 0 ? 'FreezeFrame' : 'LinearTimeWarp';
     return {
@@ -190,6 +193,7 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
         cut_only: !hasAudioSettings && !speeds && !pictures, warnings: notices, drop_frame: cuts.dropFrame,
         ...(speeds && {audio_speed_clips: speeds}),
         ...(pictures && {picture_speed_clips: pictures, picture_freeze_clips: freezes}),
+        ...(reverses && {picture_reverse_clips: reverses, picture_reverse_anchor: 'first-displayed-frame'}),
         ...(hasAudioSettings && {audio_settings: {version: 1, clips: audioClips, tracks: mixTracks, points: gainPoints}}),
       }},
       global_start_time: time(cuts.globalStart, fps),

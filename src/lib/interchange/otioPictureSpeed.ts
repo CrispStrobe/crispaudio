@@ -28,7 +28,8 @@ function frames(seconds: number, fps: number, key?: string) {
 }
 
 function matchesSpeed(speed: number, input: number, output: number) {
-  return speed === 0 ? input === 1 : speed >= .25 && speed <= 4 && speed === input / output;
+  return speed === 0 ? input === 1 : speed === -1 ? input === output
+    : speed >= .25 && speed <= 4 && speed === input / output;
 }
 
 export function pictureWindow(clip: CutItem, media: CutMedia, fps?: number) {
@@ -38,7 +39,7 @@ export function pictureWindow(clip: CutItem, media: CutMedia, fps?: number) {
   frames(clip.startTime, fps);
   const offset = frames(clip.sourceOffset, fps);
   const output = frames(clip.duration, fps);
-  const input = speed === 0 ? 1 : Math.round(output * speed);
+  const input = speed === 0 ? 1 : Math.round(output * Math.abs(speed));
   requirePicture(output && output <= maxPictureSpan && input <= maxPictureSpan &&
     matchesSpeed(speed, input, output) && offset + input <= maxCameraPrefix &&
     media.duration !== undefined && Number.isFinite(media.duration) && offset + input <= media.duration * fps + 1e-7);
@@ -48,8 +49,8 @@ export function pictureWindow(clip: CutItem, media: CutMedia, fps?: number) {
 type Span = ReturnType<typeof pictureWindow>;
 type Origin = Pick<CutMedia, 'sourceStart' | 'sourceDropFrame' | 'reel'>;
 function pictureRequest(camera: VideoSource, {frameRate, offset, input, output, speed}: Span, clock: Origin) {
-  const settings = {rate: speed, ...(speed === 0 && {freezeFrames: output}),
-    reverse: false, semitones: 0, preservePitch: false,
+  const settings = {rate: Math.abs(speed), ...(speed === 0 && {freezeFrames: output}),
+    reverse: speed === -1, semitones: 0, preservePitch: false,
     frameRate, offset: offset / frameRate, duration: input / frameRate, video: true, otioPicture: true};
   return {path: camera.path, cameraDuration: camera.duration, settings,
     sourceStart: clock.sourceStart, sourceDropFrame: clock.sourceDropFrame, reel: clock.reel};
@@ -72,9 +73,14 @@ async function pictureAssets(requests: PictureRequest[], signal: AbortSignal, ex
       typeof paths[i] === 'string' && paths[i].trim() && paths[i] !== request.path &&
       (!existing || existing[i] === paths[i])), error);
     return paths;
-  } catch {
+  } catch (failure) {
     signal.throwIfAborted();
-    throw new Error(error);
+    if (!existing) {
+      const message = failure instanceof Error ? failure.message : String(failure);
+      if (message === 'OTIO reverse picture buffer limit exceeded') throw new Error('otio.pictureReverseLimit', {cause: failure});
+      if (message === 'OTIO reverse picture needs constant frame dimensions') throw new Error('otio.pictureReverseDimensions', {cause: failure});
+    }
+    throw new Error(error, {cause: failure});
   }
 }
 
@@ -110,12 +116,12 @@ export async function preparePictureSpeeds(
   signal.throwIfAborted();
   for (const [index, {clip, camera, span, request}] of jobs.entries()) {
     const {frameRate, output} = span;
-    const {rate, offset, duration} = request.settings;
+    const {rate, reverse, offset, duration} = request.settings;
     const id = crypto.randomUUID();
     const source = {id, path: paths[index], name: 'Speed-' + id + '.mp4', frameRate, duration: output / frameRate};
     sources.push(source);
     rendered.set(source, identity(source, camera, request));
-    prepared.set(clip, {sourceId: id, retime: {rate, reverse: false, semitones: 0, preservePitch: false,
+    prepared.set(clip, {sourceId: id, retime: {rate, reverse, semitones: 0, preservePitch: false,
       renderDuration: source.duration,
       original: {path: camera.path, ...(camera.id !== 'legacy-video' && {sourceId: camera.id}), offset, duration}}});
   }
@@ -131,7 +137,8 @@ function pictureReturn(clip: VideoClip, cameras: ReadonlyMap<string, VideoSource
   requirePicture(isOtioPictureRate(fps) && r && source?.path && camera?.path &&
     source.path !== camera.path && r.original.path === camera.path && Number.isFinite(camera.duration) &&
     (camera.frameRate === undefined || camera.frameRate === fps) && source.frameRate === fps &&
-    !r.reverse && !r.preservePitch && r.semitones === 0 && !clip.linkGroup && !clip.multicam &&
+    (r.reverse === false || (r.reverse === true && r.rate === 1)) &&
+    !r.preservePitch && r.semitones === 0 && !clip.linkGroup && !clip.multicam &&
     clip.transition === 'cut' && !clip.transitionDuration && clip.sourceClock?.sourceId === camera.id &&
     clip.sourceClock.sourceRate === fps && r.renderDuration === source.duration, changed);
   const first = frames(r.original.offset, fps, changed);
@@ -149,10 +156,11 @@ function pictureReturn(clip: VideoClip, cameras: ReadonlyMap<string, VideoSource
   const advance = r.rate === 0 ? 0 : input;
   requirePicture(length && offset + length <= output &&
     (offset * advance) % output === 0 && (length * advance) % output === 0, changed);
-  const span = {offset: first, input, output, frameRate: fps, speed: r.rate};
+  const span = {offset: first, input, output, frameRate: fps, speed: r.reverse ? -r.rate : r.rate};
   const request = pictureRequest(camera, span, clip.sourceClock);
   const original = {...clip, sourceId: camera.id, startTime: start / fps, duration: length / fps,
-    sourceOffset: (first + offset * advance / output) / fps};
+    sourceOffset: (first + (r.reverse ? input - (offset + length) * advance / output
+      : offset * advance / output)) / fps};
   return {source, request, span, original, key: identity(source, camera, request)};
 }
 
@@ -197,8 +205,9 @@ export function originalPictureClip(clip: VideoClip, cameras: ReadonlyMap<string
 export function pictureSpeedReport(cuts: CutTimeline) {
   const media = new Map(cuts.media.map(m => [m.key, m]));
   return cuts.tracks.filter(t => t.kind === 'Video').flatMap(t =>
-    t.clips.filter(c => c.speed !== undefined).map(c => ({
-      track: t.name, clip: c.name, startTime: c.startTime, mediaKey: c.mediaKey,
-      ...pictureWindow(c, media.get(c.mediaKey)!, cuts.frameRate),
-    })));
+    t.clips.filter(c => c.speed !== undefined).map(c => {
+      const span = pictureWindow(c, media.get(c.mediaKey)!, cuts.frameRate);
+      return {track: t.name, clip: c.name, startTime: c.startTime, mediaKey: c.mediaKey, ...span,
+        ...(c.speed === -1 && {firstFrame: span.offset + span.input - 1, lastFrame: span.offset})};
+    }));
 }

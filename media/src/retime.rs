@@ -7,6 +7,7 @@ pub mod picture_assets;
 
 pub(crate) const MAX_PICTURE_SPAN: usize = 3_600;
 pub(crate) const MAX_CAMERA_PREFIX: usize = 216_000;
+const MAX_REVERSE_BUFFER: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,7 +66,7 @@ impl Settings {
             _ => return Err("Invalid OTIO picture speed or freeze frame".into()),
         };
         if !self.video
-            || self.reverse
+            || (self.reverse && (self.rate != 1.0 || self.freeze_frames.is_some()))
             || self.preserve_pitch
             || self.semitones != 0.0
             || picture_rate(fps).is_none()
@@ -136,6 +137,8 @@ struct Timestamps {
     regular: usize,
     step: Option<u64>,
     last_duration: Option<u64>,
+    dimensions: Option<(u64, u64)>,
+    dimension_regular: usize,
 }
 
 // FFprobe writes the time base *after* the frame array. Record the length
@@ -160,6 +163,19 @@ fn read_timestamps<'de, D: serde::Deserializer<'de>>(
             while let Some(frame) = seq.next_element::<serde_json::Value>()? {
                 let pts = frame["pts"].as_u64();
                 let i = times.count;
+                let dimensions = frame["width"]
+                    .as_u64()
+                    .zip(frame["height"].as_u64())
+                    .filter(|&(w, h)| w != 0 && h != 0);
+                if i == 0 {
+                    times.dimensions = dimensions;
+                }
+                if times.dimension_regular == i
+                    && dimensions.is_some()
+                    && dimensions == times.dimensions
+                {
+                    times.dimension_regular += 1;
+                }
                 if i == 1 {
                     times.step = pts;
                 }
@@ -226,6 +242,41 @@ fn check_picture_render(doc: &serde_json::Value, count: usize, rate: (u32, u32))
     ))
 }
 
+// Reverse retains every selected frame. Normalize to 8-bit 4:2:0 before
+// buffering, then conservatively charge four bytes per padded pixel plus
+// 4 KiB per frame. This bounds the admitted frame buffer estimate, not the
+// entire decoder/encoder process. Forward and freeze never use this cap.
+fn reverse_buffer_bytes(width: u64, height: u64, frames: usize) -> Option<u64> {
+    if width == 0 || height == 0 || frames == 0 {
+        return None;
+    }
+    let padded = |n: u64| n.checked_add(63).map(|v| v / 64 * 64);
+    padded(width)?
+        .checked_mul(padded(height)?)?
+        .checked_mul(4)?
+        .checked_add(4096)?
+        .checked_mul(u64::try_from(frames).ok()?)
+}
+
+fn check_picture_reverse(doc: &CameraProbe, input: usize, end: usize) -> Result<()> {
+    let stream = doc.streams.first().ok_or("Missing picture stream")?;
+    let dimensions = stream["width"].as_u64().zip(stream["height"].as_u64());
+    // A changed decoder format must not enlarge the frame buffer after
+    // admission. Inspect the same zero-based prefix as the clock check;
+    // later dimensions in decoder lookahead are outside this cut.
+    if dimensions.is_none()
+        || doc.frames.dimensions != dimensions
+        || doc.frames.dimension_regular < end
+    {
+        return Err("OTIO reverse picture needs constant frame dimensions".into());
+    }
+    let (width, height) = dimensions.unwrap();
+    if !reverse_buffer_bytes(width, height, input).is_some_and(|n| n <= MAX_REVERSE_BUFFER) {
+        return Err("OTIO reverse picture buffer limit exceeded".into());
+    }
+    Ok(())
+}
+
 /// A plain setpts/fps chain can collapse several frames to one timestamp.
 /// For example at 2× a 1/25 source time base would select 1,3,5,… instead of
 /// 0,2,4,… . Require a zero-based CFR prefix, then address decoded frames.
@@ -250,7 +301,11 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
             "-read_intervals",
             &format!("%+#{}", end + 32),
             "-show_entries",
-            "stream=time_base,width,height:frame=pts,duration,pkt_duration:frame_side_data=",
+            if settings.reverse {
+                "stream=time_base,width,height:frame=pts,duration,pkt_duration,width,height:frame_side_data="
+            } else {
+                "stream=time_base,width,height:frame=pts,duration,pkt_duration:frame_side_data="
+            },
             "-of",
             "json",
             path,
@@ -261,6 +316,9 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
         },
     )?;
     check_picture_prefix(&doc, end, rate)?;
+    if settings.reverse {
+        check_picture_reverse(&doc, input, end)?;
+    }
     // Source frame i starts on output frame ceil(i * output / input).
     // Keep this ratio exact until the fps filter. Rounding starts up makes
     // frame j show floor(j * input / output), even on a coarse AVI clock.
@@ -271,8 +329,13 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
     // are then output_frames * den ticks apart, even for NTSC rates.
     let ticks = num as usize * input;
     let step = output_frames * den as usize;
+    let reverse = if settings.reverse {
+        "format=yuv420p,reverse,"
+    } else {
+        ""
+    };
     let filter = format!(
-        "trim=start_frame={offset}:end_frame={end},tpad=stop_mode=clone:stop=1,\
+        "trim=start_frame={offset}:end_frame={end},{reverse}tpad=stop_mode=clone:stop=1,\
          settb=expr=1/{ticks},setpts=N*{step},fps=fps={fps}:round=up"
     );
     crate::run(
@@ -708,6 +771,180 @@ mod tests {
                 ..hold.clone()
             };
             assert!(invalid.validate().is_err());
+        }
+    }
+
+    #[test]
+    fn reverse_picture_is_one_to_one_on_each_exact_camera_clock() {
+        for fps in [
+            24.0,
+            25.0,
+            30.0,
+            50.0,
+            60.0,
+            24000.0 / 1001.0,
+            30000.0 / 1001.0,
+            60000.0 / 1001.0,
+        ] {
+            let mut s = Settings {
+                video: true,
+                otio_picture: true,
+                preserve_pitch: false,
+                reverse: true,
+                frame_rate: fps,
+                offset: 215_976.0 / fps,
+                duration: 24.0 / fps,
+                ..settings()
+            };
+            s.validate().unwrap();
+            assert_eq!(s.picture_window().unwrap(), (215_976, 24, 24));
+            s.offset = 215_999.0 / fps;
+            s.duration = 1.0 / fps;
+            assert_eq!(s.picture_window().unwrap(), (215_999, 1, 1));
+            s.offset = 216_000.0 / fps;
+            assert!(s.validate().is_err());
+            s.offset = 0.0;
+            s.duration = 24.0 / fps;
+            for rate in [-1.0, 0.25, 0.5, 0.75, 1.5, 2.0, 3.0, 4.0] {
+                s.rate = rate;
+                assert!(s.validate().is_err());
+            }
+            s.rate = 0.0;
+            s.duration = 1.0 / fps;
+            s.freeze_frames = Some(8);
+            assert!(s.validate().is_err());
+        }
+    }
+
+    #[test]
+    fn reverse_buffer_budget_includes_padding_and_rejects_format_changes() {
+        use serde_json::json;
+        assert_eq!(reverse_buffer_bytes(65, 65, 1), Some(128 * 128 * 4 + 4096));
+        for (w, h, count) in [
+            (0, 1, 1),
+            (1, 0, 1),
+            (1, 1, 0),
+            (u64::MAX, 1, 1),
+            (1, u64::MAX, 1),
+            (1 << 32, 1 << 32, 1),
+        ] {
+            assert!(reverse_buffer_bytes(w, h, count).is_none());
+        }
+        let frame_bytes = reverse_buffer_bytes(1920, 1080, 1).unwrap();
+        let fits = (MAX_REVERSE_BUFFER / frame_bytes) as usize;
+        let mut doc = json!({
+            "streams":[{"width":1920,"height":1080}],
+            "frames":[{"width":1920,"height":1080}, {"width":1920,"height":1080}, {"width":3840,"height":2160}]
+        });
+        let check = |doc: &serde_json::Value, input, end| {
+            let probe = serde_json::from_value(doc.clone()).unwrap();
+            check_picture_reverse(&probe, input, end)
+        };
+        check(&doc, fits, 2).unwrap();
+        assert_eq!(
+            check(&doc, fits + 1, 2).unwrap_err(),
+            "OTIO reverse picture buffer limit exceeded"
+        );
+        assert_eq!(
+            check(&doc, 3, 3).unwrap_err(),
+            "OTIO reverse picture needs constant frame dimensions"
+        );
+        // A missing frame dimension and a stream/header disagreement also
+        // prevent the estimate from being applied to unverified dimensions.
+        doc["frames"][1]["width"] = json!(null);
+        assert!(check(&doc, 2, 2).is_err());
+        doc["streams"][0]["width"] = json!(1280);
+        assert!(check(&doc, 1, 1).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reverse_picture_decodes_the_selected_frames_in_descending_order() {
+        use std::{fs, process::Command};
+        if Command::new("ffmpeg").arg("-version").output().is_err() {
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let raw = temp.path().join("frames.gray");
+        let bytes: Vec<u8> = (0..8)
+            .flat_map(|frame| vec![32 + frame * 24; 64 * 64])
+            .collect();
+        fs::write(&raw, bytes).unwrap();
+        for (num, den) in [
+            (24, 1),
+            (25, 1),
+            (30, 1),
+            (50, 1),
+            (60, 1),
+            (24000, 1001),
+            (30000, 1001),
+            (60000, 1001),
+        ] {
+            let fps = f64::from(num) / f64::from(den);
+            let camera = temp.path().join(format!("camera-{num}.avi"));
+            let output = temp.path().join(format!("reverse-{num}.mp4"));
+            assert!(Command::new("ffmpeg")
+                .args([
+                    "-v",
+                    "error",
+                    "-f",
+                    "rawvideo",
+                    "-pixel_format",
+                    "gray",
+                    "-video_size",
+                    "64x64",
+                    "-framerate",
+                    &format!("{num}/{den}"),
+                    "-i"
+                ])
+                .arg(&raw)
+                .args(["-frames:v", "8", "-c:v", "ffv1"])
+                .arg(&camera)
+                .status()
+                .unwrap()
+                .success());
+            let s = Settings {
+                video: true,
+                otio_picture: true,
+                preserve_pitch: false,
+                reverse: true,
+                frame_rate: fps,
+                offset: 2.0 / fps,
+                duration: 4.0 / fps,
+                ..settings()
+            };
+            derive(camera.to_str().unwrap(), output.to_str().unwrap(), &s).unwrap();
+            let decoded = Command::new("ffmpeg")
+                .args(["-v", "error", "-i"])
+                .arg(&output)
+                .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
+                .output()
+                .unwrap();
+            assert!(decoded.status.success());
+            assert_eq!(decoded.stdout.len(), 4 * 64 * 64);
+            for (index, frame) in [5, 4, 3, 2].into_iter().enumerate() {
+                let expected = 32 + frame * 24;
+                assert!(
+                    decoded.stdout[index * 4096..(index + 1) * 4096]
+                        .iter()
+                        .all(|&pixel| (i32::from(pixel) - expected).abs() <= 2),
+                    "wrong camera frame {frame} at {num}/{den}"
+                );
+            }
+            let probe = crate::run(
+                "ffprobe",
+                &crate::strings(&[
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=codec_type,time_base,start_pts,duration_ts,nb_frames",
+                    "-of",
+                    "json",
+                    output.to_str().unwrap(),
+                ]),
+            )
+            .unwrap();
+            check_picture_render(&serde_json::from_slice(&probe).unwrap(), 4, (num, den)).unwrap();
         }
     }
 
