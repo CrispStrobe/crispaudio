@@ -239,7 +239,8 @@ def verify_hierarchy(browser, url, folder, lang):
         URL.revokeObjectURL(url);
       }
     }''', capture(vtt, 'vtt'))
-    assert decoded == [[.2, .6, 'März & Mai'], [.8, 1.6, 'A\n<B>']], decoded
+    # Second cue starts 0.8 s into a shot that follows a 0.4 s gap.
+    assert decoded == [[.2, .6, 'März & Mai'], [1.2, 2, 'A\n<B>']], decoded
     # Reopening into this project must leave the existing caption lane alone.
     returned = folder / f'{lang}-captions.fcpxml'
     returned.write_text(text, encoding='utf-8')
