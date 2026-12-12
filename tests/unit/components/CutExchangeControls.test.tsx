@@ -1217,6 +1217,38 @@ it.each([true, false])('stages a packed edit as one additive, undoable operation
   } finally {vi.unstubAllGlobals();}
 });
 
+it('reports progress, explains links and applies a large ZIP64 edit as one undoable change', async () => {
+  vi.stubGlobal('Blob', NodeBlob);
+  vi.stubGlobal('crypto', webcrypto);
+  vi.stubGlobal('AudioBuffer', vi.fn());
+  try {
+    const {linkedArchive} = await import('../../fixtures/linkedArchive');
+    const {file} = linkedArchive();
+    const initial = useProjectStore.getState();
+    render(<CutExchangeControls desktop={false}/>);
+    choosePacked(file);
+    expect(screen.getByRole('progressbar')).toBeVisible();
+    fireEvent.click(button('common.cancel'));
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    choosePacked(file);
+    expect(await screen.findByText('otio.otiozStagedLinks', {}, {timeout: 12000})).toBeVisible();
+    expect(screen.queryByText('otio.otiozStaged')).toBeNull();
+    expect(useProjectStore.getState()).toBe(initial);
+    fireEvent.click(button('otio.apply'));
+    const {project, sources} = useProjectStore.getState();
+    const [first, second, third] = project.tracks[0].segments;
+    expect(first.sourceId).toBe(second.sourceId);
+    expect(third.sourceId).not.toBe(first.sourceId);
+    expect(sources.get(first.sourceId)?.regions?.wav.rf64).toBe(true);
+    expect(AudioBuffer).not.toHaveBeenCalled();
+    expect(useProjectStore.temporal.getState().pastStates).toHaveLength(1);
+    act(() => useProjectStore.temporal.getState().undo());
+    expect(useProjectStore.getState().project).toBe(initial.project);
+    act(() => useProjectStore.temporal.getState().redo());
+    expect(useProjectStore.getState().sources.get(first.sourceId)).toBe(sources.get(first.sourceId));
+  } finally {vi.unstubAllGlobals();}
+}, 15000);
+
 it.each(['cancel', 'play'])('ignores a late OTIOZ read after %s', async action => {
   const initial = useProjectStore.getState();
   const blob = await packedEdit();

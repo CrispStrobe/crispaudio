@@ -24,7 +24,9 @@ export function OtiozRecordings({archive}: {archive: PackedAudioReview}) {
         })}</p>
       </li>)}
     </ul>
-    <p className="text-sm text-gray-300">{t('otio.otiozStaged')}</p>
+    {archive.linked
+      ? <p className="text-sm text-amber-200">{t('otio.otiozStagedLinks')}</p>
+      : <p className="text-sm text-gray-300">{t('otio.otiozStaged')}</p>}
   </div>;
 }
 

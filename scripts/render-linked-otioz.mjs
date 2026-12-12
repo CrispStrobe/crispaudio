@@ -67,3 +67,66 @@ export async function linkedArchive(large) {
   if (end !== review.size || read !== frames * 4 || maxWrite > 1048576) throw Error('Incomplete transfer');
   return {size: end, maxRead, maxWrite, records, parts};
 }
+
+// Start in a new browser context with only the user-selected archive.
+// Count explicit File reads independently of the decoder and page cache.
+export async function reopenArchive(large) {
+  const {readOtioz} = await import('../src/lib/interchange/readOtioz.ts');
+  const {assembleCutImport} = await import('../src/lib/interchange/stageMedia.ts');
+  const {serializeProject, deserializeProject} = await import('../src/lib/projectFile.ts');
+  const {cacheRecovery, loadRecovery} = await import('../src/lib/recovery.ts');
+  const {timelineSource} = await import('../src/lib/timelineSource.ts');
+  const file = document.querySelector('input').files[0], signal = new AbortController().signal;
+  let last = 0, maxSlice = 0, read = 0;
+  const monitored = {size: file.size, name: file.name, slice(a, b) {
+    if (a < 0 || b <= a || b > file.size || b - a > 1048576) throw Error('Unbounded ZIP read');
+    maxSlice = Math.max(maxSlice, b - a);
+    read += b - a;
+    return file.slice(a, b);
+  }};
+  const scan = await readOtioz(monitored, 'en', signal, progress => {
+    if (!(progress >= last && progress <= 1)) throw Error('Invalid scan progress');
+    last = progress;
+  });
+  const scanned = read;
+  if (!!scan.archive.linked !== large || scan.staged.size !== 2 ||
+      (large && (last !== 1 || scanned < file.size || scanned > file.size + 1048576))) {
+    throw Error('Expected exactly one pass over linked audio');
+  }
+  const target = {id: 'p', name: 'Reopen', sampleRate: 48000, duration: 0, tracks: [], masterEffects: []};
+  const applied = assembleCutImport({...scan, project: target, sources: new Map(), bindings: new Map()}, false);
+  async function check({project, sources}) {
+    const [a, b] = project.tracks[0].segments;
+    const first = sources.get(a.sourceId), next = sources.get(b.sourceId);
+    const frames = (large ? 2 ** 29 : 2 ** 17) + 1;
+    if (Math.round(a.sourceOffset * 48000) !== frames - 1 || Math.round(b.startTime * 48000) !== 1 ||
+        Math.round(project.duration * 48000) !== 3 || sources.size !== 2 ||
+        [first, next].some(src => !!src.buffer === large || !!src.regions !== large)) {
+      throw Error('Incorrect file-backed cuts');
+    }
+    const head = await timelineSource(first).read(0, 1, signal);
+    const tail = await timelineSource(first).read(frames - 1, 1, signal);
+    const join = await timelineSource(next).read(0, 2, signal);
+    if (head.getChannelData(0)[0] !== .5 || head.getChannelData(1)[0] !== -.5 ||
+        tail.getChannelData(0)[0] !== .25 || tail.getChannelData(1)[0] !== -1 ||
+        join.getChannelData(0)[0] !== 1.25 || join.getChannelData(0)[1] !== -1.5) {
+      throw Error('Incorrect decoded handles, edit or following member');
+    }
+  }
+  await check(applied);
+  let picks = 0;
+  if (large) {
+    const saved = serializeProject(applied.project, applied.sources, 'linked');
+    const doc = JSON.parse(saved);
+    if (doc.version !== 6 || saved.length >= 16384 || saved.includes(file.name) ||
+        doc.sources.some(s => s.wav || s.path || !s.pcmLink?.otiozMember)) throw Error('Unexpected saved payload');
+    await cacheRecovery(applied.project, applied.sources);
+    const ctx = new OfflineAudioContext(2, 1, 48000);
+    const locate = async () => { picks++; return monitored; };
+    await check(await deserializeProject(saved, ctx, undefined, locate, signal));
+    if (picks !== 1) throw Error('Multiple archive picks for project');
+    await check(await loadRecovery(ctx, signal, locate));
+    if (picks !== 2) throw Error('Multiple archive picks for recovery');
+  }
+  return {linked: large, scanned, maxSlice, picks};
+}

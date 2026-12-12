@@ -1,9 +1,10 @@
 import i18n from 'i18next';
 import type {AudioSource} from '../types/audio';
+import {isOtiozMember} from './interchange/otiozZip';
 import {pcmPeaks, requiredPcmIdentity} from './pcmPeaks';
 import {pcmRegions} from './pcmRegions';
 import {fileAudioSource} from './timelineSource';
-import {inspectPcmWav, type PcmFile} from './pcmWav';
+import {inspectPcmWav, type PcmFile, type PcmWav} from './pcmWav';
 
 /** A link represents PCM content, never a path, permission, Blob or decoded audio. */
 export interface PcmLink {
@@ -11,6 +12,9 @@ export interface PcmLink {
   codec: number;
   bits: number;
   sha256: string;
+  // Inert member key. Neither a path to the selected archive nor authority
+  // to bind on name. Matching all PCM fields and the digest is mandatory.
+  otiozMember?: string;
 }
 
 type Entry = Pick<AudioSource, 'name' | 'id' | 'sampleRate' | 'channels'> & {
@@ -28,7 +32,9 @@ export function pcmLink(source: AudioSource): PcmLink {
   if (source.sampleRate !== sampleRate || source.channels !== channels || source.duration !== frames / sampleRate) {
     throw new Error('Invalid linked recording format');
   }
-  return {frames, codec, bits, sha256: requiredPcmIdentity(wav)};
+  const {otiozMember} = source.regions!;
+  return {frames, codec, bits, sha256: requiredPcmIdentity(wav),
+    ...(otiozMember !== undefined && {otiozMember})};
 }
 
 function identity(entry: Entry) {
@@ -42,10 +48,11 @@ function identity(entry: Entry) {
       !Number.isSafeInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000 ||
       ![1, 2].includes(channels) ||
       !(link.codec === 1 && [16, 24, 32].includes(link.bits) || link.codec === 3 && link.bits === 32) ||
+      (link.otiozMember !== undefined && !isOtiozMember(link.otiozMember)) ||
       typeof link.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(link.sha256)) {
     throw new Error('Invalid linked recording reference');
   }
-  return [channels, sampleRate, link.frames, link.bits, link.codec, link.sha256].join('/');
+  return [channels, sampleRate, link.frames, link.bits, link.codec, link.sha256, link.otiozMember].join('/');
 }
 
 export type VerifyPcm = (file: PcmFile, signal: AbortSignal, progress?: (fraction: number) => void) => Promise<AudioSource>;
@@ -59,21 +66,48 @@ export async function restorePcmLinks(
   entries: Entry[], signal: AbortSignal, locate?: LocatePcm,
 ) {
   const links = entries.filter(entry => entry.pcmLink !== undefined).map(entry => ({entry, key: identity(entry)}));
+  const requested = new Set(links.map(({key}) => key));
   const restored = new Map<string, AudioSource>();
   const verified = new Map<string, AudioSource>();
   for (const {entry, key} of links) {
     signal.throwIfAborted();
     const {id, name, channels, sampleRate} = entry;
-    const {frames, bits, codec, sha256} = entry.pcmLink!;
+    const {frames, bits, codec, sha256, otiozMember} = entry.pcmLink!;
     const verify: VerifyPcm = async (file, signal, progress) => {
       const mismatch = () => new Error(i18n.t('pcmRegion.mismatch', {name}));
+      const check = (wav?: PcmWav) => {
+        if (!wav || wav.frames !== frames || wav.bits !== bits || wav.codec !== codec ||
+            wav.sampleRate !== sampleRate || wav.channels !== channels) throw mismatch();
+      };
+      if (otiozMember) {
+        // Permit a renamed archive or the exact extracted recording. One
+        // user selection satisfies every matching member in this project.
+        const signature = new DataView(await file.slice(0, 4).arrayBuffer());
+        signal.throwIfAborted();
+        if (signature.byteLength === 4 && signature.getUint32(0, true) === 0x04034b50) {
+          const {readOtioz} = await import('./interchange/readOtioz');
+          const {staged} = await readOtioz(file, 'en', signal, progress, {
+            link: true, checkHeaders: wavs => check(wavs.get(otiozMember)),
+          });
+          const matches = new Map<string, AudioSource>();
+          for (const item of new Set(staged.values())) {
+            if (item.kind !== 'Audio') throw mismatch();
+            const source = item.source;
+            const candidate = identity({...source, pcmLink: pcmLink(source)});
+            if (requested.has(candidate)) matches.set(candidate, source);
+          }
+          const selected = matches.get(key);
+          if (!selected) throw mismatch();
+          for (const [id, source] of matches) verified.set(id, source);
+          return selected;
+        }
+      }
       const wav = await inspectPcmWav(file, signal);
-      if (wav.frames !== frames || wav.bits !== bits || wav.codec !== codec ||
-          wav.sampleRate !== sampleRate || wav.channels !== channels) throw mismatch();
+      check(wav);
       const peaks = await pcmPeaks(wav, signal, progress && ((_, fraction) => progress(fraction)), true);
       signal.throwIfAborted();
       if (requiredPcmIdentity(wav) !== sha256) throw mismatch();
-      return fileAudioSource(name, pcmRegions(wav), peaks);
+      return fileAudioSource(name, {...pcmRegions(wav), otiozMember}, peaks);
     };
     let source = verified.get(key);
     if (!source) {
@@ -84,7 +118,7 @@ export async function restorePcmLinks(
         source = await verify(file, signal);
       } else {
         const {requestPcmRelink} = await import('../components/timeline/requestPcmRelink');
-        source = await requestPcmRelink(name, signal, verify);
+        source = await requestPcmRelink(name, signal, verify, otiozMember);
       }
       signal.throwIfAborted();
       verified.set(key, source);

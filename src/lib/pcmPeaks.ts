@@ -108,6 +108,7 @@ async function loadCache(db: IDBDatabase, key: string, blocks: number, bins: num
  * reads and hashes every block before trusting any corresponding peaks. */
 export async function pcmPeaks(
   source: PcmWav, signal: AbortSignal, progress?: (peaks: Peaks, fraction: number) => void, persist = false,
+  inspectBlock?: (bytes: ArrayBuffer, last: boolean) => Promise<void>,
 ): Promise<Peaks> {
   signal.throwIfAborted();
   const {frames, sampleRate, channels, codec, bits} = source;
@@ -130,6 +131,10 @@ export async function pcmPeaks(
       signal.throwIfAborted();
       const first = block * pcmIdentityFrames, end = Math.min(frames, first + pcmIdentityFrames);
       const raw = await source.readBlock(first, end - first, signal);
+      signal.throwIfAborted();
+      // Archive CRC and link identity cover the exact same PCM bytes,
+      // even if a warm peak-cache hit avoids decoding this block.
+      if (inspectBlock) await inspectBlock(raw.bytes, end === frames);
       signal.throwIfAborted();
       let reuse = false;
       let hash: Uint8Array | undefined;

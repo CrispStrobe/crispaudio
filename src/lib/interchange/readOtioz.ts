@@ -1,20 +1,32 @@
 import {prepareDecodedAudio} from '../audioImport';
 import {readOtio} from './readOtio';
 import {inspectOtiozWav} from './otiozWav';
-import {readOtiozZip} from './otiozZip';
+import {indexOtioz, otiozMemoryLimit, readOtiozZip, wavChecksum, type BlobRange} from './otiozZip';
+import {inspectPcmWav, type PcmWav} from '../pcmWav';
+import {pcmPeaks, requiredPcmIdentity} from '../pcmPeaks';
+import {pcmPageCache, pcmRegions} from '../pcmRegions';
+import {fileAudioSource} from '../timelineSource';
 import type {StagedMedia} from './stageMedia';
 
 export interface PackedAudioReview {
   bytes: number;
+  linked?: true;
   files: {name: string; bytes: number; frames: number; sampleRate: number; channels: number; clips: number}[];
 }
 
 /** Stage a complete cut list and its recordings without opening any paths
  * or consulting the destination project's sources. Publish only on Apply. */
-export async function readOtioz(blob: Blob, language: 'en' | 'de', signal: AbortSignal) {
-  const {text, wavs} = await readOtiozZip(blob, signal);
+export async function readOtioz(
+  blob: BlobRange, language: 'en' | 'de', signal: AbortSignal,
+  progress?: (fraction: number) => void,
+  options?: {link: true; checkHeaders?: (recordings: ReadonlyMap<string, PcmWav>) => void},
+) {
   signal.throwIfAborted();
-  const recordings = new Map<string, Awaited<ReturnType<typeof inspectOtiozWav>>>();
+  const linked = options?.link || blob.size > otiozMemoryLimit;
+  if (linked && !globalThis.crypto?.subtle) throw new Error('pcmRegion.noIdentity');
+  const {text, wavs} = linked ? await indexOtioz(blob, signal) : await readOtiozZip(blob, signal);
+  signal.throwIfAborted();
+  const recordings = new Map<string, PcmWav>();
   // Many short recordings can finish below each decoder's yield threshold.
   let last = performance.now();
   async function checkpoint() {
@@ -27,12 +39,13 @@ export async function readOtioz(blob: Blob, language: 'en' | 'de', signal: Abort
   let decodedBytes = 0;
   for (const [name, wav] of wavs) {
     await checkpoint();
-    const info = await inspectOtiozWav(wav, signal);
+    const info = linked ? await inspectPcmWav(wav, signal) : await inspectOtiozWav(wav, signal);
     decodedBytes += info.frames * info.channels * Float32Array.BYTES_PER_ELEMENT;
-    if (decodedBytes > 128 * 1024 * 1024) throw new Error('otio.otiozLimit');
+    if (!linked && decodedBytes > 128 * 1024 * 1024) throw new Error('otio.otiozLimit');
     recordings.set(name, info);
   }
   signal.throwIfAborted();
+  options?.checkHeaders?.(recordings);
   const cuts = readOtio(text, language, recordings);
   const names = new Map(cuts.media.map(m => [m.key, m.url!]));
   const counts = new Map<string, number>();
@@ -51,13 +64,36 @@ export async function readOtioz(blob: Blob, language: 'en' | 'de', signal: Abort
   // One recording may supply several distinct timecode origins.
   const archive: PackedAudioReview = {bytes: blob.size, files: []};
   const byName = new Map<string, StagedMedia>();
-  for (const [name, {frames, sampleRate, channels, decode}] of recordings) {
+  const cache = pcmPageCache();
+  const total = [...wavs.values()].reduce((sum, member) => sum + member.size, 0);
+  let scanned = 0, lastReport = -Infinity;
+  if (linked) archive.linked = true;
+  for (const [name, wav] of recordings) {
     await checkpoint();
-    const buffer = await decode(signal);
-    const source = await prepareDecodedAudio(buffer, {name: name.slice('media/'.length)}, signal);
-    byName.set(name, {kind: 'Audio', source});
-    archive.files.push({name, frames, channels, sampleRate, bytes: wavs.get(name)!.size, clips: counts.get(name)!});
+    const {frames, sampleRate, channels} = wav;
+    const label = name.slice('media/'.length);
+    const member = wavs.get(name)!;
+    if (linked) {
+      const inspect = await wavChecksum(member, wav.dataOffset, signal, bytes => {
+        const now = performance.now();
+        if (progress && scanned + bytes < total && now - lastReport >= 80) {
+          progress((scanned + bytes) / total);
+          lastReport = now;
+        }
+      });
+      const peaks = await pcmPeaks(wav, signal, undefined, true, inspect);
+      requiredPcmIdentity(wav);
+      const regions = {...pcmRegions(wav, cache), otiozMember: name};
+      byName.set(name, {kind: 'Audio', source: fileAudioSource(label, regions, peaks)});
+      scanned += member.size;
+    } else {
+      const buffer = await wav.decode(signal);
+      const source = await prepareDecodedAudio(buffer, {name: label}, signal);
+      byName.set(name, {kind: 'Audio', source});
+    }
+    archive.files.push({name, frames, channels, sampleRate, bytes: member.size, clips: counts.get(name)!});
   }
+  if (linked) progress?.(1);
   signal.throwIfAborted();
   const staged = new Map(cuts.media.map(m => [m.key, byName.get(m.url!)!]));
   return {cuts, staged, archive};

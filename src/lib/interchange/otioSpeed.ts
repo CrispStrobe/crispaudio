@@ -1,4 +1,5 @@
-import type {AudioSegment, AudioSource, ResidentAudioSource, Retime, TimelineProject} from '../../types/audio';
+import type {AudioSegment, AudioSource, Retime, TimelineProject} from '../../types/audio';
+import type {PcmWav} from '../pcmWav';
 import type {CutItem, CutTimeline} from './model';
 
 export const maxSpeedClips = 64;
@@ -30,8 +31,8 @@ export function speedWindow(clip: CutItem, hz: number) {
 // A normalized kernel preserves DC. Clamp at the selected window, never read
 // handles or neighbouring clips. The phase is calculated from integer sample
 // counts each time, without a cumulative fractional playback cursor.
-function interpolator(input: Float32Array, outputFrames: number) {
-  const speed = input.length / outputFrames;
+function interpolator(inputFrames: number, outputFrames: number) {
+  const speed = inputFrames / outputFrames;
   const cutoff = speed > 1 ? .94 / speed : 1;
   const radius = Math.ceil(24 / cutoff);
   const phases = 1024;
@@ -52,36 +53,46 @@ function interpolator(input: Float32Array, outputFrames: number) {
     }
     return weights;
   }
-  return (i: number) => {
-    const pos = (i * input.length) / outputFrames;
+  const position = (i: number) => (i * inputFrames) / outputFrames;
+  function bounds(first: number, end: number) {
+    return {
+      start: Math.max(0, Math.floor(position(first)) + 1 - radius),
+      stop: Math.min(inputFrames, Math.floor(position(end - 1)) + radius + 1),
+    };
+  }
+  function sampleAt(input: Float32Array, start: number, i: number) {
+    const pos = position(i);
     const whole = Math.floor(pos);
-    if (cutoff === 1 && pos === whole) return input[whole];
+    if (cutoff === 1 && pos === whole) return input[whole - start];
     const phase = (pos - whole) * phases;
     const lo = Math.floor(phase), blend = phase - lo;
     const left = kernel(lo), right = blend ? kernel(lo + 1) : left;
     let sample = 0;
     for (let j = 0; j < left.length; j++) {
-      const index = Math.min(input.length - 1, Math.max(0, whole + 1 - radius + j));
-      sample += input[index] * (left[j] + blend * (right[j] - left[j]));
+      const index = Math.min(inputFrames - 1, Math.max(0, whole + 1 - radius + j));
+      sample += input[index - start] * (left[j] + blend * (right[j] - left[j]));
     }
     return sample;
-  };
+  }
+  return {bounds, sampleAt};
 }
 
 type Window = ReturnType<typeof speedWindow>;
-type Job = Window & {source: ResidentAudioSource; clip: CutItem};
+type Job = Window & {source: AudioSource; clip: CutItem};
 export type PreparedSpeed = {sourceId: string; retime: Retime};
 
 // A loaded project can have replaced media. A native OTIO export requires
 // evidence for these exact buffers, acquired at render or verified by replay.
 const verified = new WeakMap<AudioBuffer, Window & {
-  original: AudioBuffer; sourceId: string; speed: number;
+  original: AudioBuffer | PcmWav; sourceId: string; speed: number;
 }>();
 
-function checkSource(source: AudioSource | undefined, hz: number, span: Window): asserts source is ResidentAudioSource {
-  requireSpeed(source?.buffer && source.sampleRate === hz && source.buffer.sampleRate === hz &&
-    (source.channels === 1 || source.channels === 2) && source.buffer.numberOfChannels === source.channels &&
-    span.offset + span.input <= source.buffer.length, 'otio.speedMedia');
+function checkSource(source: AudioSource | undefined, hz: number, span: Window): asserts source is AudioSource {
+  const wav = source?.regions?.wav;
+  requireSpeed(source && source.sampleRate === hz && (source.buffer?.sampleRate ?? wav?.sampleRate) === hz &&
+    (source.channels === 1 || source.channels === 2) &&
+    (source.buffer?.numberOfChannels ?? wav?.channels) === source.channels &&
+    span.offset + span.input <= (source.buffer?.length ?? wav?.frames ?? 0), 'otio.speedMedia');
 }
 
 function checkpoint(signal: AbortSignal) {
@@ -96,21 +107,25 @@ function checkpoint(signal: AbortSignal) {
   };
 }
 
-async function process(job: Job, pause: ReturnType<typeof checkpoint>, compare?: AudioBuffer) {
+async function process(job: Job, pause: ReturnType<typeof checkpoint>, signal: AbortSignal, compare?: AudioBuffer) {
   const {source, output, offset, input} = job;
   if (compare) verified.delete(compare);
   const buffer = compare ?? new AudioBuffer({numberOfChannels: source.channels, length: output, sampleRate: source.sampleRate});
   const bins = Math.max(1, Math.min(8000, Math.ceil(buffer.duration * 200), output));
   const peaks = {min: new Float32Array(bins).fill(Infinity), max: new Float32Array(bins).fill(-Infinity)};
-  for (let ch = 0; ch < source.channels; ch++) {
-    const samples = source.buffer.getChannelData(ch).subarray(offset, offset + input);
-    const interpolate = interpolator(samples, output);
-    const data = buffer.getChannelData(ch);
-    for (let block = 0; block < output; block += 2048) {
-      await pause();
-      const end = Math.min(block + 2048, output);
+  // Even at 4x, a 2048-frame output block plus both filter wings
+  // fits one bounded PCM read. Never replay a derivative from stale pages.
+  const {bounds, sampleAt} = interpolator(input, output);
+  for (let block = 0; block < output; block += 2048) {
+    await pause();
+    const end = Math.min(block + 2048, output);
+    const {start, stop} = bounds(block, end);
+    const planes = await source.regions?.wav.readFrames(offset + start, stop - start, signal);
+    for (let ch = 0; ch < source.channels; ch++) {
+      const samples = planes?.[ch] ?? source.buffer!.getChannelData(ch).subarray(offset + start, offset + stop);
+      const data = buffer.getChannelData(ch);
       for (let i = block; i < end; i++) {
-        const value = Math.fround(interpolate(i));
+        const value = Math.fround(sampleAt(samples, start, i));
         requireSpeed(Number.isFinite(value), 'otio.speedMedia');
         if (compare) requireSpeed(data[i] === value, 'otio.speedChanged');
         else data[i] = value;
@@ -122,7 +137,7 @@ async function process(job: Job, pause: ReturnType<typeof checkpoint>, compare?:
       }
     }
   }
-  verified.set(buffer, {original: source.buffer, sourceId: source.id,
+  verified.set(buffer, {original: source.buffer ?? source.regions.wav, sourceId: source.id,
     offset, input, output, speed: job.clip.speed!});
   return {buffer, peaks};
 }
@@ -154,7 +169,7 @@ export async function prepareSpeeds(
   if (jobs.length) await pause(true);
   for (const job of jobs) {
     const {clip, source} = job;
-    const {buffer, peaks} = await process(job, pause);
+    const {buffer, peaks} = await process(job, pause, signal);
     const id = crypto.randomUUID();
     const name = 'Speed-' + id + '.wav';
     sources.set(id, {id, name, buffer, peaks, sampleRate: source.sampleRate, channels: source.channels, duration: buffer.duration});
@@ -172,7 +187,7 @@ function originalJob(clip: AudioSegment, sources: Map<string, AudioSource>) {
   const source = sources.get(r?.original.sourceId ?? '');
   const derived = sources.get(clip.sourceId);
   requireSpeed(r && !r.reverse && !r.preservePitch && r.semitones === 0 && !clip.sourceEdit && !clip.midi &&
-    !clip.linkGroup && source?.buffer && derived?.buffer && source !== derived && clip.sourceOffset === 0 &&
+    !clip.linkGroup && source && derived?.buffer && source !== derived && clip.sourceOffset === 0 &&
     r.renderDuration === clip.duration && derived.duration === clip.duration &&
     source.channels === derived.channels && derived.buffer.numberOfChannels === source.channels &&
     derived.buffer.sampleRate === source.sampleRate && (!clip.sourceClock ||
@@ -195,14 +210,14 @@ export async function verifySpeedExport(project: TimelineProject, sources: Map<s
     sum + j.job.output * j.job.source.channels, 0) <= maxSamples, 'otio.speedLimit');
   const pause = checkpoint(signal);
   await pause(true);
-  for (const {job, buffer} of jobs) await process(job, pause, buffer);
+  for (const {job, buffer} of jobs) await process(job, pause, signal, buffer);
   signal.throwIfAborted();
 }
 
 export function originalSpeedClip(clip: AudioSegment, sources: Map<string, AudioSource>) {
   const {job, buffer} = originalJob(clip, sources);
   const evidence = verified.get(buffer);
-  requireSpeed(evidence && evidence.original === job.source.buffer && evidence.sourceId === job.source.id &&
+  requireSpeed(evidence && evidence.original === (job.source.buffer ?? job.source.regions.wav) && evidence.sourceId === job.source.id &&
     evidence.offset === job.offset && evidence.input === job.input && evidence.output === job.output &&
     evidence.speed === job.clip.speed, 'otio.speedChanged');
   return {...clip, sourceId: job.source.id, sourceOffset: job.clip.sourceOffset};

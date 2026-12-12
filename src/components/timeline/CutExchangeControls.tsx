@@ -19,6 +19,7 @@ import {AafLevelOptions} from './AafLevelOptions';
 import {AafExportControls, type AafDelivery} from './AafExportControls';
 import {OtiozControls, OtiozRecordings, type OtiozReview} from './OtiozControls';
 import {reviewOtioz} from '../../lib/interchange/otioz';
+import {otiozMemoryLimit} from '../../lib/interchange/otiozZip';
 import {readOtioz, type PackedAudioReview} from '../../lib/interchange/readOtioz';
 import {PortableControls, type PortableSession} from './PortableControls';
 import {PremiereInspector} from './PremiereInspector';
@@ -163,6 +164,7 @@ function PremierePositions({tracks}: {tracks: CutTimeline['tracks']}) {
 export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const {t, i18n} = useTranslation();
   const language = i18n?.language?.startsWith('de') ? 'de' : 'en';
+  const [archiveProgress, setArchiveProgress] = useState<number>();
   const [review, setReview] = useState<CutReview & {archive?: PackedAudioReview}>();
   const [sequences, setSequences] = useState<Sequences>();
   const [output, setOutput] = useState<ExportReview>();
@@ -209,6 +211,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       if (!pending.current) return;
       pending.current.abort();
       pending.current = undefined;
+      setArchiveProgress(undefined);
       setReview(undefined);
       setPremiere(undefined);
       setDelivery(undefined);
@@ -244,6 +247,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   function reset() {
     pending.current?.abort();
     pending.current = undefined;
+    setArchiveProgress(undefined);
     setBusy(false);
     setError('');
     setReview(undefined);
@@ -332,7 +336,8 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setBusy(true);
     try {
       if (format === 'otioz') {
-        const packed = await readOtioz(file, language, token.signal);
+        if (file.size > otiozMemoryLimit) setArchiveProgress(0);
+        const packed = await readOtioz(file, language, token.signal, setArchiveProgress);
         if (token.signal.aborted) return;
         setKeepLevels(true);
         setReview({...packed, project, sources, bindings: new Map()});
@@ -352,9 +357,12 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       if (token.signal.aborted) return;
       pending.current = undefined;
       const message = e instanceof Error ? e.message : t('otio.failed');
-      setError(message.startsWith('otio.') ? t(message) : message);
+      setError(message.startsWith('otio.') || message === 'pcmRegion.noIdentity' ? t(message) : message);
     } finally {
-      if (!token.signal.aborted) setBusy(false);
+      if (!token.signal.aborted) {
+        setArchiveProgress(undefined);
+        setBusy(false);
+      }
     }
   }
 
@@ -870,7 +878,10 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       </div>}
       </>}
     </>}
-    {busy && !portable && !publishing && <p role="status">{t(output?.archive ? 'otio.otiozPacking' : 'otio.reading')}</p>}
+    {archiveProgress !== undefined ? <label className="block" role="status">
+      {t('otio.otiozChecking')} · {Math.floor(archiveProgress * 100)}%
+      <progress className="block w-full" value={archiveProgress}/>
+    </label> : busy && !portable && !publishing && <p role="status">{t(output?.archive ? 'otio.otiozPacking' : 'otio.reading')}</p>}
     {exporting && <>
       <label className="flex flex-wrap items-center gap-2">{t('otio.schema')}
         <select className="min-h-11 max-w-full rounded bg-gray-800 px-2" disabled={busy} value={schema}
