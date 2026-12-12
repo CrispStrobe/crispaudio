@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Embed a single recording over 4 GiB within the 8 GiB AAF audio limit.
+  Extract long takes as RF64 and reopen them as verified file links.
+  Reselect renamed PCM originals on desktop and check all their samples
+  before writing a trimmed edit, including audio outside the chosen cuts.
+
 - Keep compatible gain automation editable in desktop XML folders. Import
   supported clip keyframes as track automation, review unsupported settings
   and choose rendered audio when a receiving editor handles gain differently.

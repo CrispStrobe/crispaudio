@@ -104,7 +104,7 @@ requires each extracted stream to fit one WAV.
 | Layer | Fields and bounds |
 | --- | --- |
 | AAF timeline | Nonnegative signed 64-bit sample positions and lengths, up to seven days at 8–384 kHz. Rate and gain-point fractions must fit signed 32-bit components. At most 128 tracks, 512 sources and 10,000 clips plus fillers combined. |
-| Essence | Mono or stereo little-endian PCM16/24/32. The descriptor stores a 16-bit block alignment and 32-bit average byte rate. Checked 64-bit frame count × alignment must equal the stream byte length. RIFF requires `36 + bytes + (bytes % 2) ≤ 0xffffffff`. No RF64 in this profile. |
+| Essence | Mono or stereo little-endian PCM16/24/32. The descriptor stores a 16-bit block alignment and 32-bit average byte rate. Checked 64-bit frame count × alignment must equal the stream byte length. RIFF requires `36 + bytes + (bytes % 2) ≤ 0xffffffff`. Larger windows use RF64 on extraction. |
 | Storage | 8 GiB aggregate PCM and 80 MiB additional container allowance. Linked AAF and the initial graph each have a 64 MiB cap. Readback allows 128 KiB per metadata stream, 32 MiB of graph reads and an 8 MiB serialized edit. |
 | CFB v4 | 4,096-byte sectors, 32-bit sector IDs and 64-bit file offsets. Sector `s` starts at `(s + 1) × 4096`. Directory entries store the start ID at byte 116 and the 64-bit length at 120. Each FAT sector holds 1,024 entries. The header holds 109 FAT references and each DIFAT extension another 1,023 plus its next ID. |
 
@@ -152,11 +152,22 @@ browser checks together took 144.742 s. The six negative controls passed.
 [Recorded measurements](evidence/large-selective-aaf.json) distinguish
 this rerun from the earlier readback. Allow 17 GiB of temporary space.
 
-**IX-06f.6 remains open.** Each individual WAV in the 8 GiB case fits
-standard RIFF. A single larger recording needs its own source and
-extraction profile, descriptor checks, independent hashes and linked
-reopening. Dense edits, interrupted physical drives and commercial
-workstation returns still need qualification.
+**IX-06f.6 · One RF64 recording.** The [local run](evidence/embedded-rf64.json)
+embedded 4,294,991,871 bytes of 48 kHz mono PCM24 in a 4,299,599,872-byte
+AAF. The original was removed before direct CFB traversal, pyaaf2 and Craft
+compared PCM hashes. Extraction restored the same samples in RF64, with
+one pad byte outside the payload. Chromium read at most 393,216 bytes per
+slice and reopened the 1,103-character linked project. To fit temporary
+storage, a local wrapper reclaimed zero blocks after verification of each
+output. Full file hashes matched before and after each operation.
+
+**IX-06f.7 · Reselect linked originals.** The same test rejected an
+incorrect RF64 length, data size or frame count. Changing only one sample
+outside the exported windows passed header preview and stopped Save before
+publication. All ten negative controls passed. In the [browser exercise](../scripts/browser_aaf.py),
+two renamed recordings produced four sample-exact cuts in English and German
+with simulated desktop dialogs and the real native writer. Physical drive
+interruptions, native picker permissions and workstation returns remain open.
 
 **IX-06f.4 · Linked reopening.** During byte comparison the
 [extractor](../aaf/src/package/extract.rs) can also compute
@@ -200,7 +211,9 @@ For a smaller linked exercise, install the frontend dependencies with
 `python3 scripts/verify-large-aaf.py "$native" --craft "$craft" --smoke --link`.
 Remove `--smoke` to repeat the browser check on the large fixture.
 Combine `--link` with `--four-gib` or `--riff-boundary` for the larger
-returns. Use `--extract-temp-dir` with an existing directory on another
+returns. The [AAF guide](../aaf/README.md#reproduce-the-checks) includes
+`--rf64 --link` for a single recording above 4 GiB and `--eight-gib --link`
+for the aggregate limit. Use `--extract-temp-dir` with an existing directory on another
 volume to keep the WAVs separate from the AAF.
 
 Craft's seekable Preview provides embedded PCM ranges. Its strict turnover

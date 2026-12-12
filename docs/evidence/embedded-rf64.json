@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-12",
+  "profile": [
+    "IX-06f.6",
+    "IX-06f.7"
+  ],
+  "platform": "Linux x86-64, generated 48 kHz mono PCM24",
+  "tools": {
+    "rust": "1.100.1",
+    "node": "24.24.0",
+    "python": "3.12.16",
+    "pyaaf2": "1.7.1",
+    "craft": "abe026fd33965b22c0b0a0ae1e3defbd3c3c53ce",
+    "playwright": "1.62.0",
+    "chromium": "158.0.8127.0"
+  },
+  "check": "scripts/verify-large-aaf.py",
+  "options": [
+    "--rf64",
+    "--link"
+  ],
+  "readers": [
+    "raw CFB sector traversal",
+    "pyaaf2",
+    "Craft Preview"
+  ],
+  "notes": [
+    "The v6 original identity covers both extra frames outside the retained handles. Changing only the first of those frames stopped export without leaving output.",
+    "sha256BySize covers the retained PCM without headers or alignment padding. The original was deleted and the AAF moved before independent readback.",
+    "The 128 MiB process address-space limit applies to the Rust exchange and Craft processes. Python and Chromium ran separately.",
+    "Local temporary storage was limited. A wrapper reclaimed zero blocks with fallocate -d after independent AAF checks and after WAV verification, before browser reopening. Whole-file SHA-256 matched before and after each step. The ordinary CI command needs 9 GiB of temporary space.",
+    "Extraction timing includes additional disk and hashing passes. File identifiers and container hashes can vary by run. Compare the PCM digest and frame counts.",
+    "The browser ran with generated files. Native desktop permissions, physical media and commercial editor playback need separate checks."
+  ],
+  "sparseStorage": [
+    {
+      "file": "Offline.aaf",
+      "sha256BeforeAndAfter": "1df807d4d8c1ceb31582c5bbeba3bf1c774ca03d8da707848602927028ee07e2",
+      "allocatedBytesAfter": 138829824
+    },
+    {
+      "file": "0001.wav",
+      "sha256BeforeAndAfter": "679e1ad4742f083b6e4aa6fc8f2ace8cfdfa5927f599282ca456b65638d29796",
+      "allocatedBytesAfter": 150740992
+    }
+  ],
+  "result": {
+    "aafBytes": 4299599872,
+    "pcmBytes": 4294991871,
+    "sha256BySize": {
+      "4294991871": "3b77339b7c83221f4e1d991acda4fdf21da7e54f8e8447748755409dd1ec8508"
+    },
+    "addressSpaceMiB": 128,
+    "seconds": {
+      "writeAndVerify": 15.226,
+      "cfb": 4.603,
+      "pyaaf2": 5.511,
+      "craft": 6.798,
+      "extractAndHash": 86.399
+    },
+    "cfb": {
+      "sectors": 1049706,
+      "fatSectors": 1026,
+      "difatSectors": 1,
+      "directorySectors": 55,
+      "rangeLockSid": 524286,
+      "lockFatOffset": 2494456,
+      "firstPcmSid": {
+        "4294991871": 1123
+      }
+    },
+    "negativeControls": [
+      "range-lock FAT",
+      "incoming lock pointer",
+      "range-lock contents",
+      "duplicate FAT reference",
+      "missing DIFAT extension",
+      "PCM substitution",
+      "RF64 RIFF size",
+      "RF64 data size",
+      "RF64 frame count",
+      "private sample"
+    ],
+    "originalIdentity": {
+      "sha256": "116469a5f93789796aa7700b4a6e6de1bb6a1bd96803efa5564e1b6bdee1c105",
+      "bits": 24
+    },
+    "browser": {
+      "scanned": 4294991871,
+      "maxSlice": 393216,
+      "projectCharacters": 1103
+    }
+  }
+}

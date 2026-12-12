@@ -19,8 +19,11 @@
   [compare-levels.py](../scripts/compare-levels.py). Record actual key
   edits and the returned XML. Keep the rendered default pending IX-03a.
 - The [8 GiB extraction](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
-  passed on #80. IX-06f.6 still needs one recording beyond RIFF, including
-  independent descriptor and PCM checks, extraction and linked reopening.
+  passed on #80. Repeat [IX-06f.6](../aaf/README.md) with `--rf64 --link`
+  to exercise a single larger recording. After changes to source binding,
+  repeat the EN/DE browser re-export and verify rejection of altered PCM.
+  On a sandboxed Mac, reselect a renamed original, cancel during the
+  fingerprint scan, then retry. Confirm publication after a drive move.
 
 ### 12 December 2026 · Large and selective AAF
 

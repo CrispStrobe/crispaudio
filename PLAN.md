@@ -43,7 +43,7 @@ consolidation, preview and lossless WAVs with actual head and tail counts.
 [IX-06c](docs/DELIVERY.md#embedded-pcm-and-split-mono) adds self-contained
 trimmed PCM, extraction and optional split, left-only and right-only delivery.
 [IX-06e/f](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions) streams
-embedded PCM with an 8 GiB aggregate limit and one standard RIFF per cut.
+embedded PCM up to 8 GiB in total, with RIFF or RF64 extraction.
 [Large AAF checks](scripts/verify-large-aaf.py) cover two independent AAF
 readers, direct allocation checks, extraction and linked editor reopening.
 [IX-08](docs/DELIVERY.md#portable-edit-packages) collects complete originals
@@ -121,9 +121,14 @@ and recovery v5.
 - **IX-06f.5** · [Full 8 GiB extraction and linked reopen](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
   passed in [GitHub CI](https://github.com/CrispStrobe/crispaudio/actions/runs/48952198327/job/150561822938#step:14:1).
   Physical storage, native pickers and workstation qualification remain open.
-- **IX-06f.6** · A single AAF recording beyond the RIFF size limit is open.
-  Qualify source, embedded essence, extraction, linked reopening and
-  independent readers before lifting the per-recording limit.
+- **IX-06f.6** · [Single RF64 take](aaf/README.md) verified locally with
+  4,294,991,871 bytes of mono PCM24, raw CFB traversal, pyaaf2, Craft,
+  extraction and a linked Chromium project reopen. Verify other receiving
+  applications on physical storage. The 8 GiB aggregate limit still applies.
+- **IX-06f.7** · [Re-export linked PCM](docs/DELIVERY.md#embedded-pcm-and-split-mono)
+  after reselecting originals. Exercise two renamed recordings and four
+  exact trims in the English and German [browser check](scripts/browser_aaf.py).
+  Native picker and sandboxed file access still need device checks.
 
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.
