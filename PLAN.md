@@ -88,9 +88,11 @@ and recovery v5.
   Repeat with four physical microphones, background playback, storage
   pressure and drive removal before setting device-specific limits.
   Verify the native picker and large files on each destination volume.
-- **IX-08f.21** · Compare a band-limited converter against the continuous
-  linear reader with off-grid trims, spectral tests and long clocks.
-  Follow with IX-09d selective interchange renders and IX-06f large AAF.
+- **IX-08f.21a/b** · Linked playback and bounded mixdown share a
+  [band-limited reader](src/lib/bandlimited.ts). [Signal tests](tests/unit/lib/timelineResampling.test.ts)
+  cover fractional trims, alias rejection, impulse timing and seeks near
+  hour four. Follow with IX-08f.22 linked OTIOZ import, IX-09d selective
+  interchange renders and IX-06f large AAF.
 
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.

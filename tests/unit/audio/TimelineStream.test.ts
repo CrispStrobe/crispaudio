@@ -20,12 +20,12 @@ class BufferStub {
 
 const rate = 48000, hours = 14400;
 const peaks = {min: new Float32Array(1), max: new Float32Array(1)};
-function recording(id = 'mic', sampleRate = rate) {
+function recording(id = 'mic', sampleRate = rate, sample = (n: number) => n % 127) {
   const buffer = vi.fn(async (first: number, count: number, signal: AbortSignal) => {
     signal.throwIfAborted();
     const block = new AudioBuffer({length: count, numberOfChannels: 2, sampleRate});
     const samples = block.getChannelData(0);
-    for (let i = 0; i < count; i++) samples[i] = (first + i) % 127;
+    for (let i = 0; i < count; i++) samples[i] = sample(first + i);
     return block;
   });
   const wav = {sampleRate, frames: sampleRate * hours, channels: 2};
@@ -82,17 +82,38 @@ describe('common PCM reads', () => {
   });
 
   it('keeps resampling phase across block boundaries and seeks near hour four', async () => {
-    const {source} = recording('mic', 44100);
+    const last = hours * 44100 - 1;
+    const wave = (n: number) => n > last - 200 ? -.25 : Math.cos(2 * Math.PI * (n % 127) / 127);
+    const {source, buffer} = recording('mic', 44100, wave);
     const pos = (hours - 100) * rate + 19, start = .012345;
     const read = (at: number, count: number) => readTimelineFrames(source, start, pos + at, count, rate, signal);
     const all = await read(0, 4096), a = await read(0, 1301), b = await read(1301, 2795);
     expect([...a.getChannelData(0), ...b.getChannelData(0)]).toEqual([...all.getChannelData(0)]);
     const first = (start + pos / rate) * 44100;
-    expect(all.getChannelData(0)[0]).toBeCloseTo(first % 127, 4);
+    expect(all.getChannelData(0)[0]).toBeCloseTo(wave(first), 6);
     const tail = await readTimelineFrames(source, 0, hours * 96000 - 1, 1, 96000, signal);
-    expect(tail.getChannelData(0)[0]).toBe((hours * 44100 - 1) % 127);
+    expect(tail.getChannelData(0)[0]).toBeCloseTo(wave(last), 6);
+    const [at, size] = buffer.mock.calls.at(-1)!;
+    expect(at + size).toBe(last + 1);
     await expect(readTimelineFrames(source, 0, hours * rate, 100, rate, signal)).rejects.toThrow();
   });
+});
+
+it('checks cancellation between bounded decimation reads and rejects invalid clocks before I/O', async () => {
+  const {source, buffer} = recording('mic', 192000);
+  const read = (rate: number, signal: AbortSignal) => readTimelineFrames(source, 0, 0, 32768, rate, signal);
+  for (const rate of [0, -1, 1, Infinity, 44100.5]) await expect(read(rate, signal)).rejects.toThrow();
+  expect(buffer).not.toHaveBeenCalled();
+  const controller = new AbortController();
+  const original = buffer.getMockImplementation()!;
+  buffer.mockImplementation(async (...args) => {
+    const chunk = await original(...args);
+    if (buffer.mock.calls.length === 2) controller.abort();
+    return chunk;
+  });
+  await expect(read(8000, controller.signal)).rejects.toMatchObject({name: 'AbortError'});
+  expect(buffer).toHaveBeenCalledTimes(2);
+  expect(buffer.mock.calls.every(([, size]) => size <= 131072 + 4608)).toBe(true);
 });
 
 describe('rolling timeline graph', () => {
