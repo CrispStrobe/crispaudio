@@ -1,5 +1,15 @@
 # Engineering checkpoint and remaining work
 
+### 12 December 2026 · Multilingual FCPXML review
+
+- Repeat the [role and sidecar checks](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings).
+  In Final Cut use two simultaneous language roles, a nonzero sequence
+  timecode and a cue crossing a cut. Export each language through a fresh
+  project, edit one cue and reopen the XML. Verify language assignment,
+  caption placement, line breaks and the last frame at 29.97 DF. Compare
+  SRT and WebVTT with sequence-relative playback. Record the editor and OS
+  versions and return files. Keep editor acceptance separate from DTD checks.
+
 ### 12 December 2026 · Flat FCPXML captions and desktop extraction
 
 - Run the [caption and bundle checks](TIMELINE_INTERCHANGE.md#ix-09--advanced-mappings)

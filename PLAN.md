@@ -122,6 +122,12 @@ and recovery v5.
   transfer one plain text lane with picture. [Clock and bundle tests](scripts/test-fcpxml-captions.py)
   cover gaps, cuts and one-frame cues at 25 fps and 29.97 DF. Verify
   caption roles, styling and frame boundaries in Final Cut.
+- **IX-09f.2** · Select one language role or omit all captions during
+  import. Keep the selected role through reopen and flat FCPXML return.
+  [Coordinated SRT and WebVTT](docs/DELIVERY.md#editable-fcpxml-captions)
+  use the reviewed cue boundaries. Check an actual multilingual return,
+  role assignment, caption styling and placement in Final Cut. Simultaneous
+  editing of multiple caption tracks remains open.
 - **IX-06f.5** · [Full 8 GiB extraction and linked reopen](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
   passed in [GitHub CI](https://github.com/CrispStrobe/crispaudio/actions/runs/48952198327/job/150561822938#step:14:1).
   Physical storage, native pickers and workstation qualification remain open.

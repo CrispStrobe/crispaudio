@@ -2,7 +2,7 @@ import {captionFrame, captionText, validCaptions} from './fcpxmlCaptions';
 import {buildFcpxHierarchy} from './fcpxmlHierarchy';
 import { parseFcpxTime } from './fcpxmlTime';
 import { readFcpxVolume, trimFcpxVolume } from './fcpxmlLevels';
-import type { CutContainer, CutItem, CutKind, CutMedia, CutTimeline, CutTrack } from './model';
+import type { CutCaption, CutContainer, CutItem, CutKind, CutMedia, CutTimeline, CutTrack } from './model';
 import { supportsDropFrame } from './xmemlTime';
 import { children, preflight } from './xmlPreflight';
 import { restoreXmlGain } from './xmlGain';
@@ -142,7 +142,8 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
     const assets: string[] = [];
     let canReturn = true;
     let keyframed = false;
-    let captionRole: string | undefined;
+    const byRole = new Map<string, CutCaption[]>();
+    let captionCount = 0;
     function levelWarning(en: string, de: string) {
       canReturn = false;
       warn(en, de);
@@ -614,9 +615,7 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
             continue;
           }
           const role = attr(child, 'role');
-          if (captionRole !== undefined && role !== captionRole) fail(
-            'Choose one caption role before importing.', 'Vor dem Import eine Untertitelrolle auswählen.');
-          captionRole = role;
+          if (child.hasAttribute('role') && !role) invalid();
           const text = captionText(child);
           if (text === undefined) fail('Use one plain text block per caption.',
             'Je Untertitel einen einfachen Textblock verwenden.');
@@ -624,8 +623,12 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
           const span = time(child, 'duration');
           if (child.hasAttribute('start')) time(child, 'start');
           if (from < -epsilon || from >= length - epsilon || span <= 0) invalid();
-          const cues = result.captions ??= [];
-          if (cues.length >= 10000) limit();
+          if (++captionCount > 10000) limit();
+          let cues = byRole.get(role);
+          if (!cues) {
+            if (byRole.size >= 128) limit();
+            byRole.set(role, cues = []);
+          }
           const at = record + from;
           cues.push({start: captionFrame(at, frameRate), end: captionFrame(at + span, frameRate), text});
         } else if (tag === 'marker' || tag === 'chapter-marker') {
@@ -686,13 +689,22 @@ export function openFcpxml(text: string, language: 'en' | 'de' = 'en') {
       result.duration = length;
     }
     finishTracks();
-    if (result.captions) {
-      result.captions.sort((a, b) => a.start - b.start);
-      if (!validCaptions(result)) fail(
-        'Captions need picture and non-overlapping, frame-aligned ranges within the sequence.',
-        'Untertitel benötigen Bild und überlappungsfreie, bildgenaue Bereiche innerhalb der Sequenz.');
-      warn('Only caption text and timing transfer. Styling, placement, roles and notes are omitted.',
-        'Nur Untertiteltext und Zeitangaben werden übernommen. Gestaltung, Position, Rollen und Notizen entfallen.');
+    if (byRole.size) {
+      // Languages may run concurrently. Check the full set, including roles
+      // not ultimately chosen, without merging overlapping translations.
+      const alternatives = Array.from(byRole, ([role, cues]) => {
+        cues.sort((a, b) => a.start - b.start);
+        if (!validCaptions({...result, captions: cues, captionRole: role || undefined})) fail(
+          'Check caption roles and use non-overlapping, frame-aligned ranges per role within the picture sequence.',
+          'Untertitelrollen prüfen und je Rolle überlappungsfreie, bildgenaue Bereiche innerhalb der Bildsequenz verwenden.');
+        return {role, cues};
+      });
+      if (alternatives.length === 1) {
+        result.captions = alternatives[0].cues;
+        if (alternatives[0].role) result.captionRole = alternatives[0].role;
+      } else result.captionTracks = alternatives;
+      warn('Caption text, timing and the selected role transfer. Styling, placement and notes are omitted.',
+        'Untertiteltext, Zeitangaben und die gewählte Rolle werden übernommen. Gestaltung, Position und Notizen entfallen.');
     }
     if (result.containers?.length && canReturn) {
       // Dormant angles may contain unsupported items. Keep the original

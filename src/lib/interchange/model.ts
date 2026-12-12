@@ -81,6 +81,10 @@ export interface CutCaption {
 export interface CutTimeline {
   /** Flat FCPXML only. One visible, plain text lane on the picture clock. */
   captions?: CutCaption[];
+  captionRole?: string;
+  /** Review only. Select exactly one or explicitly omit all before Apply/write.
+   * An empty role groups cues with no role attribute. */
+  captionTracks?: {role: string; cues: CutCaption[]}[];
   /** Restricted return graph. Asset IDs parallel media, including both parts of one A/V source. */
   fcpxmlHierarchy?: {template: string; assets: string[]};
   containers?: CutContainer[];

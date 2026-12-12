@@ -270,7 +270,7 @@ export function projectCuts(
   return {
     name: project.name, globalStart, frameRate: fps, sampleRate: hz, dropFrame: project.sequenceDropFrame,
     width: video?.width, height: video?.height, tracks, media: [...media.values()], warnings: [...warnings],
-    duration: Math.max(floor, longest), ...(captions && {captions}),
+    duration: Math.max(floor, longest), ...(captions && {captions, captionRole: video?.captions?.fcpxRole}),
     markers: [
       ...(project.markers ?? []).map(m => ({name: m.name, start: m.time, duration: 0})),
       ...(project.sections ?? []).map(s => ({name: s.name, start: s.start, duration: s.end - s.start})),

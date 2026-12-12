@@ -1,5 +1,6 @@
 import {expect, it} from 'vitest';
 import {validGraphics} from '../../../src/lib/graphics';
+import {selectCaptions} from '../../../src/lib/interchange/fcpxmlCaptions';
 import {applyCuts} from '../../../src/lib/interchange/applyCuts';
 import {projectCuts} from '../../../src/lib/interchange/projectCuts';
 import {openFcpxml} from '../../../src/lib/interchange/readFcpxml';
@@ -38,7 +39,7 @@ it('installs editable cues, saves and reopens them and exports only the selected
   const before = review();
   const {project, sources} = assembleCutImport(before, false);
   expect(before.project.video).toBeUndefined();
-  expect(project.video?.captions).toMatchObject({visible: true, locked: false, burnIn: false,
+  expect(project.video?.captions).toMatchObject({visible: true, locked: false, burnIn: false, fcpxRole: 'Subtitles.de',
     cues: [{start: 0, end: 2, text}]});
   expect(validGraphics(project.video)).toBe(true);
   const saved = serializeProject(project, sources);
@@ -53,6 +54,8 @@ it('installs editable cues, saves and reopens them and exports only the selected
   expect(cuts.captions).toEqual([{start: 0, end: 2, text: lane.cues[0].text}]);
   const xml = writeFcpxml(cuts).text;
   expect(xml).not.toContain('private speaker');
+  expect(cuts.captionRole).toBe('Subtitles.de');
+  expect(openFcpxml(xml).read(0).captionRole).toBe('Subtitles.de');
   expect(openFcpxml(xml).read(0).captions).toEqual(cuts.captions);
   lane.visible = false;
   expect(() => projectCuts(loaded.project, sources, 'en', 'fcpxmlCaptions')).toThrow('otio.captionUnavailable');
@@ -94,7 +97,6 @@ it.each([
   ['empty text', cue.replace(/<text>.*?<\/text>/, '<text>  </text>')],
   ['oversized text', cue.replace(/<text>.*?<\/text>/, '<text>' + 'a'.repeat(4001) + '</text>')],
   ['overlap', cue + cue],
-  ['multiple roles', cue + cue.replace('de"', 'en"').replace('7201s', '7202s').replace('2s">', '1s">')],
   ['between frames', cue.replace('duration="2s"', 'duration="1/50s"')],
   ['before anchor', cue.replace('7201s', '7200s')],
   ['after anchor', cue.replace('7201s', '7203s')],
@@ -112,4 +114,60 @@ it('rechecks limits before writing or applying a reviewed timeline', () => {
     expect(() => assembleCutImport({...review(), cuts: {...cuts, captions}}, false)).toThrow('otio.bounds');
   }
   expect(() => writeFcpxml({...cuts, captions: [{...first, text: 'a\0b'}]})).toThrow(/character/);
+});
+
+const alternate = '<caption lane="3" role="Custom &amp; &quot;A&quot;.en-GB" offset="7201s" duration="1s"><text>Other</text></caption>';
+it('keeps overlapping translations separate and persists only the explicitly chosen role', async () => {
+  const cuts = read(cue + alternate);
+  const input = {...review(), cuts};
+  expect(cuts.captions).toBeUndefined();
+  expect(cuts.captionRole).toBeUndefined();
+  expect(cuts.captionTracks?.map(t => t.role)).toEqual(['Subtitles.de', 'Custom & "A".en-GB']);
+  expect(() => writeFcpxml(cuts)).toThrow('Choose one caption role');
+  expect(() => assembleCutImport(input, false)).toThrow('otio.chooseCaptionRole');
+  for (const index of [-1, 2, .5, NaN]) expect(() => selectCaptions(cuts, index)).toThrow('otio.chooseCaptionRole');
+  expect(assembleCutImport(input, false, true, true, false).project.video?.captions).toBeUndefined();
+  expect(assembleCutImport(input, true).project.video).toBeUndefined();
+  expect(assembleCutImport(input, false, true, true, 0).project.video?.captions?.fcpxRole).toBe('Subtitles.de');
+
+  const {project, sources} = assembleCutImport(input, false, true, true, 1);
+  const saved = serializeProject(project, sources);
+  expect(saved).not.toMatch(/Subtitles\.de|𐐷|private notes/);
+  const loaded = await deserializeProject(saved, {} as AudioContext);
+  expect(loaded.project.video?.captions?.fcpxRole).toBe('Custom & "A".en-GB');
+  const plain = projectCuts(loaded.project, sources);
+  expect(plain.captionRole).toBeUndefined();
+  expect(writeFcpxml(plain).text).not.toContain('en-GB');
+  const xml = writeFcpxml(projectCuts(loaded.project, sources, 'en', 'fcpxmlCaptions')).text;
+  expect(xml).toContain('role="Custom &amp; &quot;A&quot;.en-GB"');
+  const returned = openFcpxml(xml).read(0);
+  expect(returned.captionRole).toBe('Custom & "A".en-GB');
+  expect(returned.captions).toEqual([{start: 0, end: 1, text: 'Other'}]);
+  expect(cuts.captionTracks).toHaveLength(2);
+});
+
+it('groups unassigned cues separately and does not infer a language', () => {
+  const cuts = read(cue.replace(' role="Subtitles.de"', '') + alternate);
+  expect(cuts.captionTracks?.[0].role).toBe('');
+  const returned = writeFcpxml(selectCaptions(cuts, 0));
+  expect(returned.text).not.toMatch(/<caption [^>]*role=/);
+  expect(openFcpxml(returned.text).read(0).captionRole).toBeUndefined();
+  expect(read(cue + alternate.replace('lane="3"', 'lane="3" enabled="0"')).captionTracks).toBeUndefined();
+  expect(() => read(cue + alternate + alternate)).toThrow(/overlapping/);
+});
+
+it('rejects invalid roles at import, project validation, Apply and export', () => {
+  const input = review();
+  const {project} = assembleCutImport(input, false);
+  for (const role of ['', '  ', 'a'.repeat(513), '𐐷'.repeat(257), 'a\u007fb', 'a\nb']) {
+    expect(() => read(cue.replace('Subtitles.de', role.replace('\n', '&#10;')))).toThrow();
+    project.video!.captions!.fcpxRole = role;
+    expect(validGraphics(project.video)).toBe(false);
+    const cuts = {...input.cuts, captionRole: role};
+    expect(() => writeFcpxml(cuts)).toThrow();
+    expect(() => assembleCutImport({...input, cuts}, false)).toThrow('otio.bounds');
+  }
+  const roles = Array.from({length: 129}, (_, i) => alternate.replace('en-GB', String(i)));
+  expect(read(roles.slice(0, 128).join('')).captionTracks).toHaveLength(128);
+  expect(() => read(roles.join(''))).toThrow(/limits/);
 });
