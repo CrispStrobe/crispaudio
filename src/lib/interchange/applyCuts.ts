@@ -104,7 +104,8 @@ export function applyCuts(
     if (item.speed !== undefined) {
       if (kind === 'Video') {
         if (!prepared || (prepared.retime.original.sourceId ?? 'legacy-video') !== id ||
-          prepared.retime.rate !== item.speed || prepared.retime.renderDuration !== duration ||
+          prepared.retime.rate !== Math.abs(item.speed) || prepared.retime.reverse !== (item.speed === -1) ||
+          prepared.retime.renderDuration !== duration ||
           prepared.retime.original.offset !== sourceOffset || !videoById.has(prepared.sourceId))
           throw new Error('otio.pictureSpeedMedia');
       } else if (!prepared || prepared.retime.original.sourceId !== id ||

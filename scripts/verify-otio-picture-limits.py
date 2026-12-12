@@ -19,6 +19,7 @@ WIDTH = BITS * 8
 # Hold a frame in the middle and the very last frame, including both
 # duration limits. The interior hold must not advance into the next slate.
 HOLDS = ((0, 1), (1782, 11), (LIMIT - 1, LIMIT))
+REVERSES = (1, 13, LIMIT)
 
 
 def slate(n):
@@ -26,15 +27,15 @@ def slate(n):
     return b''.join(bytes([240 if n & (1 << k) else 12]) * 8 for k in range(BITS)) * HEIGHT
 
 
-def render(cli, source, clock, offset, consumed, length, *, reject=None, freeze=False):
+def render(cli, source, clock, offset, consumed, length, *, reject=None, freeze=False, reverse=False):
     fps = float(clock)
     settings = dict(frameRate=fps, offset=offset / fps, duration=consumed / fps, rate=consumed / length,
-                    reverse=False, semitones=0, preservePitch=False, video=True, otioPicture=True)
+                    reverse=reverse, semitones=0, preservePitch=False, video=True, otioPicture=True)
     if freeze:
         settings.update(rate=0, freezeFrames=length)
     opts = source.with_suffix('.json')
     opts.write_text(json.dumps(settings), encoding='utf-8')
-    kind = 'hold' if freeze else str(consumed)
+    kind = 'hold' if freeze else ('reverse-' if reverse else '') + str(consumed)
     out = source.parent / f'{source.stem}-{offset}-{kind}-{length}{"-wrong" if reject else ""}.mp4'
     result = subprocess.run([cli, '--backend', 'ffmpeg', 'retime-media', '--input', source,
                              '--output', out, '--settings', opts], stderr=subprocess.PIPE)
@@ -48,7 +49,7 @@ def render(cli, source, clock, offset, consumed, length, *, reject=None, freeze=
     return out
 
 
-def verify(movie, clock, offset, consumed, length):
+def verify(movie, clock, offset, consumed, length, *, reverse=False):
     info = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries',
         'stream=codec_name,time_base,duration_ts:frame=pts:frame_side_data=', '-of', 'json', movie]))
     stream, = info['streams']
@@ -63,7 +64,7 @@ def verify(movie, clock, offset, consumed, length):
         # Sample the centre of each bar after lossy H.264 encoding.
         pos = (i * HEIGHT + HEIGHT // 2) * WIDTH + 4
         number = sum(1 << k for k in range(BITS) if raw[pos + k * 8] > 128)
-        expected = offset + i * consumed // length
+        expected = offset + (consumed - 1 - i if reverse else i * consumed // length)
         if number != expected or frame['pts'] * tick != i:
             raise AssertionError((movie, clock, i, number, expected, frame['pts'] * tick))
 
@@ -86,6 +87,14 @@ def check(folder, cli, clock, raw):
     for offset, length in HOLDS:
         movie = render(cli, source, clock, offset, 1, length, freeze=True)
         verify(movie, clock, offset, 1, length)
+    for length in REVERSES:
+        offset = LIMIT - length
+        movie = render(cli, source, clock, offset, length, length, reverse=True)
+        verify(movie, clock, offset, length, length, reverse=True)
+    # Other negative speeds and reversed freezes require a separate profile.
+    for consumed, length, freeze in ((2, 4, False), (4, 2, False), (1, 4, True)):
+        render(cli, source, clock, 0, consumed, length, reverse=True, freeze=freeze,
+               reject=b'Invalid OTIO picture speed window')
 
     # With one frame PTS zero matches every rate. Its duration must also match.
     single = folder / 'single.mp4'
@@ -94,8 +103,8 @@ def check(folder, cli, clock, raw):
     render(cli, single, clock, 0, 1, 4)
     other = Fraction(60000, 1001) if clock == 60 else Fraction(60)
     render(cli, single, other, 0, 1, 4, reject=b'constant-rate')
-    print(f'PASS {clock} fps: {len(WINDOWS)} speed and {len(HOLDS)} freeze renders, '
-          f'{sum(n for _, n in WINDOWS + HOLDS)} decoded frames, '
+    print(f'PASS {clock} fps: {len(WINDOWS)} speed, {len(HOLDS)} freeze and {len(REVERSES)} reverse renders, '
+          f'{sum(n for _, n in WINDOWS + HOLDS) + sum(REVERSES)} decoded frames, '
           'single-frame camera accepted and wrong clock refused')
 
 
@@ -109,11 +118,14 @@ def check_late_cuts(folder, cli):
     verify(movie, clock, offset, LIMIT, 3557)
     hold = render(cli, source, clock, PREFIX - 1, 1, 11, freeze=True)
     verify(hold, clock, PREFIX - 1, 1, 11)
+    backwards = render(cli, source, clock, offset, LIMIT, LIMIT, reverse=True)
+    verify(backwards, clock, offset, LIMIT, LIMIT, reverse=True)
 
     window_error = b'Invalid OTIO picture speed window'
     render(cli, source, clock, PREFIX, 1, 11, freeze=True, reject=window_error)
     render(cli, source, clock, 0, LIMIT + 1, 1801, reject=window_error)
     render(cli, source, clock, 0, 1, LIMIT + 1, freeze=True, reject=window_error)
+    render(cli, source, clock, PREFIX, 1, 1, reverse=True, reject=window_error)
 
     # A single timestamp is one tick late after the old prefix limit. The
     # clock is back on time long before the requested frame, so checking
@@ -135,8 +147,28 @@ def check_late_cuts(folder, cli):
     render(cli, jitter, clock, 3698, 1, 11, freeze=True)
     for start in (3699, 4096):
         render(cli, jitter, clock, start, 1, 11, freeze=True, reject=b'constant-rate')
-    print(f'PASS {clock} fps: 3,568 decoded frames through camera frame {PREFIX - 1}, '
-          'three overruns refused, PTS error after, at and before the cut end checked')
+    render(cli, jitter, clock, 3699, 1, 1, reverse=True, reject=b'constant-rate')
+    print(f'PASS {clock} fps: 7,168 decoded frames through camera frame {PREFIX - 1}, '
+          'four overruns refused, PTS error after, at and before the cut end checked')
+
+
+def check_reverse_budget(folder, cli):
+    source = folder / 'full-hd.mp4'
+    clock = Fraction(25)
+    subprocess.run(['ffmpeg', '-v', 'error', '-n', '-f', 'lavfi', '-i', 'color=size=1920x1080:rate=25',
+                    '-frames:v', '33', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '2', source], check=True)
+    # The conservative padded-frame charge exceeds 256 MiB at 33 frames.
+    # Reject before the reverse filter can allocate its frame buffer.
+    render(cli, source, clock, 0, 33, 33, reverse=True,
+           reject=b'OTIO reverse picture buffer limit exceeded')
+    accepted = render(cli, source, clock, 1, 32, 32, reverse=True)
+    info = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries',
+        'stream=nb_frames,time_base,duration_ts', '-of', 'json', accepted]))
+    stream, = info['streams']
+    assert stream['nb_frames'] == '32' and Fraction(stream['time_base']) * stream['duration_ts'] * clock == 32
+    # An ordinary cut of the same frames keeps the established streaming path.
+    render(cli, source, clock, 0, 33, 33)
+    print('PASS 1080p: 32-frame reverse accepted, 33 refused without output; forward cut remains available')
 
 
 if __name__ == '__main__':
@@ -149,3 +181,5 @@ if __name__ == '__main__':
             check(Path(temp), args.cli.resolve(), rate, pictures)
     with TemporaryDirectory() as temp:
         check_late_cuts(Path(temp), args.cli.resolve())
+    with TemporaryDirectory() as temp:
+        check_reverse_budget(Path(temp), args.cli.resolve())

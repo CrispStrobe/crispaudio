@@ -255,6 +255,31 @@ mod tests {
     }
 
     #[test]
+    fn reverse_identity_binds_direction_even_for_the_same_single_frame() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let camera = root.join("camera.mov");
+        let stage = root.join("stage.mp4");
+        fs::write(&camera, b"camera").unwrap();
+        fs::write(&stage, b"same frame").unwrap();
+        let mut job = request(&camera);
+        job.settings.offset = 24.0 / 25.0;
+        job.settings.duration = 1.0 / 25.0;
+        job.settings.rate = 1.0;
+        job.settings.reverse = true;
+        let key = prefix(&job).unwrap();
+        let copy = publish(root, &key, &digest(&camera).unwrap(), &stage).unwrap();
+        let paths = vec![copy.to_str().unwrap().to_owned()];
+        let check = |job: &Request| process(root, std::slice::from_ref(job), Some(&paths));
+        assert_eq!(check(&job).unwrap(), paths);
+        job.settings.reverse = false;
+        assert!(check(&job).is_err());
+        job.settings.reverse = true;
+        job.settings.offset = 23.0 / 25.0;
+        assert!(check(&job).is_err());
+    }
+
+    #[test]
     fn verify_against_both_files_even_at_the_same_size_and_mtime() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
@@ -312,7 +337,7 @@ mod tests {
     // The Linux media integration job installs FFmpeg before running cargo test.
     #[cfg(target_os = "linux")]
     #[test]
-    fn reopen_silent_motion_and_freeze_copies_when_ffmpeg_is_installed() {
+    fn reopen_silent_motion_freeze_and_reverse_copies_when_ffmpeg_is_installed() {
         use std::process::Command;
         if Command::new("ffmpeg").arg("-version").output().is_err() {
             return;
@@ -345,15 +370,27 @@ mod tests {
         hold.settings.duration = 1.0 / 25.0;
         hold.settings.rate = 0.0;
         hold.settings.freeze_frames = Some(8);
-        let requests = [job.clone(), job, hold.clone(), hold];
+        let mut reverse = job.clone();
+        reverse.settings.rate = 1.0;
+        reverse.settings.reverse = true;
+        let requests = [
+            job.clone(),
+            job,
+            hold.clone(),
+            hold,
+            reverse.clone(),
+            reverse,
+        ];
         let paths = process(&root, &requests, None).unwrap();
         assert_eq!(paths[0], paths[1]);
         assert_eq!(paths[2], paths[3]);
+        assert_eq!(paths[4], paths[5]);
         assert_ne!(paths[0], paths[2]);
+        assert_ne!(paths[0], paths[4]);
         let reopened: Vec<Request> =
             serde_json::from_str(&serde_json::to_string(&requests).unwrap()).unwrap();
         assert_eq!(process(&root, &reopened, Some(&paths)).unwrap(), paths);
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
     }
 
     #[test]

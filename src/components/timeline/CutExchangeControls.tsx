@@ -5,7 +5,7 @@ import { useUIStore } from '../../stores/uiStore';
 import {levelCounts} from '../../lib/interchange/audioLevels';
 import { cutInterchange } from '../../lib/cutInterchange';
 import { saveText } from '../../lib/transcript';
-import { readOtio, OTIO_MAX_BYTES } from '../../lib/interchange/readOtio';
+import { readOtio, OTIO_MAX_BYTES, OtioReverseAnchorRequired, OtioReverseRangeError, type OtioReverseAnchor } from '../../lib/interchange/readOtio';
 import { canRetainFcpxHierarchy, matchCutMedia, mediaChoices } from '../../lib/interchange/applyCuts';
 import {pictureSpeedReport} from '../../lib/interchange/otioPictureSpeed';
 import {speedReport, verifySpeedExport} from '../../lib/interchange/otioSpeed';
@@ -54,6 +54,7 @@ const portableFormat = (format: ExportFormat) =>
   format === 'Clip.1' || format === 'Clip.2' || format === 'fcpxml' || format === 'xmeml';
 type Sequences = {format: XmlFormat; names: string[]; read: (index: number) => CutTimeline};
 interface ExportReview {
+  pictureReverseAnchor?: OtioReverseAnchor;
   // Immutable projection used to write the reviewed XML, never the live project.
   captionCuts?: CutTimeline;
   archive?: OtiozReview;
@@ -181,6 +182,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
   const [archiveProgress, setArchiveProgress] = useState<number>();
   const [review, setReview] = useState<CutReview & {archive?: PackedAudioReview; linkedAaf?: boolean}>();
   const [sequences, setSequences] = useState<Sequences>();
+  const [reverseReview, setReverseReview] = useState<{text: string; anchor: OtioReverseAnchor | ''; token: AbortController}>();
   const [output, setOutput] = useState<ExportReview>();
   const [exporting, setExporting] = useState(false);
   const [schema, setSchema] = useState<ExportFormat>('Clip.1');
@@ -235,6 +237,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       pending.current = undefined;
       setArchiveProgress(undefined);
       setReview(undefined);
+      setReverseReview(undefined);
       setPremiere(undefined);
       setDelivery(undefined);
       setPortable(undefined);
@@ -273,6 +276,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     setBusy(false);
     setError('');
     setReview(undefined);
+    setReverseReview(undefined);
     setEdl(undefined);
     setLanes([]);
     setImportedAaf(undefined);
@@ -362,6 +366,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
     if (isPlaying || useUIStore.getState().timelineRecording) return setError(t('otio.stop'));
     if (format !== 'otioz' && file.size > OTIO_MAX_BYTES) return setError(t('otio.large'));
     const token = pending.current = new AbortController();
+    let otioText: string | undefined;
     setBusy(true);
     try {
       if (format === 'otioz') {
@@ -381,9 +386,18 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         const doc = {format, ...open(text, language)};
         setSequences(doc);
         if (doc.names.length === 1) pickSequence(doc, 0);
-      } else inspect(readOtio(text, language));
+      } else {
+        otioText = text;
+        inspect(readOtio(text, language));
+      }
     } catch (e) {
       if (token.signal.aborted) return;
+      if (e instanceof OtioReverseAnchorRequired && otioText !== undefined) {
+        // Keep this token alive so project/playback changes invalidate the
+        // unresolved interpretation just as they invalidate an ordinary review.
+        setReverseReview({text: otioText, anchor: '', token});
+        return;
+      }
       pending.current = undefined;
       const message = e instanceof Error ? e.message : t('otio.failed');
       setError(message.startsWith('otio.') || message === 'pcmRegion.noIdentity' ? t(message) : message);
@@ -392,6 +406,28 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         setArchiveProgress(undefined);
         setBusy(false);
       }
+    }
+  }
+
+  function reviewReverse() {
+    const token = pending.current;
+    if (!reverseReview?.anchor || !token || token !== reverseReview.token || token.signal.aborted || busy || blocked) return;
+    setReview(undefined);
+    setAllowSpeed(false);
+    setAudioOnly(false);
+    setPage(0);
+    setError('');
+    try {
+      const cuts = readOtio(reverseReview.text, language, undefined, reverseReview.anchor);
+      if (pending.current === token && !token.signal.aborted) inspect(cuts);
+    } catch (e) {
+      if (pending.current !== token || token.signal.aborted) return;
+      if (!(e instanceof OtioReverseRangeError)) {
+        setReverseReview(undefined);
+        pending.current = undefined;
+      }
+      const message = e instanceof Error ? e.message : t('otio.failed');
+      setError(message.startsWith('otio.') ? t(message) : message);
     }
   }
 
@@ -724,6 +760,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         if (encoder.encode(text).length > OTIO_MAX_BYTES) text = JSON.stringify(document);
         if (encoder.encode(text).length > OTIO_MAX_BYTES) return setError(t('otio.tooLargeToReopen'));
         setOutput({...summary, text, warnings, tracks: tracks.length,
+          pictureReverseAnchor: document.metadata.crispaudio.picture_reverse_anchor as OtioReverseAnchor | undefined,
           clips: tracks.reduce((n, track) => n + track.children.filter(c => c.OTIO_SCHEMA !== 'Gap.1').length, 0),
           markers: document.tracks.markers.length});
       }
@@ -813,6 +850,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         : delivery?.embedded ? 'Embedded PCM AAF' : formats[schema][0], sequence: output.name,
       captions: captionExport && {count: captionExport.count, included: captionExport.included},
       originalSpeed: hasSpeed ? originalSpeed : undefined,
+      pictureReverseAnchor: output.pictureReverseAnchor,
       audioProcessing: renderHistory ? {beforeRendering: processing?.findings, renders: renderHistory}
         : processing?.findings.length ? {findings: processing.findings} : undefined,
       otioz: output.archive && {bytes: output.archive.size, zip64: output.archive.zip64, files: output.archive.files,
@@ -845,6 +883,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       fcpxml: containerReport(cuts!.containers, tracks, media),
       retainHierarchy: cuts!.containers?.length ? canKeepHierarchy && keepHierarchy : undefined,
       pictureSpeeds: pictures.length ? pictures : undefined,
+      pictureReverseAnchor: pictures.some(p => p.speed === -1) ? cuts!.pictureReverseAnchor : undefined,
       audioSpeeds: speeds.length ? {pitchFollowsSpeed: true, clips: speeds} : undefined,
       audioLevels: hasLevels ? {enabled: keepLevels, ...levels, tracks: tracks.filter(track =>
         track.mix || track.clips.some(c => c.audio)).map(track => ({
@@ -976,6 +1015,25 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       <p className="text-gray-300">{t('otio.edlRateHint')}</p>
     </>}
     {blocked && <p>{t('otio.stop')}</p>}
+    {reverseReview && <div className="space-y-2 rounded border border-gray-700 p-2">
+      <p>{t('otio.pictureReverseChoose')}</p>
+      <label className="flex min-w-0 flex-col gap-1">{t('otio.pictureReverseAnchor')}
+        <select className="min-h-11 min-w-0 max-w-full rounded bg-gray-800 px-2" disabled={busy || blocked}
+          value={reverseReview.anchor} onChange={e => {
+            if (pending.current !== reverseReview.token || reverseReview.token.signal.aborted || busy || blocked) return;
+            const anchor = e.target.value;
+            if (anchor !== 'first-displayed-frame' && anchor !== 'range-start') return;
+            setReverseReview({...reverseReview, anchor});
+            setReview(undefined); setAllowSpeed(false); setAudioOnly(false); setPage(0); setError('');
+          }}>
+          <option value="" disabled>{t('otio.pictureReverseSelect')}</option>
+          <option value="first-displayed-frame">{t('otio.pictureReverseFirst')}</option>
+          <option value="range-start">{t('otio.pictureReverseRange')}</option>
+        </select>
+      </label>
+      <button className="timeline-tool" disabled={busy || blocked || !reverseReview.anchor}
+        onClick={reviewReverse}>{t('otio.pictureReverseReview')}</button>
+    </div>}
     {sequences && sequences.names.length > 1 && <label className="flex flex-wrap items-center gap-2">
       {t('otio.sequence')}
       <select className="min-h-11 min-w-0 max-w-full rounded bg-gray-800 px-2" disabled={busy} defaultValue=""
@@ -993,6 +1051,10 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
         <p>{t('otio.append')}</p>
         {timed && <SpeedReview items={speeds} pictures={pictures} disabled={busy || unavailableSpeed}
           checked={allowSpeed} onChange={setAllowSpeed}/>}
+        {pictures.some(p => p.speed === -1) && cuts.pictureReverseAnchor && <p className="text-gray-300">
+          {t('otio.pictureReverseConvention', {convention: t(cuts.pictureReverseAnchor === 'first-displayed-frame'
+            ? 'otio.pictureReverseFirst' : 'otio.pictureReverseRange')})}
+        </p>}
         {unavailableSpeed && !desktop && <p className="text-amber-200">{t('otio.pictureSpeedDesktop')}</p>}
         {captionTracks ? <label className="flex flex-wrap items-center gap-2">
           {t('otio.captionRole')}
@@ -1187,7 +1249,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       publishing={publishing} setPublishing={setPublishing} onDelivery={setDelivery}/>}
     {error && <p role="alert" className="break-words text-amber-200">{error === 'otio.stale' ? t(error) : error}</p>}
     {done && <p role="status" className="text-emerald-300">{t('otio.done')}</p>}
-    {(busy || portable || review || extraction || edl || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">
+    {(busy || portable || review || reverseReview || extraction || edl || sequences || exporting) && <div className="flex flex-wrap justify-end gap-2">
       <button className="timeline-tool" disabled={publishing} onClick={reset}>{t('common.cancel')}</button>
       {(output || review) && <button className="timeline-tool" disabled={busy || invalidClock} onClick={report}>{t('otio.report')}</button>}
       {review && <button className="timeline-tool" disabled={busy || blocked || invalidClock || needCaptionChoice || missing > 0 || unavailableSpeed || (timed && !allowSpeed)} onClick={apply}>{t('otio.apply')}</button>}

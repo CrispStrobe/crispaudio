@@ -23,6 +23,7 @@ from playwright.sync_api import sync_playwright
 from browser_ale import verify_ale
 from browser_fcpxml import verify_hierarchy
 from browser_speed import verify_speed
+from browser_picture_reverse import verify_picture_reverse
 from browser_selective import verify_selective, verify_selective_folder
 from browser_premiere import verify_premiere
 
@@ -258,6 +259,7 @@ if __name__ == '__main__':
                     run(browser, url, folder, language)
                     verify_hierarchy(browser, url, folder, language)
                     verify_speed(browser, url, folder, language)
+                    verify_picture_reverse(browser, url, folder, language)
                     verify_selective(browser, url, folder, language)
                     if native:
                         from browser_aaf import verify_aaf

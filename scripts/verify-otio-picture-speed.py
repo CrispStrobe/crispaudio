@@ -27,10 +27,10 @@ CLOCKS = (Fraction(24), Fraction(25), Fraction(30), Fraction(50), Fraction(60),
           Fraction(24000, 1001), Fraction(30000, 1001), Fraction(60000, 1001))
 # Freeze the last camera frame, then play the last two at quarter speed.
 # During the hold, replay the first microphone pulse at normal speed.
-SPEEDS = (1, 2, 3, 4, .5, .75, 1.5, 1.25, 2.5, 0, .25)
+SPEEDS = (1, 2, 3, 4, .5, .75, 1.5, 1.25, 2.5, -1, 0, .25)
 FREEZE_MIC_PULSE = 7
 # Vary the record positions to exercise all five sample phases at 29.97 and 59.94.
-GAPS = (1, 1, 1, 1, 6) * 2 + (2,)
+GAPS = (1, 1, 1, 1, 6) * 2 + (2, 1)
 TOTAL = len(SPEEDS) * LENGTH + sum(GAPS)
 # The camera kept running for another 7,200 frames before the final
 # two-frame slate. Just those two edits exceed the old 14,400-frame
@@ -38,14 +38,16 @@ TOTAL = len(SPEEDS) * LENGTH + sum(GAPS)
 MIC_FRAMES = 164
 EXTRA_FRAMES = 7200  # Keep fractional microseconds in the NTSC file duration.
 SOURCE = MIC_FRAMES + EXTRA_FRAMES
-TRIMS = (3, 15, 36, 65, 100, 106, 114, 128, 140, SOURCE - 1, SOURCE - 2)
+# The reverse uses an otherwise unused mic interval; its pulse at frame 63
+# must not introduce a competing peak inside another speed cut.
+TRIMS = (3, 15, 36, 65, 100, 106, 114, 128, 140, 60, SOURCE - 1, SOURCE - 2)
 # A two-sided trim must leave the same camera frame throughout the hold.
-TRIM_EDITS = {1.5: (2, 2), 0: (3, 2), .25: (4, 0)}
+TRIM_EDITS = {1.5: (2, 2), -1: (1, 2), 0: (3, 2), .25: (4, 0)}
 
 # Apply through production code. Supply only the two chosen paths, never
 # the file URLs in the timeline. Re-open both schemas and compare the mix.
-BRIDGE = """async ({text, camera, microphone, duration, fps, frames, samples, trims}) => {
-  const {readOtio} = await import('/src/lib/interchange/readOtio.ts');
+BRIDGE = """async ({text, alternate, anchor, camera, microphone, duration, fps, frames, samples, trims}) => {
+  const {readOtio, OtioReverseAnchorRequired} = await import('/src/lib/interchange/readOtio.ts');
   const {cutInterchange} = await import('/src/lib/cutInterchange.ts');
   const {verifySpeedExport} = await import('/src/lib/interchange/otioSpeed.ts');
   const {assembleTimedCutImport} = await import('/src/lib/interchange/stageMedia.ts');
@@ -74,8 +76,19 @@ BRIDGE = """async ({text, camera, microphone, duration, fps, frames, samples, tr
   const original = {id:'mic', name:'Sync', filePath:microphone, buffer, sampleRate:48000,
     channels:2, duration:buffer.duration};
   const signal = new AbortController().signal;
+  let choiceRequired = false;
+  try { readOtio(text); }
+  catch (error) { choiceRequired = error instanceof OtioReverseAnchorRequired; }
+  if (!choiceRequired) throw Error('Unmarked reverse must require an explicit convention');
+  const chosen = readOtio(text, 'en', undefined, anchor);
+  const other = readOtio(alternate, 'en', undefined,
+    anchor === 'first-displayed-frame' ? 'range-start' : 'first-displayed-frame');
+  if (JSON.stringify(chosen.tracks) !== JSON.stringify(other.tracks) ||
+      JSON.stringify(chosen.media) !== JSON.stringify(other.media)) {
+    throw Error('Explicit reverse conventions selected different camera intervals');
+  }
   async function apply(doc) {
-    const cuts = readOtio(doc);
+    const cuts = readOtio(doc, 'en', undefined, doc === text ? anchor : undefined);
     const project = {id:'p',name:'Return',tracks:[],duration:0,sampleRate:48000,frameRate:fps,masterEffects:[]};
     const bindings = new Map(), staged = new Map();
     for (const media of cuts.media) {
@@ -128,7 +141,7 @@ def sample(frame, clock):
     return round(frame * HZ / clock)
 
 
-def fixture(clock, picture, sound):
+def fixture(clock, picture, sound, anchor):
     fps = float(clock)
     tracks = []
     for kind, rate, filename, size, cuts in [
@@ -144,8 +157,9 @@ def fixture(clock, picture, sound):
                 available_range=TR(RT(origin, rate), RT(size, rate)))
             effect = (otio.schema.FreezeFrame() if cut.speed == 0 else
                       otio.schema.LinearTimeWarp(time_scalar=cut.speed))
+            first = cut.offset + (cut.consumed - 1 if cut.speed < 0 and anchor == 'first-displayed-frame' else 0)
             track.append(otio.schema.Clip(name=kind + str(cut.speed), media_reference=ref,
-                source_range=TR(RT(origin + cut.offset, rate), RT(cut.length, rate)),
+                source_range=TR(RT(origin + first, rate), RT(cut.length, rate)),
                 effects=[effect]))
             end = cut.start + cut.length
         tracks.append(track)
@@ -190,8 +204,8 @@ def windows(trimmed):
         start += gap
         left, right = TRIM_EDITS.get(speed, (0, 0)) if trimmed else (0, 0)
         length = LENGTH - left - right
-        offset = trim + left * speed
-        consumed = 1 if speed == 0 else length * speed
+        offset = trim + (right if speed < 0 else left * speed)
+        consumed = 1 if speed == 0 else length * abs(speed)
         assert offset == int(offset) and consumed == int(consumed) and offset + consumed <= SOURCE
         result.append(Window(speed, start + left, int(offset), length, int(consumed)))
         start += LENGTH
@@ -209,8 +223,10 @@ def audio_windows(clock, picture):
     # the exact same speed consumes and produces whole samples on both sides.
     result = []
     for cut in picture:
-        speed = 1 if cut.speed == 0 else cut.speed
-        pulse = FREEZE_MIC_PULSE if cut.speed == 0 else mic_frame(cut.offset + cut.consumed // 2)
+        speed = 1 if cut.speed <= 0 else cut.speed
+        pulse = (FREEZE_MIC_PULSE if cut.speed == 0 else
+                 mic_frame(cut.offset + cut.consumed - 1 - PULSE) if cut.speed < 0 else
+                 mic_frame(cut.offset + cut.consumed // 2))
         d = Fraction(speed).denominator
         half = (PULSE * HZ // clock) // d * d
         source_half = int(half * speed)
@@ -226,6 +242,8 @@ def check_otio(path, text, clock, camera, mic, picture, sound):
     timeline = otio.adapters.read_from_string(text, adapter_name='otio_json')
     assert timeline.duration() == RT(TOTAL, fps)
     assert timeline.global_start_time.rate == fps and timeline.global_start_time.value == 3600 * round(fps)
+    assert timeline.metadata['crispaudio']['picture_reverse_anchor'] == 'first-displayed-frame'
+    assert timeline.metadata['crispaudio']['picture_reverse_clips'] == 1
     assert sorted(track.kind for track in timeline.tracks) == ['Audio', 'Video']
     for track in timeline.tracks:
         if track.kind == 'Video':
@@ -235,7 +253,8 @@ def check_otio(path, text, clock, camera, mic, picture, sound):
         for clip, cut in zip(track.find_clips(), cases, strict=True):
             assert clip.range_in_parent().start_time == RT(cut.start, rate)
             assert clip.source_range.start_time.rate == clip.source_range.duration.rate == rate
-            assert clip.source_range.start_time == RT(origin * round(rate) + cut.offset, rate)
+            first = cut.offset + (cut.consumed - 1 if cut.speed < 0 else 0)
+            assert clip.source_range.start_time == RT(origin * round(rate) + first, rate)
             assert clip.source_range.duration == RT(cut.length, rate)
             assert clip.media_reference.target_url == media.as_uri()
             available = clip.media_reference.available_range
@@ -251,7 +270,8 @@ def check_sync(clock, picture, full, sound, pcm, impulses, decoded):
     end = 0
     for cut, original, audio in zip(picture, full, sound, strict=True):
         # An output frame holds the camera frame active at its leading edge.
-        expected = [cut.offset + j * cut.consumed // cut.length for j in range(cut.length)]
+        expected = [cut.offset + (cut.consumed - 1 - j if cut.speed < 0 else
+                                 j * cut.consumed // cut.length) for j in range(cut.length)]
         assert decoded[cut] == expected, (clock, cut, decoded[cut], expected)
         assert all(s == 0 for s in pcm[end:audio.start])
         end = audio.start + audio.length
@@ -278,7 +298,9 @@ def check(folder, cli, page, clock):
     # Desktop media probing reports the container duration in microseconds.
     duration = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries',
         'format=duration', '-of', 'csv=p=0', str(camera)]))
-    impulses = {sample(FREEZE_MIC_PULSE if speed == 0 else mic_frame(int(trim + speed * PULSE)), clock)
+    impulses = {sample(FREEZE_MIC_PULSE if speed == 0 else
+                       mic_frame(trim + LENGTH - 1 - PULSE) if speed < 0 else
+                       mic_frame(int(trim + speed * PULSE)), clock)
                 for trim, speed in zip(TRIMS, SPEEDS, strict=True)}
     common['put'](mic, HZ, (1 << 22 if n//2 in impulses else 0 for n in range(2 * sample(MIC_FRAMES, clock))))
     movies = {}
@@ -291,7 +313,7 @@ def check(folder, cli, page, clock):
         assert path == str(camera)
         cut = next(pending)
         expected = dict(frameRate=fps, offset=cut.offset/fps, duration=cut.consumed/fps,
-            rate=cut.speed, reverse=False, semitones=0, preservePitch=False, video=True, otioPicture=True)
+            rate=abs(cut.speed), reverse=cut.speed < 0, semitones=0, preservePitch=False, video=True, otioPicture=True)
         if cut.speed == 0:
             expected['freezeFrames'] = cut.length
         assert settings == expected, (settings, expected)
@@ -305,7 +327,10 @@ def check(folder, cli, page, clock):
         return str(movies[cut])
 
     page.expose_function('derivePicture', derive)
-    result = page.evaluate(BRIDGE, dict(text=fixture(clock, full, sound), camera=str(camera), microphone=str(mic),
+    anchor = 'first-displayed-frame' if CLOCKS.index(clock) % 2 == 0 else 'range-start'
+    alternate = 'range-start' if anchor == 'first-displayed-frame' else 'first-displayed-frame'
+    result = page.evaluate(BRIDGE, dict(text=fixture(clock, full, sound, anchor),
+        alternate=fixture(clock, full, sound, alternate), anchor=anchor, camera=str(camera), microphone=str(mic),
         trims=[[SPEEDS.index(speed), *edges] for speed, edges in TRIM_EDITS.items()],
         fps=fps, duration=duration, frames=frames, samples=base64.b64encode(mic.read_bytes()).decode()))
     assert next(pending, None) is None
@@ -335,7 +360,7 @@ def check(folder, cli, page, clock):
                             '--output', str(out), '--settings', str(invalid)], capture_output=True)
     assert failed.returncode and not out.exists() and b'constant-rate' in failed.stderr
     print(f'PASS {clock} fps: {sum(map(len, decoded.values()))} decoded frames, {len(SPEEDS)} exact 48 kHz pulse positions, '
-          'both OTIO schemas, including a late freeze and quarter speed before and after trims')
+          'both OTIO schemas and explicit reverse conventions, including reverse, late freeze and quarter speed trims')
 
 
 def run(folder, cli):

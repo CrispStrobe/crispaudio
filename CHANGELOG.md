@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Import OTIO picture reverse at exactly 1× on desktop with FFmpeg.
+  Choose the source-range convention for unmarked files and review the
+  first and last displayed frames. Preserve whole-frame trims, splits
+  and verified editable returns after reopening. Limit the estimated
+  reverse frame buffer to 256 MiB; forward and freeze limits stay the same.
+
 - Apply OTIO picture speed and freeze frames within the first 216,000
   camera frames. Review shows the scan size for late cuts. Desktop FFmpeg
   checks timing from frame zero without keeping every timestamp in memory.

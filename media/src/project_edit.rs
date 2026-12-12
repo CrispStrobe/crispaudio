@@ -1897,6 +1897,45 @@ mod tests {
 
     use super::*;
     #[test]
+    fn trimmed_reverse_restores_the_ascending_camera_interval() {
+        for fps in [
+            24.0,
+            25.0,
+            30.0,
+            50.0,
+            60.0,
+            24000.0 / 1001.0,
+            30000.0 / 1001.0,
+            60000.0 / 1001.0,
+        ] {
+            let d = json!({
+                "format":"crispaudio-project", "version":6, "sources":[],
+                "project":{"frameRate":fps, "tracks":[], "video":{
+                    "duration":1.0, "sources":[
+                        {"id":"camera", "duration":216_000.0/fps},
+                        {"id":"reverse", "duration":8.0/fps}
+                    ],
+                    "clips":[{
+                        "id":"v", "sourceId":"reverse", "startTime":0.0,
+                        "sourceOffset":3.0/fps, "duration":4.0/fps,
+                        "sourceClock":{"sourceId":"camera", "sourceRate":fps},
+                        "retime":{"rate":1, "reverse":true, "preservePitch":false,
+                            "semitones":0, "renderDuration":8.0/fps,
+                            "original":{"sourceId":"camera", "offset":215_992.0/fps, "duration":8.0/fps}
+                        }
+                    }]
+                }}
+            });
+            let out = apply(&d, &json!([{"op":"retime","ids":["v"],"restore":true}])).unwrap();
+            let clip = &out["project"]["video"]["clips"][0];
+            assert_eq!(clip["sourceId"], "camera");
+            assert!((clip["sourceOffset"].as_f64().unwrap() * fps - 215_993.0).abs() < 1e-7);
+            assert_eq!(clip["duration"], 4.0 / fps);
+            assert!(clip.get("retime").is_none());
+        }
+    }
+
+    #[test]
     fn trimmed_freeze_restores_the_whole_camera_frame() {
         let fps = 30000.0 / 1001.0;
         let mut d = json!({

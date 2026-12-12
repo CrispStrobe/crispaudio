@@ -3,6 +3,7 @@ import type { PcmLink } from '../pcmLinks';
 
 /** All intervals are half-open in seconds, independent of the sequence timecode. */
 export type CutKind = 'Audio' | 'Video';
+export type OtioReverseAnchor = 'first-displayed-frame' | 'range-start';
 export interface CutMedia {
   key: string;
   kind: CutKind;
@@ -54,7 +55,8 @@ export interface CutItem {
    * project clock. Readers move these keys to editable lanes before Apply. */
   xmlGain?: GainPoint[];
   /** Timeline duration is unchanged. Positive rates mean LinearTimeWarp.
-   * Zero is reserved for a picture FreezeFrame holding one camera frame. */
+   * -1 is a picture-only reverse. sourceOffset always names the low end of
+   * the ascending source interval. Zero holds one camera frame. */
   speed?: number;
   containerId?: number;
   audio?: CutAudio;
@@ -68,7 +70,7 @@ export interface CutItem {
   dissolve?: {duration: number; alignment: DissolveAlignment};
 }
 export function sourceSpan(duration: number, speed: number | undefined, rate: number) {
-  return speed === 0 ? 1 / rate : duration * (speed ?? 1);
+  return speed === 0 ? 1 / rate : duration * Math.abs(speed ?? 1);
 }
 export interface CutTrack {
   mix?: CutMix;
@@ -83,6 +85,8 @@ export interface CutCaption {
   text: string;
 }
 export interface CutTimeline {
+  /** OTIO import review only. How this document anchored reverse source ranges. */
+  pictureReverseAnchor?: OtioReverseAnchor;
   /** Flat FCPXML only. One visible, plain text lane on the picture clock. */
   captions?: CutCaption[];
   captionRole?: string;
