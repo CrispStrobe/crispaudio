@@ -1,6 +1,6 @@
 # Picture speed and freeze frames in OTIO
 
-The picture profile (IX-09g.1–5) accepts one enabled effect per
+The picture profile (IX-09g.1–6) accepts one enabled effect per
 independent picture clip in loose OTIO Clip.1 and Clip.2 documents.
 Use `LinearTimeWarp.1` for constant speed or `FreezeFrame.1` for a hold.
 These effects require the desktop app with the optional FFmpeg backend.
@@ -114,6 +114,30 @@ frame 0. Starting the new cut at output frame 1 leaves only one copy
 of that image. Restarting a half-speed effect at camera frame 0 would
 play it twice and shift the rest of the cut.
 
+## Use a later part of a recording
+
+You can place a speed change or freeze anywhere in the first 216,000
+camera frames. That covers one hour at 60 fps, two hours at 30 fps
+or two and a half hours at 24 fps. A recording may be longer. Count
+from the first frame in the file, even if its timecode starts at 01:00:00:00.
+
+The desktop renderer checks the timestamps from the start of the file
+through the end of the cut, then decodes from the start to select the
+exact frames. A late cut can take time even for a short hold. You can
+cancel before the tracks are added. Each cut counts separately toward
+two limits, including repeated uses of the same camera.
+
+| Limit per edit | What each cut contributes | Example at 60 fps |
+| --- | --- | --- |
+| 432,000 camera frames checked | Source offset in frames plus frames consumed | Holding frame 215,999 uses 216,000. |
+| 14,400 frames of effects | The larger of the input and output frame counts | Holding one frame for five seconds uses 300. |
+
+For example, two five-second holds on that last frame use up the
+camera scan limit, even though they account for only 600 frames of
+effects. Split the edit into smaller batches if you exceed a limit.
+An editable export must also fit the limits when imported as a new
+edit. Each half of a split clip counts separately in that document.
+
 ## Boundaries
 
 - Supply an external reference with an available range. Use whole frames
@@ -127,11 +151,9 @@ play it twice and shift the rest of the cut.
   each camera range. At the end of a file the last frame must have a
   known duration. CrispAudio corrects up to half a microsecond of
   rounding in the probed file duration when it coincides with a frame
-  boundary. The camera range must lie within the first 3,600
-  frames. Each MP4 may contain up to 3,600 frames.
-- For each cut, count the larger of the checked camera prefix and the
-  output length. These counts may total up to 14,400 frames per edit,
-  including repeated use. The frame size limit is 16,384,000 pixels.
+  boundary. Each cut may consume up to 3,600 camera frames and
+  produce up to 3,600 output frames.
+- The frame size limit is 16,384,000 pixels.
   The 64 speed clips per document include audio, picture and freezes.
 - Links, stacked effects, transitions, reverse, audio freezes, variable speed
   and mixed frame rates are outside this profile. Apply a separate audio
@@ -176,3 +198,10 @@ frame alone. Hold frames 0, 1,782 and 3,599 for 1, 11 and 3,600 output
 frames respectively. A second fixture contains a single H.264 frame starting
 at zero. Its duration must distinguish the correct rate from a wrong
 one, even without a second timestamp.
+
+A 216,001-frame camera at 60000/1001 fps exercises a 3,600-frame
+cut and a hold at the scan limit. The test compares decoded frames
+and timestamps and checks that a cut one frame beyond the limit
+fails. A separate H.264 source has a one-tick error at frame 3,700.
+The error must block a cut ending at that boundary or later. A cut
+ending before the error must still succeed.

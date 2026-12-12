@@ -41,11 +41,19 @@ function read(body: unknown[] = [clip()], rate = fps) {
         children: [{OTIO_SCHEMA: 'Gap.1', source_range: range(0, 4)}, ...body]},
     ]}}));
 }
-function review(cuts = read()): CutReview {
+// Leave one extra camera frame beyond the supported prefix to distinguish
+// the decode budget from the available_range check.
+const cameraFrames = 216001;
+function longShot(offset: number, length: number, speed: number) {
+  const item = speed === 0 ? freeze() : clip(speed);
+  return {...item, source_range: range(origin + offset, length),
+    media_reference: {...item.media_reference, available_range: range(origin, cameraFrames)}};
+}
+function review(cuts = read(), duration = 4): CutReview {
   return {cuts, project: {id: 'p', name: 'Review', duration: 0, sampleRate: 48000, frameRate: fps,
     masterEffects: [], tracks: []}, sources: new Map(), bindings: new Map(),
     staged: new Map([['media-0', {kind: 'Video', info: {path: '/chosen.avi', has_video: true,
-      channels: 0, sample_rate: 0, duration: 4}}]])};
+      channels: 0, sample_rate: 0, duration}}]])};
 }
 const apply = (input = review(), signal = new AbortController().signal) =>
   assembleTimedCutImport(input, false, true, signal);
@@ -297,6 +305,75 @@ it('bounds slow-motion output per clip and across the entire edit before renderi
   expect(invoke).not.toHaveBeenCalled();
 });
 
+it('returns late motion and a hold after trimming and reopening at the camera prefix limit', async () => {
+  const cuts = read([longShot(212400, 1800, 2), longShot(215999, 9, 0)]);
+  const {project, sources} = await apply(review(cuts, cameraFrames/fps));
+  const requests = invoke.mock.calls[0][1].requests;
+  expect(requests).toMatchObject([
+    {sourceStart: 7200, settings: {offset: 212400/fps, duration: 3600/fps, rate: 2}},
+    {sourceStart: 7200, settings: {offset: 215999/fps, duration: 1/fps, rate: 0, freezeFrames: 9}},
+  ]);
+  const [motion, hold] = project.video!.clips!;
+  const left = trimClips(project, [motion.id], 'left', 2/fps, sources);
+  const trimmed = trimClips(left, [hold.id], 'left', 3/fps, sources);
+  const loaded = await deserializeProject(serializeProject(trimmed, sources), {} as AudioContext);
+  await verifySpeedExport(loaded.project, loaded.sources, new AbortController().signal);
+  expect(invoke.mock.calls[1][1]).toMatchObject({requests, existing: ['/render.mp4', '/second.mp4']});
+  for (const schema of ['Clip.1', 'Clip.2'] as const) {
+    const {document} = cutInterchange(loaded.project, loaded.sources, schema, 'en', true);
+    const returned = readOtio(JSON.stringify(document));
+    expect(returned.media[0]).toMatchObject({duration: cameraFrames/fps, sourceStart: 7200});
+    expect(pictureSpeedReport(returned)).toMatchObject([
+      {offset: 212404, input: 3596, output: 1798, speed: 2},
+      {offset: 215999, input: 1, output: 6, speed: 0},
+    ]);
+  }
+});
+
+it('bounds camera position independently of input, output and media length', () => {
+  expect(pictureSpeedReport(read([longShot(3590, 8, 2)]))).toMatchObject([{offset: 3590, input: 16}]);
+  for (const shot of [
+    longShot(215985, 8, 2), longShot(216000, 1, 0),
+    longShot(0, 1800, 3601/1800), longShot(0, 3601, 1800/3601),
+  ]) expect(() => read([shot])).toThrow(/3,600/);
+});
+
+it('charges the longer side of each cut and each repeated camera prefix before rendering', async () => {
+  const fast = longShot(0, 1800, 2);
+  const held = longShot(0, 3600, 0);
+  const late = longShot(215999, 1, 0);
+  const extra = longShot(0, 1, 0);
+  for (const batch of [[fast, held, fast, held], [late, late]]) {
+    const cuts = read(batch);
+    expect(() => read([...batch, extra])).toThrow(/import limits/);
+    const clips = cuts.tracks[0].clips;
+    clips.push({...read([extra]).tracks[0].clips[0], startTime: cuts.duration});
+    expect(() => writeOtio(cuts, 'Clip.2', 'en')).toThrow('otio.pictureSpeedLimit');
+    await expect(apply(review(cuts, cameraFrames/fps))).rejects.toThrow('otio.pictureSpeedLimit');
+  }
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('rechecks restored camera windows and cumulative scan cost before native verification', async () => {
+  const cuts = read([longShot(212400, 1800, 2), longShot(215998, 1, 0), longShot(0, 1, 0)]);
+  invoke.mockResolvedValueOnce(['/motion.mp4', '/hold.mp4', '/first.mp4']);
+  const edit = await apply(review(cuts, cameraFrames/fps));
+  const {project, sources} = await deserializeProject(serializeProject(edit.project, edit.sources), {} as AudioContext);
+  const verify = () => verifySpeedExport(project, sources, new AbortController().signal);
+  const [motion, hold] = project.video!.clips!;
+  hold.retime!.original.offset = 215999/fps;
+  await expect(verify()).rejects.toThrow('otio.pictureSpeedLimit');
+  hold.retime!.original.offset = 216000/fps;
+  await expect(verify()).rejects.toThrow('otio.pictureSpeedChanged');
+  hold.retime!.original.offset = 215998/fps;
+  // Keep the ratio and camera end valid while exceeding the input limit by one.
+  motion.retime!.original.offset = 212399/fps;
+  motion.retime!.original.duration = 3601/fps;
+  motion.retime!.rate = 3601/1800;
+  await expect(verify()).rejects.toThrow('otio.pictureSpeedChanged');
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+
 it('rejects unsupported clocks, effect shapes, links, subframes and over-budget ranges before render', () => {
   for (const rate of [0, -1, .125, .3, .500000001, 1.6, 4.001]) expect(() => read([clip(rate)])).toThrow();
   for (const change of [
@@ -304,8 +381,6 @@ it('rejects unsupported clocks, effect shapes, links, subframes and over-budget 
     {source_range: range(origin + 85, 8)}, {metadata: {crispaudio: {link_group: 'av'}}},
     {effects: [clip().effects[0], clip().effects[0]]},
     {media_reference: {...clip().media_reference, available_range: null}},
-    {source_range: range(origin + 3590, 8), media_reference: {...clip().media_reference,
-      available_range: range(origin, 4000)}},
   ]) expect(() => read([{...clip(), ...change}])).toThrow();
   expect(() => read([clip()], 30)).toThrow();
   const cuts = read();

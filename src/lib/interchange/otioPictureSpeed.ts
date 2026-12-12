@@ -3,6 +3,7 @@ import {mediaJob} from '../mediaJob';
 import {isIOSApp, isTauri} from '../native';
 import {videoSources} from '../videoEditing';
 import type {CutItem, CutMedia, CutTimeline} from './model';
+import {maxCameraPrefix, maxPictureSpan, pictureBudget} from './otioPictureLimits';
 import {isOtioPictureRate} from './projectClock';
 import type {PreparedSpeed} from './otioSpeed';
 
@@ -11,7 +12,6 @@ function requirePicture(ok: unknown, key = 'otio.pictureSpeedGrid'): asserts ok 
 }
 
 const changed = 'otio.pictureSpeedChanged';
-export const maxPictureFrames = 14400;
 
 // FFprobe reports container duration to the nearest microsecond. Recover
 // the boundary only for camera metadata. OTIO ranges remain strict and
@@ -27,12 +27,6 @@ function frames(seconds: number, fps: number, key?: string) {
   return Math.round(n);
 }
 
-// Count the larger of the checked camera prefix and the rendered span.
-// A freeze can fill the entire output with the first camera frame.
-export function pictureFrameCost({offset, input, output}: ReturnType<typeof pictureWindow>) {
-  return Math.max(offset + input, output);
-}
-
 function matchesSpeed(speed: number, input: number, output: number) {
   return speed === 0 ? input === 1 : speed >= .25 && speed <= 4 && speed === input / output;
 }
@@ -45,7 +39,8 @@ export function pictureWindow(clip: CutItem, media: CutMedia, fps?: number) {
   const offset = frames(clip.sourceOffset, fps);
   const output = frames(clip.duration, fps);
   const input = speed === 0 ? 1 : Math.round(output * speed);
-  requirePicture(output && output <= 3600 && matchesSpeed(speed, input, output) && offset + input <= 3600 &&
+  requirePicture(output && output <= maxPictureSpan && input <= maxPictureSpan &&
+    matchesSpeed(speed, input, output) && offset + input <= maxCameraPrefix &&
     media.duration !== undefined && Number.isFinite(media.duration) && offset + input <= media.duration * fps + 1e-7);
   return {frameRate: fps, offset, input, output, speed};
 }
@@ -90,7 +85,7 @@ export async function preparePictureSpeeds(
   const media = new Map(edit.media.map(m => [m.key, m]));
   const available = videoSources(project.video);
   const cameras = new Map(available.map(s => [s.id, s]));
-  let total = 0;
+  const charge = pictureBudget();
   const jobs = edit.tracks.filter(t => t.kind === 'Video').flatMap(track => track.clips.flatMap((clip, i) => {
     if (clip.speed === undefined) return [];
     requirePicture(isTauri() && !isIOSApp(), 'otio.pictureSpeedDesktop');
@@ -103,8 +98,7 @@ export async function preparePictureSpeeds(
     requirePicture(camera?.path && Number.isFinite(camera.duration) &&
       offset + input <= cameraDuration(camera.duration, frameRate) * frameRate + 1e-7 &&
       (!camera.frameRate || camera.frameRate === frameRate), 'otio.pictureSpeedMedia');
-    total += pictureFrameCost(span);
-    requirePicture(total <= maxPictureFrames, 'otio.pictureSpeedLimit');
+    requirePicture(charge(span), 'otio.pictureSpeedLimit');
     return [{clip, camera, span, request: pictureRequest(camera, span, ref)}];
   }));
   if (!jobs.length) return project;
@@ -143,7 +137,7 @@ function pictureReturn(clip: VideoClip, cameras: ReadonlyMap<string, VideoSource
   const first = frames(r.original.offset, fps, changed);
   const input = frames(r.original.duration, fps, changed);
   const output = frames(source.duration, fps, changed);
-  requirePicture(input && output && output <= 3600 && first + input <= 3600 &&
+  requirePicture(input && output && output <= maxPictureSpan && input <= maxPictureSpan && first + input <= maxCameraPrefix &&
     first + input <= cameraDuration(camera.duration, fps) * fps + 1e-7 &&
     r.original.offset === first / fps && r.original.duration === input / fps && source.duration === output / fps &&
     matchesSpeed(r.rate, input, output), changed);
@@ -176,7 +170,7 @@ export async function verifyPictureExport(project: TimelineProject, signal: Abor
   requirePicture(sources.length === cameras.size && sources.every(s => typeof s.id === 'string' && s.id), changed);
   const pending = new Map<VideoSource, string>();
   const copies = new Map<string, PictureRequest>();
-  let total = 0;
+  const charge = pictureBudget();
   for (const clip of clips) {
     const {source, request, span, key} = pictureReturn(clip, cameras, project.frameRate ?? 25);
     requirePicture(!pending.has(source) || pending.get(source) === key, changed);
@@ -186,8 +180,7 @@ export async function verifyPictureExport(project: TimelineProject, signal: Abor
       requirePicture(JSON.stringify(previous) === JSON.stringify(request), changed);
       continue;
     }
-    total += pictureFrameCost(span);
-    requirePicture(total <= maxPictureFrames, 'otio.pictureSpeedLimit');
+    requirePicture(charge(span), 'otio.pictureSpeedLimit');
     copies.set(source.path, request);
   }
   await pictureAssets([...copies.values()], signal, [...copies.keys()]);

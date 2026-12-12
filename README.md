@@ -364,6 +364,9 @@ available to developers. CrispAudio cannot yet import or export OMF.
 import freeze frames and **0.25× to 4×** speed changes at **23.976, 24, 25, 29.97, 30,
 50, 59.94 or 60 fps**. Match the project rate to the camera and the edit.
 CrispAudio uses the exact fractional rates behind the three decimal labels.
+The first [216,000 frames of each recording](docs/OTIO_PICTURE_SPEED.md#use-a-later-part-of-a-recording)
+are available for these effects. That covers one hour at 60 fps or two
+hours at 30 fps. Each cut can use up to 3,600 input and 3,600 output frames.
 The default export references silent MP4 copies. Sound follows its own track.
 To [return editable speed effects](docs/OTIO_PICTURE_SPEED.md) after
 reopening a project, keep the original camera file and its CrispAudio

@@ -1,4 +1,5 @@
-import {maxPictureFrames, pictureFrameCost, pictureWindow} from './interchange/otioPictureSpeed';
+import {pictureBudget} from './interchange/otioPictureLimits';
+import {pictureWindow} from './interchange/otioPictureSpeed';
 import {maxSpeedClips, speedWindow} from './interchange/otioSpeed';
 import type { AudioSource, TimelineProject } from '../types/audio';
 import type { CutItem, CutMix, CutTimeline } from './interchange/model';
@@ -25,7 +26,8 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
   const message = (en: string, de: string) => language === 'de' ? de : en;
   const fps = cuts.frameRate!, hz = cuts.sampleRate!;
   const media = new Map(cuts.media.map(m => [m.key, m]));
-  let audioClips = 0, mixTracks = 0, gainPoints = 0, speeds = 0, pictures = 0, freezes = 0, pictureFrames = 0;
+  let audioClips = 0, mixTracks = 0, gainPoints = 0, speeds = 0, pictures = 0, freezes = 0;
+  const chargePicture = pictureBudget();
   function limit(): never {
     throw new Error(message('This edit exceeds OTIO import limits. Count gaps as items and each offline clip as a reference.',
       'Der Schnitt überschreitet die OTIO-Importgrenzen. Pausen zählen als Elemente und Offline-Clips jeweils als eigene Referenz.'));
@@ -96,8 +98,7 @@ export function writeOtio(cuts: CutTimeline, schema: 'Clip.1' | 'Clip.2', langua
         speeds++;
       } else {
         const span = pictureWindow(cut, source, fps);
-        pictureFrames += pictureFrameCost(span);
-        if (!target || pictureFrames > maxPictureFrames) throw new Error('otio.pictureSpeedLimit');
+        if (!target || !chargePicture(span)) throw new Error('otio.pictureSpeedLimit');
         pictures++;
         if (cut.speed === 0) freezes++;
       }
