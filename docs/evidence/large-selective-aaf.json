@@ -1,0 +1,278 @@
+{
+  "date": "2026-12-12",
+  "profile": [
+    "IX-06f.1–4",
+    "IX-09d.4"
+  ],
+  "platform": "Linux x86-64, generated material",
+  "tools": {
+    "rust": "1.95.0",
+    "node": "24.24.0",
+    "python": "3.12.16",
+    "pyaaf2": "1.7.1",
+    "craft": "abe026fd33965b22c0b0a0ae1e3defbd3c3c53ce",
+    "playwright": "1.62.0",
+    "chromium": "158.0.8127.0"
+  },
+  "largeAaf": {
+    "check": "scripts/verify-large-aaf.py",
+    "readers": [
+      "raw CFB sector traversal",
+      "pyaaf2",
+      "Craft Preview"
+    ],
+    "notes": [
+      "Each digest covers one complete raw PCM payload keyed by byte count. Files were moved after removal of source WAVs.",
+      "The address-space limit applies only to the native exchange and Craft processes. Python and Chromium were outside the limit.",
+      "The first runs used native extraction on default and --four-gib. The linked reruns include native WAV extraction, browser Apply and project reopen in extractAndHash.",
+      "Times describe individual runs. Source totals, hashes and allocation counts are the reproducible comparisons."
+    ],
+    "cases": [
+      {
+        "aafBytes": 2151440384,
+        "pcmBytes": 2148927739,
+        "sha256BySize": {
+          "2147487736": "0147ad9253bfee07a8d80cd55ffbff1284cad53bcdd3aeaf74d4445a4ec244aa",
+          "1440003": "8befc21a0e3a5b65850c452da166c379c0e691e7730823e0e0f92fa7dfbe7a10"
+        },
+        "addressSpaceMiB": 128,
+        "seconds": {
+          "writeAndVerify": 7.136,
+          "cfb": 5.103,
+          "pyaaf2": 3.433,
+          "craft": 3.899,
+          "extractAndHash": 11.035
+        },
+        "cfb": {
+          "sectors": 525253,
+          "fatSectors": 513,
+          "difatSectors": 1,
+          "directorySectors": 56,
+          "rangeLockSid": 524286,
+          "lockFatOffset": 2498552,
+          "firstPcmSid": {
+            "2147487736": 611,
+            "1440003": 524901
+          }
+        },
+        "negativeControls": [
+          "range-lock FAT",
+          "range-lock contents",
+          "PCM substitution"
+        ],
+        "fixture": "default",
+        "linkedRerun": {
+          "browser": {
+            "scanned": 2148927739,
+            "maxSlice": 1048576,
+            "projectCharacters": 1937
+          },
+          "negativeControls": [
+            "range-lock FAT",
+            "incoming lock pointer",
+            "range-lock contents",
+            "duplicate FAT reference",
+            "missing DIFAT extension",
+            "PCM substitution"
+          ],
+          "seconds": {
+            "writeAndVerify": 7.453,
+            "cfb": 3.209,
+            "pyaaf2": 3.001,
+            "craft": 5.078,
+            "extractAndHash": 35.007
+          }
+        }
+      },
+      {
+        "aafBytes": 4299587584,
+        "pcmBytes": 4294971397,
+        "sha256BySize": {
+          "2147487736": "0147ad9253bfee07a8d80cd55ffbff1284cad53bcdd3aeaf74d4445a4ec244aa",
+          "2147483661": "2d31c6bddd15df54a035b3aafc025c51d4fd6629f27220ae7ac90d9e9258df34"
+        },
+        "addressSpaceMiB": 128,
+        "seconds": {
+          "writeAndVerify": 13.797,
+          "cfb": 7.686,
+          "pyaaf2": 7.86,
+          "craft": 7.444,
+          "extractAndHash": 15.222
+        },
+        "cfb": {
+          "sectors": 1049703,
+          "fatSectors": 1026,
+          "difatSectors": 1,
+          "directorySectors": 56,
+          "rangeLockSid": 524286,
+          "lockFatOffset": 2498552,
+          "firstPcmSid": {
+            "2147487736": 1124,
+            "2147483661": 525414
+          }
+        },
+        "negativeControls": [
+          "range-lock FAT",
+          "incoming lock pointer",
+          "range-lock contents",
+          "duplicate FAT reference",
+          "missing DIFAT extension",
+          "PCM substitution"
+        ],
+        "fixture": "--four-gib",
+        "linkedRerun": {
+          "browser": {
+            "scanned": 4294971397,
+            "maxSlice": 1048576,
+            "projectCharacters": 1941
+          },
+          "negativeControls": [
+            "range-lock FAT",
+            "incoming lock pointer",
+            "range-lock contents",
+            "duplicate FAT reference",
+            "missing DIFAT extension",
+            "PCM substitution"
+          ],
+          "seconds": {
+            "writeAndVerify": 12.143,
+            "cfb": 5.806,
+            "pyaaf2": 5.976,
+            "craft": 6.736,
+            "extractAndHash": 64.845
+          },
+          "relocation": "Second volume with byte-identical sparse AAF verified by SHA-256 before extraction"
+        }
+      },
+      {
+        "aafBytes": 4836982784,
+        "pcmBytes": 4831838165,
+        "sha256BySize": {
+          "4294967240": "e19edc988e4699f2aa897b18bd31a7e93d6311bac6bb121e27d5f0a4156836af",
+          "536870925": "7e51ca1f148444114b9996b4132690e747577d23518903e299d5ef0df8f15bbf"
+        },
+        "addressSpaceMiB": 128,
+        "seconds": {
+          "writeAndVerify": 17.756,
+          "cfb": 7.143,
+          "pyaaf2": 8.954,
+          "craft": 10.438
+        },
+        "cfb": {
+          "sectors": 1180903,
+          "fatSectors": 1154,
+          "difatSectors": 2,
+          "directorySectors": 56,
+          "rangeLockSid": 524286,
+          "lockFatOffset": 2498552,
+          "firstPcmSid": {
+            "4294967240": 1253,
+            "536870925": 1049830
+          }
+        },
+        "negativeControls": [
+          "range-lock FAT",
+          "incoming lock pointer",
+          "range-lock contents",
+          "duplicate FAT reference",
+          "missing DIFAT extension",
+          "PCM substitution"
+        ],
+        "fixture": "--riff-boundary",
+        "linkedRerun": {
+          "browser": {
+            "scanned": 4831838165,
+            "maxSlice": 1048576,
+            "projectCharacters": 1923
+          },
+          "negativeControls": [
+            "range-lock FAT",
+            "incoming lock pointer",
+            "range-lock contents",
+            "duplicate FAT reference",
+            "missing DIFAT extension",
+            "PCM substitution"
+          ],
+          "seconds": {
+            "writeAndVerify": 12.727,
+            "cfb": 5.788,
+            "pyaaf2": 6.44,
+            "craft": 7.17,
+            "extractAndHash": 68.212
+          },
+          "relocation": "Second volume with byte-identical sparse AAF verified by SHA-256 before extraction"
+        }
+      },
+      {
+        "aafBytes": 8598761472,
+        "pcmBytes": 8589934592,
+        "sha256BySize": {
+          "3221229560": "c2fced4291d9a10b7e70a423175ee8b5e84f3a57c7580f1ae6aee1d4df4bb6db",
+          "3221225484": "395a0279ad60686ed45856f7c481abe73ae468fd91544687b88c4de5a0de9d50",
+          "2147479548": "1b7021eb93fda924cfe6f3e9704922f63a60c175a91f489b61e96a1f0fd07331"
+        },
+        "addressSpaceMiB": 128,
+        "seconds": {
+          "writeAndVerify": 28.151,
+          "cfb": 11.533,
+          "pyaaf2": 12.627,
+          "craft": 15.132
+        },
+        "cfb": {
+          "sectors": 2099306,
+          "fatSectors": 2051,
+          "difatSectors": 2,
+          "directorySectors": 57,
+          "rangeLockSid": 524286,
+          "lockFatOffset": 2506744,
+          "firstPcmSid": {
+            "3221229560": 2152,
+            "3221225484": 788586,
+            "2147479548": 1575019
+          }
+        },
+        "negativeControls": [
+          "range-lock FAT",
+          "incoming lock pointer",
+          "range-lock contents",
+          "duplicate FAT reference",
+          "missing DIFAT extension",
+          "PCM substitution"
+        ],
+        "fixture": "--eight-gib"
+      }
+    ]
+  },
+  "selectiveAaf": {
+    "check": "scripts/verify-selective-aaf.py",
+    "reference": "CrispAudio streaming mix per stereo frame including 6000 tail frames",
+    "peak": "Maximum absolute difference",
+    "tail": "Peak amplitude in the tail",
+    "cases": {
+      "resident/separate": {
+        "peak": 1.4901161193847656e-08,
+        "tail": 0.031687501817941666,
+        "frames": 66000,
+        "files": 5
+      },
+      "linked/combined": {
+        "peak": 2.2351741790771484e-08,
+        "tail": 0.031687501817941666,
+        "frames": 66000,
+        "files": 5
+      }
+    }
+  },
+  "regressions": {
+    "vitest": 3005,
+    "vitestFiles": 308,
+    "rustRelease": 66,
+    "additionalRf64Test": 1,
+    "pythonAafAndPortable": 35
+  },
+  "open": [
+    "8 GiB WAV extraction and editor return",
+    "Physical media and desktop permissions",
+    "Commercial editor round trips"
+  ]
+}

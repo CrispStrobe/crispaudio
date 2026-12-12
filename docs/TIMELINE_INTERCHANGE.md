@@ -497,7 +497,8 @@ stable. Run IX-12 for each format as it becomes available.
   Use `--link` for the [Chromium return](../scripts/reopen-extracted-aaf.mjs)
   including reversed selection, sample positions beyond signed 32-bit,
   both ends of each source, linked project save and verified reopen.
-  The first pass scanned 2,148,927,739 PCM bytes in slices of at most 1 MiB.
+  The largest [linked return](evidence/large-selective-aaf.json) scanned
+  4,831,838,165 PCM bytes in slices of at most 1 MiB.
   Browser and desktop memory use still require device qualification.
 
 ### IX-07 — Premiere project import

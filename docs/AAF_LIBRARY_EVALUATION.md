@@ -134,8 +134,9 @@ and Craft child to 128 MiB of address space. Python ran separately.
 | One stream above 2 GiB | 2,148,927,739 | 2,151,440,384 | 513 / 1 | 7.136 s | 11.035 s |
 | Both streams above 2 GiB | 4,294,971,397 | 4,299,587,584 | 1,026 / 1 | 13.797 s | 15.222 s |
 | Stereo payload of 4,294,967,240 bytes | 4,831,838,165 | 4,836,982,784 | 1,154 / 2 | 17.756 s | Skipped |
+| Exact 8 GiB aggregate | 8,589,934,592 | 8,598,761,472 | 2,051 / 2 | 28.151 s | Skipped |
 
-The two larger runs rejected a bad lock marker, an incoming pointer,
+The three largest runs and the linked rerun of the first case rejected a bad lock marker, an incoming pointer,
 nonzero lock contents, duplicate FAT references and a missing DIFAT
 extension. Independent hashes caught substituted PCM. The [8 GiB
 allocation test](../aaf/src/compound/tests.rs) uses implicit zero sectors.
@@ -152,6 +153,15 @@ in slices of at most 1 MiB. Apply and reopen preserved trims and both
 recordings' first and last frames. The linked project used 1,937 JSON
 characters. Reopening verifies the selected WAVs again. Linked playback
 accepts up to 192 kHz and extraction needs room for complete WAVs.
+
+Two further linked runs included native extraction of **4,294,971,397**
+and **4,831,838,165** PCM bytes. The largest individual recording held
+4,294,967,240 bytes. After a free-space refusal, these runs relocated
+the closed AAF to a second volume as a sparse copy and checked the
+whole-file SHA-256 before extraction. Chromium again read at most
+1 MiB per slice and reopened both projects. See the [recorded hashes,
+sector counts, browser measurements and selective render errors](evidence/large-selective-aaf.json).
+The timings in the table above cover the initial runs only.
 
 Run the [large checks](../scripts/verify-large-aaf.py) after installing
 pyaaf2 as above. Allow 5 GiB of temporary space for the default and
@@ -174,6 +184,9 @@ For a smaller linked exercise, install the frontend dependencies with
 `npm ci`, install Python Playwright and Chromium, then run
 `python3 scripts/verify-large-aaf.py "$native" --craft "$craft" --smoke --link`.
 Remove `--smoke` to repeat the browser check on the large fixture.
+Combine `--link` with `--four-gib` or `--riff-boundary` for the larger
+returns. Use `--extract-temp-dir` with an existing directory on another
+volume to keep the WAVs separate from the AAF.
 
 Craft's seekable Preview provides embedded PCM ranges. Its strict turnover
 reader remains the linked-file comparison. The pinned Craft writer uses
