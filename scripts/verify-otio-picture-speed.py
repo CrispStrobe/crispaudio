@@ -263,7 +263,12 @@ def check_otio(path, text, clock, camera, mic, picture, sound):
     fps = float(clock)
     path.write_text(text, encoding='utf-8')
     timeline = otio.adapters.read_from_string(text, adapter_name='otio_json')
-    assert timeline.duration() == RT(TOTAL, fps)
+    # OTIO can select the audio track's equally long sample clock. Compare
+    # exact rational durations; its cross-rate float equality can differ by
+    # one ulp (169 frames at 24000/1001 equals 338,338 samples at 48 kHz).
+    duration = timeline.duration()
+    duration_clock = clock if duration.rate == fps else Fraction(duration.rate)
+    assert Fraction(duration.value) / duration_clock == Fraction(TOTAL) / clock
     assert timeline.global_start_time.rate == fps and timeline.global_start_time.value == 3600 * round(fps)
     assert timeline.metadata['crispaudio']['picture_reverse_anchor'] == 'first-displayed-frame'
     assert timeline.metadata['crispaudio']['picture_reverse_clips'] == sum(cut.speed < 0 for cut in picture)
