@@ -24,6 +24,7 @@ import {validEffectAutomation} from './effectAutomation';
 import {validOutputLimiter} from '../audio/dsp/samplePeakLimiter';
 import { validVideoTransform } from './videoTransform';
 import { validVideoColor } from './videoColor';
+import { videoSources } from './videoEditing';
 // ---------------------------------------------------------------------------
 // projectFile — JSON projects with linked desktop media or portable embedded
 // 32-bit PCM WAV. Linked interviews retain their original video and aligned WAVs.
@@ -222,6 +223,13 @@ export async function deserializeProject(
     }
     const original=doc.project.video.path;doc.project.video.path=replacements.get(original)??original;
     doc.project.video.session={...doc.project.video.session,video:{...doc.project.video.session.video,path:doc.project.video.path}};
+    // Desktop media collection includes the retained original path on
+    // each retime. Keep it in sync with the camera chosen at reopen.
+    const paths = new Map(videoSources(doc.project.video).map(camera => [camera.id, camera.path]));
+    for (const clip of doc.project.video.clips ?? []) {
+      const camera = clip.retime?.original;
+      if (camera?.path !== undefined) camera.path = paths.get(camera.sourceId ?? 'legacy-video');
+    }
   }
   const links = await restorePcmLinks(doc.sources, signal, locatePcm);
   const sources = new Map<string, AudioSource>();
