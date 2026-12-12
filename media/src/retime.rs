@@ -51,7 +51,7 @@ impl Settings {
             || self.reverse
             || self.preserve_pitch
             || self.semitones != 0.0
-            || ![24.0, 25.0, 30.0].contains(&fps)
+            || picture_rate(fps).is_none()
             || !(1.0..=3600.0).contains(&output)
             || self.rate != input.round() / output
             || (offset - offset.round()).abs() > 1e-7
@@ -69,12 +69,109 @@ impl Settings {
     }
 }
 
+/// JSON carries one number. Recover the exact supported clock, never a
+/// rounded display rate such as 29.97 or a nearest integer approximation.
+fn picture_rate(fps: f64) -> Option<(u32, u32)> {
+    [
+        (24000, 1001),
+        (24, 1),
+        (25, 1),
+        (30000, 1001),
+        (30, 1),
+        (50, 1),
+        (60000, 1001),
+        (60, 1),
+    ]
+    .into_iter()
+    .find(|&(n, d)| fps == f64::from(n) / f64::from(d))
+}
+
+/// Compare FFprobe ticks to frame numbers without rounding either clock.
+/// A 64-bit timestamp times a 32-bit time base term and at most 60,000
+/// fits in u128, even when the input metadata is inconsistent.
+fn picture_clock(
+    stream: &serde_json::Value,
+    (num, den): (u32, u32),
+) -> Result<impl Fn(&serde_json::Value, usize) -> bool> {
+    let (n, d) = stream["time_base"]
+        .as_str()
+        .and_then(|s| s.split_once('/'))
+        .and_then(|(n, d)| Some((n.parse::<u32>().ok()?, d.parse::<u32>().ok()?)))
+        .filter(|(n, d)| *n != 0 && *d != 0)
+        .ok_or("Unknown picture clock")?;
+    let ticks = u128::from(n) * u128::from(num);
+    let frames = u128::from(d) * u128::from(den);
+    Ok(move |value: &serde_json::Value, i: usize| {
+        value
+            .as_u64()
+            .is_some_and(|pts| u128::from(pts) * ticks == i as u128 * frames)
+    })
+}
+
+fn check_picture_prefix(doc: &serde_json::Value, end: usize, rate: (u32, u32)) -> Result<()> {
+    let stream = &doc["streams"][0];
+    let pixels = stream["width"]
+        .as_u64()
+        .and_then(|w| w.checked_mul(stream["height"].as_u64()?));
+    if !matches!(pixels, Some(1..=16_384_000)) {
+        return Err("OTIO picture exceeds the 16 MP frame budget".into());
+    }
+    let on_frame = picture_clock(stream, rate)?;
+    let frames = doc["frames"]
+        .as_array()
+        .ok_or("Missing picture timestamps")?;
+    // PTS zero alone cannot distinguish even 24 fps from 60 fps. Check
+    // the end boundary too, using the last frame duration at EOF. Older
+    // FFprobe versions expose that duration under pkt_duration.
+    let mismatch = "Expected a zero-based constant-rate OTIO picture source";
+    if end == 0
+        || frames.len() < end
+        || frames[..end]
+            .iter()
+            .enumerate()
+            .any(|(i, frame)| !on_frame(&frame["pts"], i))
+    {
+        return Err(mismatch.into());
+    }
+    let exact_end = match frames.get(end) {
+        Some(next) => on_frame(&next["pts"], end),
+        None => {
+            let last = &frames[end - 1];
+            on_frame(last.get("duration").unwrap_or(&last["pkt_duration"]), 1)
+        }
+    };
+    if !exact_end {
+        return Err(mismatch.into());
+    }
+    Ok(())
+}
+
+fn check_picture_render(doc: &serde_json::Value, count: usize, rate: (u32, u32)) -> Result<()> {
+    // MP4 movie duration can round to milliseconds. Check the video track
+    // in its own time base, including its exclusive end and frame count.
+    if let Some([stream]) = doc["streams"].as_array().map(Vec::as_slice) {
+        let on_frame = picture_clock(stream, rate)?;
+        if stream["codec_type"] == "video"
+            && stream["nb_frames"].as_str().and_then(|s| s.parse().ok()) == Some(count)
+            && on_frame(&stream["start_pts"], 0)
+            && on_frame(&stream["duration_ts"], count)
+        {
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "Incomplete OTIO picture render, expected {count} frames at {}/{} fps from PTS zero, got {}",
+        rate.0, rate.1, doc["streams"]
+    ))
+}
+
 /// A plain setpts/fps chain can collapse several frames to one timestamp.
 /// For example at 2× a 1/25 source time base would select 1,3,5,… instead of
 /// 0,2,4,… . Require a zero-based CFR prefix, then address decoded frames.
 fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
     let (offset, input, output_frames) = settings.picture_window()?;
-    let fps = settings.frame_rate as u64;
+    let rate @ (num, den) = picture_rate(settings.frame_rate).ok_or("Unknown picture rate")?;
+    let fps = format!("{num}/{den}");
     let end = offset + input;
     let backend = crate::apple::Backend::configured()?;
     if backend == crate::apple::Backend::Apple
@@ -92,48 +189,26 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
             "-read_intervals",
             &format!("%+#{}", end + 32),
             "-show_entries",
-            "stream=time_base,width,height:frame=pts:frame_side_data=",
+            "stream=time_base,width,height:frame=pts,duration,pkt_duration:frame_side_data=",
             "-of",
             "json",
             path,
         ]),
     )?;
     let doc: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    let stream = &doc["streams"][0];
-    let (numerator, denominator) = stream["time_base"]
-        .as_str()
-        .and_then(|s| s.split_once('/'))
-        .and_then(|(n, d)| Some((n.parse::<u32>().ok()?, d.parse::<u32>().ok()?)))
-        .filter(|(n, d)| *n != 0 && *d != 0)
-        .ok_or("Unknown picture clock")?;
-    let pixels = stream["width"]
-        .as_u64()
-        .and_then(|w| w.checked_mul(stream["height"].as_u64()?));
-    if !matches!(pixels, Some(1..=16_384_000)) {
-        return Err("OTIO picture exceeds the 16 MP frame budget".into());
-    }
-    let frames = doc["frames"]
-        .as_array()
-        .ok_or("Missing picture timestamps")?;
-    if frames.len() < end
-        || frames[..end].iter().enumerate().any(|(i, frame)| {
-            frame["pts"]
-                .as_u64()
-                .and_then(|pts| pts.checked_mul(numerator as u64)?.checked_mul(fps))
-                != Some(i as u64 * denominator as u64)
-        })
-    {
-        return Err("Expected a zero-based constant-rate OTIO picture source".into());
-    }
+    check_picture_prefix(&doc, end, rate)?;
     // Source frame i starts on output frame ceil(i * output / input).
     // Keep this ratio exact until the fps filter. Rounding starts up makes
     // frame j show floor(j * input / output), even on a coarse AVI clock.
     // One extra timestamp closes the last hold at EOF, including a single
     // input frame. The encoder stops before that sentinel can be displayed.
-    let ticks = fps * input as u64;
+    // Set one second to num * input ticks. Adjacent source frames
+    // are then output_frames * den ticks apart, even for NTSC rates.
+    let ticks = num as usize * input;
+    let step = output_frames * den as usize;
     let filter = format!(
         "trim=start_frame={offset}:end_frame={end},tpad=stop_mode=clone:stop=1,\
-         settb=expr=1/{ticks},setpts=N*{output_frames},fps=fps={fps}:round=up"
+         settb=expr=1/{ticks},setpts=N*{step},fps=fps={fps}:round=up"
     );
     crate::run(
         "ffmpeg",
@@ -152,8 +227,17 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
             "-an",
             "-vf",
             &filter,
-            "-r",
-            &fps.to_string(),
+            // The filter has already chosen every frame and its exact PTS.
+            // Avoid a second conversion at the muxer and use an integral
+            // number of ticks per frame for both track and edit list.
+            "-fps_mode",
+            "passthrough",
+            "-video_track_timescale",
+            &num.to_string(),
+            "-movie_timescale",
+            &num.to_string(),
+            "-bf",
+            "0",
             "-frames:v",
             &output_frames.to_string(),
             "-c:v",
@@ -165,14 +249,20 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
             &stage.to_string_lossy(),
         ]),
     )?;
-    let output = crate::probe(&stage.to_string_lossy())?;
-    if !output.has_video
-        || output.channels != 0
-        || (output.duration * fps as f64 - output_frames as f64).abs() > 0.05
-    {
-        return Err("Incomplete OTIO picture render".into());
-    }
-    Ok(())
+    let bytes = crate::run(
+        "ffprobe",
+        &crate::strings(&[
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,time_base,start_pts,duration_ts,nb_frames",
+            "-of",
+            "json",
+            &stage.to_string_lossy(),
+        ]),
+    )?;
+    let doc = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    check_picture_render(&doc, output_frames, rate)
 }
 /// Stereo-linked WSOLA: a single correlation-selected splice preserves channel phase.
 /// A bounded 21 ms window / 5 ms hop is suited to voiceovers, not archival mastering.
@@ -495,6 +585,81 @@ mod tests {
         s.offset = 0.0;
         s.reverse = true;
         assert!(s.validate().is_err());
+    }
+
+    #[test]
+    fn exact_picture_clocks_survive_settings_json() {
+        for (num, den) in [
+            (24000, 1001),
+            (24, 1),
+            (25, 1),
+            (30000, 1001),
+            (30, 1),
+            (50, 1),
+            (60000, 1001),
+            (60, 1),
+        ] {
+            let fps = f64::from(num) / f64::from(den);
+            let s = Settings {
+                video: true,
+                otio_picture: true,
+                preserve_pitch: false,
+                frame_rate: fps,
+                rate: 1.5,
+                offset: 3576.0 / fps,
+                duration: 24.0 / fps,
+                ..settings()
+            };
+            let text = serde_json::to_string(&s).unwrap();
+            let parsed: Settings = serde_json::from_str(&text).unwrap();
+            assert_eq!(picture_rate(parsed.frame_rate), Some((num, den)));
+            assert_eq!(parsed.picture_window().unwrap(), (3576, 24, 16));
+        }
+        for fps in [23.976, 29.97, 59.94, 48.0, 120.0] {
+            assert!(picture_rate(fps).is_none());
+        }
+    }
+
+    #[test]
+    fn verify_camera_prefix_through_the_exclusive_end() {
+        use serde_json::json;
+        let rate = (30000, 1001);
+        let mut doc = json!({
+            "streams": [{"width":64, "height":64, "time_base":"1/30000"}],
+            "frames": [{"pts":0}, {"pts":1001}, {"pts":2002, "duration":1001}]
+        });
+        check_picture_prefix(&doc, 1, rate).unwrap();
+        check_picture_prefix(&doc, 3, rate).unwrap();
+        assert!(check_picture_prefix(&doc, 1, (30, 1)).is_err());
+        assert!(check_picture_prefix(&doc, 4, rate).is_err());
+        doc["frames"][1]["pts"] = json!(1000);
+        assert!(check_picture_prefix(&doc, 3, rate).is_err());
+        doc["frames"] = json!([{"pts":0, "pkt_duration":1001}]);
+        check_picture_prefix(&doc, 1, rate).unwrap();
+        assert!(check_picture_prefix(&doc, 1, (30, 1)).is_err());
+        doc["frames"][0]["pts"] = json!(u64::MAX);
+        assert!(check_picture_prefix(&doc, 1, rate).is_err());
+    }
+
+    #[test]
+    fn require_exact_silent_mp4_track_length() {
+        use serde_json::json;
+        let rate = (60000, 1001);
+        let mut doc = json!({"streams": [{"codec_type":"video", "time_base":"1/60000",
+            "start_pts":0, "duration_ts":3603600, "nb_frames":"3600"}]});
+        check_picture_render(&doc, 3600, rate).unwrap();
+        assert!(check_picture_render(&doc, 3600, (60, 1)).is_err());
+        doc["streams"][0]["duration_ts"] = json!(3603599);
+        assert!(check_picture_render(&doc, 3600, rate).is_err());
+        doc["streams"][0]["duration_ts"] = json!(3603600);
+        doc["streams"][0]["nb_frames"] = json!("3599");
+        assert!(check_picture_render(&doc, 3600, rate).is_err());
+        doc["streams"][0]["nb_frames"] = json!("3600");
+        doc["streams"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"codec_type":"audio"}));
+        assert!(check_picture_render(&doc, 3600, rate).is_err());
     }
 
     fn frequency(samples: &[[f32; 2]]) -> f64 {

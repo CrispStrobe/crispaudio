@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Extend OTIO picture speed to 23.976, 29.97, 50, 59.94 and 60 fps.
+  Review flags a conflicting project rate before rendering. Fix rejected
+  last-frame trims when the camera duration rounds down by a fraction of
+  a microsecond. Splitting on an existing boundary now leaves linked
+  picture and sound intact in both the editor and the CLI.
+
 - Import 0.25× to 4× OTIO picture speeds on desktop with FFmpeg. Keep
   the speed effect editable after trims and splits that land on whole
   frames in both the original and the copy during the import session.

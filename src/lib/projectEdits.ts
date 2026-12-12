@@ -75,15 +75,22 @@ export function rippleRange(p:TimelineProject,start:number,end:number):TimelineP
 export function splitClips(p:TimelineProject,ids:string[],time:number):TimelineProject {
   const selected=linkedIds(p,ids),groups=new Map<string,string>();
   if(videoClips(p.video).some(c=>selected.includes(c.id)))time=frameTime(time,p.frameRate??25);
+  // start + duration and the same frame divided by fps may differ by
+  // a few floating-point steps. Apply the same edge check on both lanes.
+  let changed=false;
   const split=(c:Clip):Clip[]=>{
-    if(!selected.includes(c.id)||time<=c.startTime||time>=c.startTime+c.duration)return [c];
+    if(!selected.includes(c.id)||time-c.startTime<=1e-9||c.startTime+c.duration-time<=1e-9)return [c];
+    changed=true;
     const left=time-c.startTime;
     let group: string | undefined;
     if(c.linkGroup){group=groups.get(c.linkGroup);if(!group){group=crypto.randomUUID();groups.set(c.linkGroup,group);}}
     return [{...c,duration:left,...('trackId' in c?{fadeOutDuration:0,fadeInDuration:Math.min(c.fadeInDuration,left)}:{fadeOut:0,fadeIn:Math.min(c.fadeIn,left)})},
       {...c,id:crypto.randomUUID(),linkGroup:group,startTime:time,duration:c.duration-left,sourceOffset:c.sourceOffset+left,...('trackId' in c?{fadeInDuration:0,fadeOutDuration:Math.min(c.fadeOutDuration,c.duration-left)}:{fadeIn:0,fadeOut:Math.min(c.fadeOut,c.duration-left),transition:'cut' as const,transitionDuration:0})}];
   };
-  return finish({...p,tracks:p.tracks.map(t=>({...t,segments:t.segments.flatMap(c=>split(c) as AudioSegment[])})),video:p.video?{...p.video,clips:videoClips(p.video).flatMap(c=>(split(c) as VideoClip[]).map(part=>retainedPictureAnimation(c,part))),inPoint:undefined,outPoint:undefined}:undefined});
+  const tracks=p.tracks.map(t=>({...t,segments:t.segments.flatMap(c=>split(c) as AudioSegment[])}));
+  const clips=videoClips(p.video).flatMap(c=>(split(c) as VideoClip[]).map(part=>retainedPictureAnimation(c,part)));
+  if(!changed)return p;
+  return finish({...p,tracks,video:p.video?{...p.video,clips,inPoint:undefined,outPoint:undefined}:undefined});
 }
 export function removeClips(p:TimelineProject,ids:string[]):TimelineProject {
   const selected=linkedIds(p,ids),pictures=videoClips(p.video),changed=pictures.some(c=>selected.includes(c.id));

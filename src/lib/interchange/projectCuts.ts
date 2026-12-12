@@ -1,4 +1,4 @@
-import {originalPictureClip} from './otioPictureSpeed';
+import {cameraDuration, originalPictureClip} from './otioPictureSpeed';
 import {originalSpeedClip} from './otioSpeed';
 import {pcmLink} from '../pcmLinks';
 import type {AudioSegment, AudioSource, TimelineProject, VideoClip} from '../../types/audio';
@@ -125,6 +125,9 @@ export function projectCuts(
         sourceDropFrame: clock?.sourceDropFrame, reel: clock?.reel,
       };
       media.set(identity, ref);
+    }
+    if (kind === 'Video' && speed !== undefined && ref.duration !== undefined) {
+      ref.duration = cameraDuration(ref.duration, fps);
     }
     // Only the desktop AAF review can request an original again and
     // verify its full PCM identity. A ZIP member is not a standalone WAV.

@@ -11,6 +11,11 @@
 ### 12 December 2026 · OTIO picture speed and subtitle delivery
 
 - Repeat the [slate and microphone test](OTIO_PICTURE_SPEED.md#repeat-the-synchronization-check).
+  For IX-09g.3 use all eight rates. At 29.97 and 59.94 fps check all
+  five pulse phases and the very last camera frame. Try a 30 fps
+  project with a 30000/1001 edit. Confirm that review blocks picture
+  rendering, offers audio-only import for mixed edits and allows a
+  fresh import after choosing 29.97 fps.
   In a receiving editor, compare the silent MP4 and the camera reference
   for each speed. Inspect the last four held frames at 0.25× and the
   two-sided 1.5× trim. Compare the 48 kHz peaks before and after return.

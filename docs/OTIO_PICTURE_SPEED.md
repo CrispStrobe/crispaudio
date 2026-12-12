@@ -1,10 +1,37 @@
 # Constant picture speed in OTIO
 
-The picture profile (IX-09g.1–2) accepts one enabled
+The picture profile (IX-09g.1–3) accepts one enabled
 `LinearTimeWarp.1` per independent picture clip in loose OTIO Clip.1 and
 Clip.2 documents. Use the desktop app with the optional FFmpeg backend.
-On macOS, this profile requires explicit FFmpeg configuration. Apple-only
-mode, browser and iOS do not render these picture copies.
+On macOS, launch CrispAudio with `CRISPAUDIO_MEDIA_BACKEND=ffmpeg` and
+make sure the app can run `ffmpeg` and `ffprobe`. The video export
+selector applies only to exports. Apple-only mode, browser and iOS
+do not render these picture copies.
+
+## Match the clocks
+
+Choose the same rate for the camera, OTIO sequence and project. Review
+shows the familiar menu labels. The OTIO file and renderer use the
+corresponding exact rates.
+
+| Project menu (fps) | OTIO and camera rate | Samples per frame at 48 kHz |
+| ---: | ---: | ---: |
+| 23.976 | 24000/1001 | 2002 |
+| 24 | 24 | 2000 |
+| 25 | 25 | 1920 |
+| 29.97 | 30000/1001 | 1601.6 |
+| 30 | 30 | 1600 |
+| 50 | 50 | 960 |
+| 59.94 | 60000/1001 | 800.8 |
+| 60 | 60 | 800 |
+
+For example, at 29.97 fps, five picture frames span exactly 8,008
+samples at 48 kHz. Rounding each frame to 1,602 samples would put
+sound two samples late after just five frames. For independently cut
+sound, round each absolute edit position to the nearest sample. Keep
+both ends of each audio speed effect on whole samples before and
+after the speed change. A file that uses the literal decimal rate
+`29.97` has a different clock from `30000/1001` and is rejected.
 
 ## Import and return
 
@@ -51,15 +78,17 @@ play it twice and shift the rest of the cut.
 
 ## Boundaries
 
-- Use a constant speed from 0.25× through 4×. Camera, sequence and project
-  must all run at the same 24, 25 or 30 fps. Supply an external reference
+- Use a constant speed from 0.25× through 4×. Supply an external reference
   with an available range. Use whole frames for source trim, record
   position and output length. The speed must equal the camera frame count
   divided by the output frame count. Sequence and source timecode origins
   remain independent.
 - Start the first video stream at zero and use constant frame timestamps.
-  FFmpeg checks timestamps from frame zero up to the exclusive end of
-  each camera range. The camera range must lie within the first 3,600
+  FFmpeg checks timestamps from frame zero through the end boundary of
+  each camera range. At the end of a file the last frame must have a
+  known duration. CrispAudio corrects up to half a microsecond of
+  rounding in the probed file duration when it coincides with a frame
+  boundary. The camera range must lie within the first 3,600
   frames. Each MP4 may contain up to 3,600 frames.
 - For each cut, count the larger of the checked camera prefix and the
   output length. These counts may total up to 14,400 frames per edit,
@@ -79,6 +108,7 @@ repository root run
 npm ci
 cargo build --locked --manifest-path media/Cargo.toml
 python3 scripts/verify-otio-picture-speed.py media/target/debug/crispaudio --output PictureChecks
+python3 scripts/verify-otio-picture-limits.py media/target/debug/crispaudio
 ```
 
 The [check](../scripts/verify-otio-picture-speed.py) generates frame-number
@@ -89,9 +119,19 @@ assigns each camera frame an exact timestamp and rounds its start up
 to the next output boundary. This avoids skipping the first frame of a
 stride on a coarse source clock. The test decodes every number after
 H.264 encoding, checks each timestamp, compares the PCM peaks and silent
-gaps and rejects a camera with the wrong clock. It reopens each schema
+gaps and rejects a camera with the wrong clock. It exercises all eight
+rates and each of the five possible sample positions relative to a
+frame boundary at 29.97 and 59.94 fps. It reopens each schema
 before and after a two-sided 1.5× trim and a quarter-speed trim to a
 single camera frame at the end of the file. The measured channel must
 match byte for byte across all returns. The test uses a simulated desktop
 bridge and the compiled CLI. Native file access, physical
 playback and commercial editor returns still need separate checks.
+
+The separate [limit test](../scripts/verify-otio-picture-limits.py)
+needs only the CLI, Python, FFmpeg and FFprobe. It uses 3,600 numbered
+frames for each of the five additional rates. Check both extremes of
+the speed range, a 3,599-to-3,557 frame conversion and the last camera
+frame alone. A second fixture contains a single H.264 frame starting
+at zero. Its duration must distinguish the correct rate from a wrong
+one, even without a second timestamp.

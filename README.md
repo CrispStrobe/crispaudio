@@ -361,9 +361,10 @@ For OMF 2, the [workstation test files](docs/OMF_QUALIFICATION.md) are
 available to developers. CrispAudio cannot yet import or export OMF.
 
 **Picture speed in OTIO.** With FFmpeg on desktop, import slow motion
-and faster picture from **0.25× to 4×** at 24, 25 or 30 fps. Both the
-camera and the edit must use whole frames at the same frame rate. The
-default export references silent MP4 copies. Sound follows its own track.
+and faster picture from **0.25× to 4×** at **23.976, 24, 25, 29.97, 30,
+50, 59.94 or 60 fps**. Match the project rate to the camera and the edit.
+CrispAudio uses the exact fractional rates behind the three decimal labels.
+The default export references silent MP4 copies. Sound follows its own track.
 To [return editable speed effects](docs/OTIO_PICTURE_SPEED.md) in the
 same session, keep the camera originals and trim on whole frames in both
 versions. At half speed, trim in steps of two output frames.

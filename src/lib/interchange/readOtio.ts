@@ -378,8 +378,8 @@ export function readOtio(
               clip.sourceOffset = span.offset / span.frameRate;
               pictureFrames += pictureFrameCost(span);
             } catch {
-              fail('Use 24, 25 or 30 fps and whole frames before and after the speed change. Stay within the first 3,600 camera frames and 3,600 output frames.',
-                'Bei 24, 25 oder 30 fps vor und nach dem Tempowechsel ganze Bilder verwenden. Die ersten 3.600 Kamerabilder und höchstens 3.600 Ausgabebilder nutzen.');
+              fail('Use whole frames at 24, 25, 30, 50, 60, 24000/1001, 30000/1001 or 60000/1001 fps. Stay within the first 3,600 camera frames and 3,600 output frames.',
+                'Ganze Bilder bei 24, 25, 30, 50, 60, 24000/1001, 30000/1001 oder 60000/1001 fps verwenden. Die ersten 3.600 Kamerabilder und höchstens 3.600 Ausgabebilder nutzen.');
             }
             if (pictureFrames > maxPictureFrames) limit();
           } else try {

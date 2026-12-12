@@ -1503,7 +1503,7 @@ both file formats with [range delivery](../tests/unit/lib/delivery.test.ts)
 and [caption replacement](../tests/unit/components/GraphicControls.test.tsx).
 Use WebVTT to preserve literal markup, including from a speech transcript.
 
-**IX-09g.1–2 · [Constant picture speed in OTIO](OTIO_PICTURE_SPEED.md)**
+**IX-09g.1–3 · [Constant picture speed in OTIO](OTIO_PICTURE_SPEED.md)**
 
 One independent picture clip can consume a whole number of camera frames
 at a constant speed from 0.25× through 4×. A trim or split can restart
@@ -1511,13 +1511,22 @@ the effect when both camera edges and both edit edges are whole frames.
 Only the import session can establish which camera produced the copy.
 
 The [synchronization test](../scripts/verify-otio-picture-speed.py)
-checked 264 decoded H.264 frames, their timestamps and 30 independent
-48 kHz pulse positions across 24, 25 and 30 fps. It exercised ten speeds
-per frame rate. OpenTimelineIO 0.18.1 read all 12 returns across Clip.1
+checked 704 decoded H.264 frames, their timestamps and 80 independent
+48 kHz pulse positions across 24, 25, 30, 50, 60, 24000/1001, 30000/1001
+and 60000/1001 fps. It exercised ten speeds per frame rate and varied
+the gaps to cover each possible fractional sample position at the last
+two rates. OpenTimelineIO 0.18.1 read all 32 returns across Clip.1
 and Clip.2 before and after trimming. The measured Web Audio channel
 matched byte for byte. Each trial rejected a mismatched camera clock.
-The bridge used a compiled media CLI with simulated desktop calls.
-Verify playback separately in receiving editors.
+The local run used a compiled media CLI with FFmpeg 7.1.6, Chromium
+158 and simulated desktop calls. Verify playback separately in receiving
+editors.
+
+The [native limit test](../scripts/verify-otio-picture-limits.py)
+compared 40,310 decoded frame numbers and timestamps from 25 renders
+ending on camera frame 3,599. Five more one-frame sources passed at
+their own rate. The CLI refused all five mismatches without creating
+an output file. Both checks run in the Media CLI job.
 
 **Further mappings**
 

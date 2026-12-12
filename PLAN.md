@@ -132,12 +132,14 @@ and recovery v5.
   FCPXML review share [subtitle timing and text checks](docs/DELIVERY.md).
   Test literal markup, blank lines, subframe ranges and the half-millisecond
   boundary at 24000/1001 fps. Preserve existing cues during failed imports.
-- **IX-09g.1–2** · [OTIO picture speed](docs/OTIO_PICTURE_SPEED.md)
-  supports 0.25× through 4× at matching 24, 25 and 30 fps on desktop
-  with FFmpeg. [Frame and audio comparisons](scripts/verify-otio-picture-speed.py)
-  cover both loose OTIO schemas before and after aligned trims. Verify
-  camera identity after reopening, longer trims, fractional frame rates,
-  reverse and freeze frames separately. Check receiving editor playback.
+- **IX-09g.1–3** · [OTIO picture speed](docs/OTIO_PICTURE_SPEED.md)
+  supports 0.25× through 4× on desktop with FFmpeg at matching 24, 25,
+  30, 50, 60, 24000/1001, 30000/1001 and 60000/1001 fps.
+  [Frame and audio comparisons](scripts/verify-otio-picture-speed.py)
+  cover both loose OTIO schemas before and after aligned trims and all
+  five 48 kHz sample phases at 29.97 and 59.94 fps. Verify camera
+  identity after reopening, longer trims, reverse and freeze frames
+  separately. Check receiving editor playback.
 - **IX-06g.1** · [OMF 2 writer checks](docs/OMF_QUALIFICATION.md) cover
   eight linked and embedded fixtures with an independent Python reader.
   Check both modes in a workstation before adding application support.
