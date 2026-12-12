@@ -1,4 +1,5 @@
 import type { DissolveAlignment, FadeCurve, GainPoint } from '../../types/audio';
+import type { PcmLink } from '../pcmLinks';
 
 /** All intervals are half-open in seconds, independent of the sequence timecode. */
 export type CutKind = 'Audio' | 'Video';
@@ -7,6 +8,8 @@ export interface CutMedia {
   kind: CutKind;
   name: string;
   url?: string;
+  /** AAF export review only. This identity grants no access to a file. */
+  pcmLink?: PcmLink;
   /** File clock in picture frames per second, independent of the PCM sample rate. */
   sourceRate?: number;
   sourceStart?: number;

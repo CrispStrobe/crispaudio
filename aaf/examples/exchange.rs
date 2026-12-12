@@ -10,6 +10,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &args.collect::<Vec<_>>(),
             &path,
         )?,
+        "preview-verified" | "embed-verified" => {
+            // Mirror the desktop request for the real browser rehearsal.
+            use crispaudio_aaf::package::{preview_with, Channels, OriginalIdentity};
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Request {
+                edit: crispaudio_aaf::Edit,
+                selected: Vec<String>,
+                output: std::path::PathBuf,
+                handles: u32,
+                embedded: bool,
+                #[serde(default)]
+                channels: Channels,
+                identities: Vec<Option<OriginalIdentity>>,
+            }
+            let request: Request = serde_json::from_reader(std::io::stdin())?;
+            if !request.embedded || path != request.output {
+                return Err("Expected an embedded preview for the selected destination".into());
+            }
+            let plan = preview_with(
+                request.edit,
+                &request.selected,
+                &path,
+                request.handles,
+                true,
+                request.channels,
+            )?
+            .with_identities(request.identities)?;
+            let summary = plan.report().clone();
+            if command == "embed-verified" {
+                plan.export()?;
+            }
+            serde_json::to_writer(std::io::stdout(), &summary)?;
+        }
         "extract-linked" => {
             let output = std::path::PathBuf::from(args.next().ok_or("missing extraction folder")?);
             let result = crispaudio_aaf::package::ExtractionQueue::default().extract_linked(

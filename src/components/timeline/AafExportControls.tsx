@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import {invoke} from '@tauri-apps/api/core';
 import {open, saveNative} from '../../lib/nativeDialog';
 import {mediaUrl} from '../../lib/interchange/projectCuts';
-import {aafFolderPath, validAafFolder, type AafEdit} from '../../lib/interchange/aaf';
+import {aafFolderPath, initialAafDelivery, validAafFolder, type AafEdit} from '../../lib/interchange/aaf';
 
 type Channels = 'keep' | 'split' | 'left' | 'right';
 interface Options {
@@ -34,8 +34,30 @@ export interface AafDelivery extends Options {
   saved?: boolean;
 }
 
-const packageErrors = new Set(['otio.aafCancelled', 'otio.aafChanged', 'otio.aafSpace', 'otio.aafExists', 'otio.aafEmbeddedLimit']);
+const packageErrors = new Set(['otio.aafCancelled', 'otio.aafChanged', 'otio.aafSpace', 'otio.aafExists', 'otio.aafEmbeddedLimit', 'otio.aafIdentity']);
 const cancel = (token: string) => invoke<boolean>('cancel_aaf_package', {token});
+
+type Source = AafEdit['sources'][number];
+// Different reel clocks may refer to the same recording. The digest
+// identifies interleaved PCM bytes, so the layout must also agree.
+function recordingKey({pcmLink, rate, channels, frames, url}: Source) {
+  return pcmLink ? [pcmLink.sha256, rate, channels, frames, pcmLink.bits, pcmLink.codec].join('/') : url;
+}
+
+function packageSources(edit: AafEdit, approved: Map<string, string>) {
+  const selected = [...new Set(approved.values())];
+  if (!edit.sources.some(s => s.pcmLink)) return {edit, selected};
+  const sources = edit.sources.map(source => {
+    const {pcmLink, ...original} = source;
+    if (!pcmLink) return original;
+    const path = approved.get(recordingKey(source));
+    const url = path && mediaUrl(path);
+    if (!url || !/^file:\/\/\/[^/]/.test(url)) throw new Error('otio.aafSelection');
+    return {...original, url};
+  });
+  const identities = edit.sources.map(({pcmLink}) => pcmLink ? {sha256: pcmLink.sha256, bits: pcmLink.bits} : null);
+  return {edit: {...edit, sources}, selected, identities};
+}
 
 export function AafExportControls({edit, name, signal, busy, setBusy, publishing, setPublishing, onDelivery}: {
   edit: AafEdit;
@@ -52,12 +74,14 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const mode = useId();
-  const [options, setOptions] = useState<Options>();
+  const [options, setOptions] = useState<Options | undefined>(() => initialAafDelivery(edit));
   const [folder, setFolder] = useState(name + '-AAF');
   const [plan, setPlan] = useState<{token: string; summary: PackageSummary; release: () => void}>();
   const [stopping, setStopping] = useState(false);
-  const links = [...new Set(edit.sources.map(s => s.url))];
-  const ready = approved.size === links.length && !busy;
+  const links = [...new Set(edit.sources.filter(s => !s.pcmLink).map(s => s.url))];
+  const recordings = new Map(edit.sources.filter(s => s.pcmLink).map(s => [recordingKey(s), s]));
+  const embedOnly = recordings.size > 0;
+  const ready = approved.size === links.length + recordings.size && (!embedOnly || options?.embedded) && !busy;
   const validFolder = validAafFolder(folder);
   const hasStereo = edit.sources.some(src => src.channels === 2);
   let tracks = edit.tracks.length, clips = 0, points = 0;
@@ -104,6 +128,23 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
     }
   }
 
+  async function reselect(key: string, name: string) {
+    setBusy(true);
+    setError('');
+    try {
+      const path = await open({directory: false, multiple: false, title: t('otio.aafReselect', {name}),
+        filters: [{name: 'PCM', extensions: ['wav', 'rf64']}]});
+      if (!path || signal.aborted) return;
+      if (!/^file:\/\/\/[^/]/.test(mediaUrl(path) ?? '')) return setError('otio.aafSelection');
+      invalidate(options);
+      setApproved(new Map(approved).set(key, path));
+    } catch {
+      if (!signal.aborted) setError('otio.aafSelection');
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+
   async function preview() {
     if (!ready || !validFolder || !options || tooMany) return;
     invalidate(options);
@@ -113,7 +154,7 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
       if (typeof parent !== 'string' || signal.aborted) return;
       const output = aafFolderPath(parent, folder);
       const {token, ...summary} = await invoke<Preview>('preview_aaf_package', {
-        edit, selected: [...approved.values()], output, handles: options.handles,
+        ...packageSources(edit, approved), output, handles: options.handles,
         ...(options.embedded && {embedded: true}),
         ...(options.channels !== 'keep' && {channels: options.channels}),
       });
@@ -181,18 +222,29 @@ export function AafExportControls({edit, name, signal, busy, setBusy, publishing
   }
 
   return <>
-    <p>{t('otio.aafConfirm', {selected: approved.size, total: links.length})}</p>
-    <ul className="max-h-44 overflow-y-auto">{links.map(url =>
-      <li className="break-all" key={url}>{approved.has(url) ? '✓ ' : '○ '}{url}</li>)}</ul>
-    <button className="timeline-tool" disabled={busy} onClick={() => void select()}>{t('otio.aafPick')}</button>
+    {links.length > 0 && <>
+      <p>{t('otio.aafConfirm', {selected: links.filter(url => approved.has(url)).length, total: links.length})}</p>
+      <ul className="max-h-44 overflow-y-auto">{links.map(url =>
+        <li className="break-all" key={url}>{approved.has(url) ? '✓ ' : '○ '}{url}</li>)}</ul>
+      <button className="timeline-tool" disabled={busy} onClick={() => void select()}>{t('otio.aafPick')}</button>
+    </>}
+    {embedOnly && <ul className="max-h-56 space-y-2 overflow-y-auto">
+      {[...recordings].map(([key, source]) => <li className="break-all" key={key}>
+        <button className="timeline-tool min-h-11" disabled={busy} onClick={() => void reselect(key, source.name)}>
+          {t('otio.aafReselect', {name: source.name})}
+        </button>
+        <p>{source.rate} Hz · {source.channels} × {source.pcmLink!.bits} bit · SHA-256 {source.pcmLink!.sha256.slice(0, 12)}…</p>
+        {approved.has(key) && <p>{approved.get(key)}</p>}
+      </li>)}
+    </ul>}
     <fieldset className="min-w-0" disabled={busy}>
       <legend className="font-medium">{t('otio.aafDelivery')}</legend>
       <label className="flex min-h-11 items-center gap-2">
-        <input type="radio" name={mode} checked={!options} onChange={() => invalidate(undefined)}/>
+        <input type="radio" name={mode} disabled={embedOnly} checked={!options} onChange={() => invalidate(undefined)}/>
         {t('otio.aafLink')}
       </label>
       {[false, true].map(embedded => <label className="flex min-h-11 items-center gap-2" key={String(embedded)}>
-        <input type="radio" name={mode} checked={options?.embedded === embedded}
+        <input type="radio" name={mode} disabled={embedOnly && !embedded} checked={options?.embedded === embedded}
           onChange={() => invalidate({handles: 0, channels: 'keep', ...options, embedded})}/>
         {t(embedded ? 'otio.aafEmbed' : 'otio.aafTrim')}
       </label>)}

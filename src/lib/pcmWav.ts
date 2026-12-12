@@ -163,6 +163,7 @@ export async function inspectPcmWav(wav: PcmFile, signal: AbortSignal, allowRF64
   // may have relinked an original under a different name from the project.
   const fileName = 'name' in wav && typeof wav.name === 'string' ? wav.name : undefined;
   return {sampleRate, channels, frames, codec, bits, rf64, dataOffset: data, decode, readFrames, readBlock,
+    ...(rf64 ? {rf64Frames: Number(sampleCount)} : {}),
     ...(fileName ? {fileName} : {})};
 }
 

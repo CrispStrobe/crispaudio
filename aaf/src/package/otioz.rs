@@ -214,8 +214,10 @@ fn validate_wav(bytes: &[u8], offset: u64, expected: u64) -> Result<()> {
     require(
         pcm.len().is_multiple_of(8)
             && pcm
-                .chunks_exact(4)
-                .all(|b| f32::from_le_bytes(b.try_into().unwrap()).is_finite()),
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|&b| f32::from_le_bytes(b).is_finite()),
     )
 }
 

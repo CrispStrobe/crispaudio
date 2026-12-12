@@ -23,7 +23,7 @@ const MAX_BYTES: u64 = 64 << 20;
 const MAX_PCM: u64 = 8 << 30;
 const MAX_EMBEDDED: u64 = MAX_PCM + (80 << 20);
 
-// Every embedded stream must be extractable as one standard RIFF file.
+// Linked delivery uses RIFF. Embedded PCM can be extracted as RF64.
 // Its chunk size includes 36 bytes of metadata and possibly an odd pad.
 fn riff_payload(size: u64) -> bool {
     (1..=u32::MAX as u64 - 37).contains(&size)
@@ -233,7 +233,7 @@ pub fn export(mut edit: Edit, selected: &[String], target: &Path) -> Result<()> 
             .and_then(|x| x.to_str())
             .is_some_and(|x| x.eq_ignore_ascii_case("aaf")),
     )?;
-    let summaries: Vec<_> = pcm::approved(&edit, selected)?
+    let summaries: Vec<_> = pcm::approved(&edit, selected, false)?
         .into_iter()
         .map(|p| p.summary)
         .collect();

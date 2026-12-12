@@ -1,4 +1,4 @@
-//! Shared RIFF/AIFF header inspection. The linked writer and package preview never read audio samples.
+//! Shared RIFF/RF64/AIFF header inspection. The linked writer and package preview never read audio samples.
 use super::*;
 use std::{
     collections::HashMap,
@@ -19,35 +19,40 @@ pub fn valid(ch: u32, bits: u32, stride: u32) -> Result<u32> {
     Ok(ch)
 }
 
+// Validate the fmt chunk identically in a RIFF descriptor and in an RF64 source.
+fn wave_channels(buf: &[u8], hz: u32) -> Result<u32> {
+    check(
+        matches!(buf.len(), 24 | 26 | 48)
+            && &buf[0..4] == b"fmt "
+            && u32le(&buf[4..8])? as usize == buf.len() - 8
+            && u32le(&buf[12..16])? == hz,
+    )?;
+    let ch = u16le(&buf[10..12])? as u32;
+    let stride = u16le(&buf[20..22])? as u32;
+    let bits = u16le(&buf[22..24])? as u32;
+    valid(ch, bits, stride)?;
+    check(u32le(&buf[16..20])? == stride * hz)?;
+    match u16le(&buf[8..10])? {
+        1 => check(buf.len() == 24 || buf[24..] == [0, 0])?,
+        0xfffe => {
+            check(
+                buf.len() == 48
+                    && u16le(&buf[24..26])? == 22
+                    && u16le(&buf[26..28])? as u32 == bits
+                    && buf[32..] == [1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113],
+            )?;
+            let mask = u32le(&buf[28..32])?;
+            check(mask == 0 || mask == if ch == 1 { 4 } else { 3 })?;
+        }
+        _ => return Err(invalid()),
+    }
+    Ok(ch)
+}
+
 pub fn channels(buf: &[u8], wav: bool, hz: u32, frames: u64) -> Result<u32> {
     if wav {
-        check(
-            matches!(buf.len(), 36 | 38 | 60)
-                && &buf[..4] == b"RIFF"
-                && &buf[8..16] == b"WAVEfmt "
-                && u32le(&buf[16..20])? as usize == buf.len() - 20
-                && u32le(&buf[24..28])? == hz,
-        )?;
-        let ch = u16le(&buf[22..24])? as u32;
-        let stride = u16le(&buf[32..34])? as u32;
-        let bits = u16le(&buf[34..36])? as u32;
-        valid(ch, bits, stride)?;
-        check(u32le(&buf[28..32])? == stride * hz)?;
-        match u16le(&buf[20..22])? {
-            1 => check(buf.len() == 36 || buf[36..] == [0, 0])?,
-            0xfffe => {
-                check(
-                    buf.len() == 60
-                        && u16le(&buf[36..38])? == 22
-                        && u16le(&buf[38..40])? as u32 == bits
-                        && buf[44..] == [1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113],
-                )?;
-                let mask = u32le(&buf[40..44])?;
-                check(mask == 0 || mask == if ch == 1 { 4 } else { 3 })?;
-            }
-            _ => return Err(invalid()),
-        }
-        Ok(ch)
+        check(buf.len() >= 12 && &buf[..4] == b"RIFF" && &buf[8..12] == b"WAVE")?;
+        wave_channels(&buf[12..], hz)
     } else {
         check(
             buf.len() == 38
@@ -116,7 +121,9 @@ impl Stamp {
 }
 
 pub struct Pcm {
-    path: PathBuf,
+    pub(super) path: PathBuf,
+    pub(super) frames: u64,
+    pub(super) bits: u32,
     stamp: Stamp,
     pub summary: Vec<u8>,
     pub offset: u64,
@@ -137,17 +144,45 @@ impl Pcm {
 }
 
 pub fn inspect(path: &Path, src: &Source) -> Result<Pcm> {
+    inspect_for(path, src, false)
+}
+
+// RF64 is an input to packed PCM and an extraction format only. Never
+// publish its header as a linked AAF WAVEDescriptor summary.
+pub(super) fn inspect_for(path: &Path, src: &Source, allow_rf64: bool) -> Result<Pcm> {
     check(path.metadata()?.is_file())?;
     let mut f = File::open(path)?;
     let stamp = Stamp::read(&f)?;
     let size = stamp.size;
     let mut head = [0u8; 12];
     f.read_exact(&mut head)?;
-    let wav = &head[..4] == b"RIFF" && &head[8..] == b"WAVE";
+    let wide = allow_rf64 && &head[..4] == b"RF64";
+    let wav = (wide || &head[..4] == b"RIFF") && &head[8..] == b"WAVE";
     check(wav || &head[..4] == b"FORM" && &head[8..] == b"AIFF")?;
     let count = |b: &[u8]| -> Result<u64> { Ok(if wav { u32le(b)? } else { be32(b)? } as u64) };
-    check(count(&head[4..8])? + 8 == size)?;
-    let (mut pos, mut payload, mut summary) = (12, None, Vec::new());
+    let mut prefix = head.to_vec();
+    let mut data_size = 0;
+    if wide {
+        check(size >= 80 && u32le(&head[4..8])? == u32::MAX)?;
+        let mut ds = [0u8; 36];
+        f.read_exact(&mut ds)?;
+        data_size = u64::from_le_bytes(array(&ds[16..24])?);
+        check(
+            &ds[..4] == b"ds64"
+                && u32le(&ds[4..8])? == 28
+                && u64::from_le_bytes(array(&ds[8..16])?) == size - 8
+                && (1..=size - 80).contains(&data_size)
+                && u64::from_le_bytes(array(&ds[24..32])?) == src.frames
+                && u32le(&ds[32..])? == 0,
+        )?;
+        prefix.extend(ds);
+    } else {
+        check(count(&head[4..8])? + 8 == size)?;
+    }
+    let mut pos = prefix.len() as u64;
+    let mut payload = None;
+    let mut summary = Vec::new();
+    let mut fact = false;
     for _ in 0..4096 {
         if pos == size {
             break;
@@ -155,15 +190,31 @@ pub fn inspect(path: &Path, src: &Source) -> Result<Pcm> {
         f.seek(SeekFrom::Start(pos))?;
         let mut chunk = [0u8; 8];
         f.read_exact(&mut chunk)?;
-        let n = count(&chunk[4..8])?;
-        pos += 8 + n;
-        check(pos <= size)?;
+        let field = count(&chunk[4..8])?;
+        let n = if wide && &chunk[..4] == b"data" {
+            check(field == u64::from(u32::MAX) && !summary.is_empty())?;
+            data_size
+        } else {
+            check(!wide || (&chunk[..4] != b"ds64" && field != u64::from(u32::MAX)))?;
+            field
+        };
+        pos += 8;
+        check(pos <= size && n <= size - pos)?;
+        pos += n;
         if &chunk[..4] == if wav { b"fmt " } else { b"COMM" } {
             check(summary.is_empty() && n <= 64)?;
-            summary.extend(head);
+            summary.extend(&prefix);
             summary.extend(chunk);
-            summary.resize(20 + n as usize, 0);
-            f.read_exact(&mut summary[20..])?;
+            let start = summary.len();
+            summary.resize(start + n as usize, 0);
+            f.read_exact(&mut summary[start..])?;
+        } else if wide && &chunk[..4] == b"fact" {
+            check(!fact && n >= 4)?;
+            fact = true;
+            let mut value = [0; 4];
+            f.read_exact(&mut value)?;
+            let samples = u32le(&value)?;
+            check(samples == u32::MAX || u64::from(samples) == src.frames)?;
         } else if &chunk[..4] == if wav { b"data" } else { b"SSND" } {
             check(payload.is_none())?;
             if !wav {
@@ -173,20 +224,26 @@ pub fn inspect(path: &Path, src: &Source) -> Result<Pcm> {
             }
             payload = Some((f.stream_position()?, if wav { n } else { n - 8 }));
         }
-        if pos != size {
+        if wide || pos != size {
             pos += n % 2;
+            check(pos <= size)?;
         }
     }
-    check(pos == size && channels(&summary, wav, src.rate, src.frames)? == src.channels)?;
+    check(pos == size && !summary.is_empty())?;
     let bytes = if wav {
-        u16le(&summary[32..34])?
+        let fmt = &summary[prefix.len()..];
+        check(wave_channels(fmt, src.rate)? == src.channels)?;
+        u16le(&fmt[20..22])?
     } else {
+        check(channels(&summary, false, src.rate, src.frames)? == src.channels)?;
         (be16(&summary[26..28])? / 8) * src.channels as u16
     };
     let (offset, len) = payload.ok_or_else(invalid)?;
     check(len == src.frames * bytes as u64 && Stamp::read(&f)? == stamp)?;
     Ok(Pcm {
         path: path.to_owned(),
+        frames: src.frames,
+        bits: u32::from(bytes) * 8 / src.channels,
         stamp,
         summary,
         offset,
@@ -224,7 +281,7 @@ pub fn local_url(path: &str) -> Result<String> {
     Ok(out)
 }
 
-pub fn approved(edit: &Edit, paths: &[String]) -> Result<Vec<Pcm>> {
+pub fn approved(edit: &Edit, paths: &[String], embedded: bool) -> Result<Vec<Pcm>> {
     check(!paths.is_empty() && paths.len() <= edit.sources.len())?;
     let mut selected = HashMap::new();
     for p in paths {
@@ -239,7 +296,7 @@ pub fn approved(edit: &Edit, paths: &[String]) -> Result<Vec<Pcm>> {
         }
         let p = selected.get(&key).ok_or_else(invalid)?;
         used.insert(key);
-        result.push(inspect(Path::new(p), src)?);
+        result.push(inspect_for(Path::new(p), src, embedded)?);
     }
     check(used.len() == selected.len())?;
     Ok(result)

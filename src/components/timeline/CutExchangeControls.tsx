@@ -14,7 +14,7 @@ import { assembleTimedCutImport, assembleCutImport, chooseCutMedia, chooseExtrac
 import type { CutMedia, CutTimeline } from '../../lib/interchange/model';
 import {invoke} from '@tauri-apps/api/core';
 import {open} from '../../lib/nativeDialog';
-import {aafFolderPath, aafWarnings, fromAaf, toAaf, validAafFolder, type AafEdit, type AafLevels} from '../../lib/interchange/aaf';
+import {aafFolderPath, aafWarnings, fromAaf, initialAafDelivery, toAaf, validAafFolder, type AafEdit, type AafLevels} from '../../lib/interchange/aaf';
 import {reviewSelectiveAaf, type SelectiveAaf} from '../../lib/interchange/selectiveAaf';
 import {reviewSelectivePortable, type SelectivePortable} from '../../lib/interchange/selectivePortable';
 import {SelectiveFolderControls} from './SelectiveFolderControls';
@@ -634,11 +634,16 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       } else if (format === 'aaf') {
         const aaf = {signal: token.signal, id: crypto.randomUUID()};
         const processed = render ? reviewSelectiveAaf(project, sources, mode, language, token.signal) : undefined;
-        const cuts = processed ? undefined : projectCuts(project, sources, language);
+        const cuts = processed ? undefined : projectCuts(project, sources, language, 'aaf');
         const edit = processed?.edit ?? toAaf(cuts!, mode);
         const warnings = processed
           ? [t('otio.aafRenderPrivacy'), ...processed.warnings, ...(processed.speed ? [t('otio.aafRenderSpeed')] : [])]
           : [t('otio.aafNotice'), ...aafWarnings(cuts!, language, mode), ...cuts!.warnings];
+        const initial = initialAafDelivery(edit);
+        if (initial) {
+          setDelivery(initial);
+          warnings.unshift(t('otio.aafReselectNotice'));
+        }
         if (edit.sources.some(s => s.clock?.sub) || processed?.originals.sources.some(s => s.clock?.sub))
           warnings.push(t('otio.aafSubframe'));
         setOutput({...summary, name: edit.name, aaf: {...aaf, edit, processed},
@@ -686,7 +691,7 @@ export function CutExchangeControls({desktop}: {desktop: boolean}) {
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : t('otio.failed');
-      if (!token.signal.aborted) setError(/^(otio|streamingMix)\./.test(message) ? t(message) : message);
+      if (!token.signal.aborted) setError(/^(otio|streamingMix|pcmRegion)\./.test(message) ? t(message) : message);
     } finally {
       if (!token.signal.aborted) setBusy(false);
     }

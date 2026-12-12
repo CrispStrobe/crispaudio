@@ -76,11 +76,11 @@ jobs:
           AAF_EXCHANGE_NATIVE: aaf/target/debug/examples/exchange
 
   large-delivery:
-    name: Native RF64 and ZIP64 over 4 GiB, AAF over 2 GiB
+    name: Native RF64, ZIP64 and embedded AAF over 4 GiB
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -102,6 +102,11 @@ jobs:
       - run: python3 scripts/verify-linked-otioz.py --large --native aaf/target/release/examples/otioz
       - run: cargo build --release --locked --manifest-path scripts/craft-aaf-probe/Cargo.toml --target-dir media/target-cli/craft-aaf
       - run: python3 scripts/verify-large-aaf.py aaf/target/release/examples/exchange --craft media/target-cli/craft-aaf/release/crispaudio-craft-qualification --link
+      - name: Embed one RF64 take over 4 GiB, extract it and reopen its linked project
+        run: >-
+          python3 scripts/verify-large-aaf.py aaf/target/release/examples/exchange
+          --craft media/target-cli/craft-aaf/release/crispaudio-craft-qualification
+          --rf64 --link
       - name: Extract all 8 GiB of PCM and reopen the linked three-track project
         run: >-
           python3 scripts/verify-large-aaf.py aaf/target/release/examples/exchange

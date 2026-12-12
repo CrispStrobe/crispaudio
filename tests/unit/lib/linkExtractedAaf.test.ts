@@ -128,3 +128,38 @@ it('uses the aggregate decoded size even for PCM16 and includes the exact 128 Mi
   edit.sources[1].frames++;
   expect(largeExtractedAaf(edit)).toBe(true);
 });
+
+it('requires the native RF64 layout and exact frame count before scanning a large selected WAV', async () => {
+  const {edit, bytes} = extractedAaf(1, 8);
+  const frames = 2 ** 31, payload = frames * 2;
+  edit.sources[0].frames = edit.pcmLinks![0].frames = frames;
+  const header = Buffer.alloc(80);
+  header.write('RF64');
+  header.writeUInt32LE(0xffffffff, 4);
+  header.write('WAVEds64', 8);
+  header.writeUInt32LE(28, 16);
+  header.writeBigUInt64LE(BigInt(payload + 72), 20);
+  header.writeBigUInt64LE(BigInt(payload), 28);
+  bytes[0].copy(header, 48, 12, 40);
+  header.writeUInt32LE(0xffffffff, 76);
+  const controller = new AbortController();
+  const slice = vi.fn((a: number, b: number) => {
+    if (a >= 80) controller.abort();
+    return new NodeFile([header.subarray(a, b)], 'part');
+  });
+  const file = {name: '0001.wav', size: 80 + payload, slice} as unknown as File;
+  await expect(linkExtractedAaf(edit, [file], signal)).rejects.toThrow('otio.aafLinkError');
+  expect(slice.mock.calls.every(([, end]) => end <= 80)).toBe(true);
+  header.writeBigUInt64LE(BigInt(frames), 36);
+  await expect(linkExtractedAaf(edit, [file], controller.signal)).rejects.toMatchObject({name: 'AbortError'});
+  expect(slice).toHaveBeenLastCalledWith(80, 80 + 2 * 131072);
+});
+
+it('rejects a claimed extraction exceeding the 8 GiB aggregate before any file reads', async () => {
+  const {edit, files} = extractedAaf(2, 8);
+  edit.sources[0].frames = edit.pcmLinks![0].frames = 2 ** 32;
+  const read = vi.fn();
+  const full = {name: '0001.wav', size: 80 + 2 ** 33, slice: read} as unknown as File;
+  await expect(linkExtractedAaf(edit, [full, files[1]], signal)).rejects.toThrow('otio.aafLinkError');
+  expect(read).not.toHaveBeenCalled();
+});
