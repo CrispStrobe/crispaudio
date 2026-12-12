@@ -34,9 +34,9 @@ struct PcmIdentity {
 }
 
 impl PcmIdentity {
-    fn new(wave: &Wave) -> Self {
+    fn new(stride: u32) -> Self {
         Self {
-            block_bytes: 131_072 * wave.stride() as usize,
+            block_bytes: 131_072 * stride as usize,
             ..Self::default()
         }
     }
@@ -72,6 +72,33 @@ impl PcmIdentity {
         }
         format!("{:x}", self.group.finalize())
     }
+}
+
+// Verify the *full* recording, including unused handles and both channels,
+// before a single trimmed or split window is staged. Read complete frames.
+pub(super) fn verify_original(
+    input: &pcm::Pcm,
+    expected: &str,
+    cancelled: &impl Fn() -> bool,
+) -> Result<()> {
+    let mut file = input.open_unchanged().map_err(changed)?;
+    file.seek(SeekFrom::Start(input.offset))?;
+    let mut hash = PcmIdentity::new(input.stride.into());
+    let mut block = vec![0; hash.block_bytes];
+    let mut left = input.frames;
+    while left > 0 {
+        checkpoint(cancelled)?;
+        let frames = left.min(131_072);
+        let bytes = &mut block[..frames as usize * usize::from(input.stride)];
+        file.read_exact(bytes).map_err(changed)?;
+        hash.update(bytes);
+        left -= frames;
+    }
+    input.verify(&file).map_err(changed)?;
+    if hash.finish() != expected {
+        return Err(identity_error());
+    }
+    Ok(())
 }
 
 pub fn extract(path: &Path, output: &Path) -> Result<Edit> {
@@ -145,7 +172,7 @@ fn stage(path: &Path, output: &Path, linked: bool, cancelled: impl Fn() -> bool)
     let stamp = pcm::Stamp::read(&file)?;
     let mut db = storage::Storage::embedded(&file)?;
     let (mut edit, media) = read::embedded(&mut db)?;
-    let bytes = media.iter().map(|m| 44 + m.size + m.size % 2).sum();
+    let bytes = media.iter().map(|m| Wave::file_size(m.size)).sum();
     let stage = staging(&parent, bytes)?;
     let mut pcm_links = vec![];
     let mut buffer = vec![0u8; 256 << 10];
@@ -175,8 +202,8 @@ fn stage(path: &Path, output: &Path, linked: bool, cancelled: impl Fn() -> bool)
         };
         wave.write(&wav, src, |file| transfer(&mut |data| file.write_all(data)))?;
         let mut check_file = File::open(&wav)?;
-        check_file.seek(SeekFrom::Start(44))?;
-        let mut identity = linked.then(|| PcmIdentity::new(&wave));
+        check_file.seek(SeekFrom::Start(Wave::header_size(item.size)))?;
+        let mut identity = linked.then(|| PcmIdentity::new(wave.stride()));
         transfer(&mut |data| {
             check_file.read_exact(&mut actual[..data.len()])?;
             check(data == &actual[..data.len()])?;

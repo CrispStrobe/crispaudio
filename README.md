@@ -332,22 +332,39 @@ material between projects. Undo/redo covers editing and processing workflows.
 Export a whole mix, selected range or clips, named regions, or track/bus stems.
 Delivery includes presets, output naming templates, WAV metadata and a cancellable,
 restartable queue. Choose solo stems for isolated listening or pre-master summing
-stems for supported mixes. Export video with captions. In **File → Delivery**,
-import OTIO, [FCP 7 XML](docs/DELIVERY.md#final-cut-pro-7-xml) or
-[modern FCPXML](docs/DELIVERY.md#modern-final-cut-pro-xml) onto new tracks.
-Relink sources and review omissions before exporting OTIO Clip.1/Clip.2,
-xmeml v5 or FCPXML 1.10. For audio-only desktop sessions, [render affected
-audio](docs/DELIVERY.md#render-affected-audio-for-xml-and-loose-otio) to
-deliver the processed timeline and editable originals as two files sharing
-one WAV folder. This includes full recordings and unused passages. For XML,
-select [**Keep compatible gain automation editable**](docs/DELIVERY.md#editable-xml-gain-automation)
-to export clip keyframes. Leave it off for a rendered stereo track when
-the receiving editor's volume behavior is unknown. The
-[verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
-distinguishes local tests from pending commercial editor checks. **Review Export** plays the actual saved file and
-shows its audio measurements and file information.
+stems for supported mixes. Export video with captions. **Review Export** plays
+the saved file and shows its audio measurements and file information.
 
-[Delivery, queue, regions and interchange](docs/DELIVERY.md) · [Saved-file review](docs/MIX_REVIEW.md)
+## Exchange a timeline
+
+Use **File → Delivery → Review cut exchange** to check timing, source files
+and processing that the receiving editor may omit. Keep the CrispAudio
+project for further editing.
+
+| What the recipient needs | Choose | Audio included |
+| --- | --- | --- |
+| Editable cuts with media supplied separately | [OTIO](docs/DELIVERY.md#otio-cut-exchange), [FCP 7 XML](docs/DELIVERY.md#final-cut-pro-7-xml) or [FCPXML](docs/DELIVERY.md#modern-final-cut-pro-xml) | References to the recordings |
+| One file with audio and editable cuts | [OTIOZ](docs/DELIVERY.md#single-file-otioz-audio) | Complete recordings, including unused passages |
+| Only the chosen cuts and optional extra audio on either side | Desktop [embedded AAF](docs/DELIVERY.md#embedded-pcm-and-split-mono) or [trimmed WAVs with AAF](docs/DELIVERY.md#trimmed-aaf-packages) | Set handles to **0 s** for just the cuts |
+| A processed mix and a separate edit for revisions | Desktop [selective AAF](docs/DELIVERY.md#render-affected-audio-for-aaf) or [XML and loose OTIO folders](docs/DELIVERY.md#render-affected-audio-for-xml-and-loose-otio) | Shared WAVs with complete recordings and rendered effects. Open **Timeline** and **Originals** separately |
+
+**Long recordings.** Under **Import Audio → Browse WAV or RF64**, choose
+[Link entire recording to timeline](docs/DELIVERY.md#link-an-entire-recording).
+On desktop, **Embed trimmed PCM with handles** accepts up to **8 GiB of
+integer PCM** across all cuts, including a single cut over 4 GiB. Select
+each linked original again when prompted. CrispAudio verifies the audio
+even if you renamed the file. To reopen the AAF, choose **Import embedded
+AAF** and **Verify and link extracted WAVs**. Keep those files with your
+project. See the [AAF guide](aaf/README.md) for limits and tests.
+
+**Editable volume.** For selective FCPXML 1.10 or xmeml v5 delivery, enable
+[Keep compatible gain automation editable](docs/DELIVERY.md#editable-xml-gain-automation)
+to send clip keyframes. Leave this off for a rendered track if you have
+yet to check the receiving editor's volume behavior. The
+[verification matrix](docs/TIMELINE_INTERCHANGE.md#verification-matrix)
+lists automated checks and pending editor trials.
+
+[Delivery, queue and regions](docs/DELIVERY.md) · [Saved-file review](docs/MIX_REVIEW.md)
 
 ## Formats and availability
 
@@ -357,7 +374,7 @@ shows its audio measurements and file information.
 | Audio export | WAV, FLAC, MP3, AAC and Ogg Opus; eligible Mac timeline delivery also supports M4A |
 | Desktop video import | MP4, MOV, MKV, M4V, WebM, AVI, OGV and MPEG/MPG, depending on the backend |
 | Desktop video export | MP4/MOV with H.264/AAC; compatible Mac encoders also support ProRes/LPCM in MOV; optional FFmpeg provides WebM paths |
-| Projects and exchange | Embedded/linked projects, portable media collection, JSON presets, SRT/VTT captions, MIDI pattern export, OTIO, FCP 7 XML and FCPXML cut import/export |
+| Projects and exchange | Embedded/linked projects, portable media collection, JSON presets, SRT/VTT captions, MIDI pattern export, OTIO, OTIOZ, FCP 7 XML, FCPXML, CMX 3600 picture EDL, ALE and desktop PCM AAF |
 
 The browser provides audio editing, transcript import, SFX and voice tools.
 Video composition and desktop delivery require the app. The native media backend

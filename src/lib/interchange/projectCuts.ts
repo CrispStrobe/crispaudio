@@ -1,4 +1,5 @@
 import {originalSpeedClip} from './otioSpeed';
+import {pcmLink} from '../pcmLinks';
 import type {AudioSegment, AudioSource, TimelineProject, VideoClip} from '../../types/audio';
 import {videoClips, videoSources} from '../videoEditing';
 import {pictureTrackId, pictureTracks} from '../pictureComposition';
@@ -29,7 +30,7 @@ const maxSeconds = 7 * 24 * 3600;
 /** Resolve media and split overlaps exactly once for all editable exchange formats. */
 export function projectCuts(
   project: TimelineProject, sources: Map<string, AudioSource>, language: 'en' | 'de' = 'en',
-  profile: 'flat' | 'xmeml' | 'edl' = 'flat', originalSpeed = false,
+  profile: 'flat' | 'xmeml' | 'edl' | 'aaf' = 'flat', originalSpeed = false,
   generated?: ReadonlyMap<string, Pick<AudioSource, 'name' | 'filePath' | 'duration' | 'sampleRate' | 'channels'>>,
   separateOriginals = false,
 ): CutTimeline {
@@ -98,7 +99,7 @@ export function projectCuts(
   }
   const media = new Map<string, CutMedia>();
   const cameras = new Map(videoSources(project.video).map(v => [v.id, v]));
-  function item(cut: AudioSegment | VideoClip, kind: CutKind): CutItem {
+  function item(cut: AudioSegment | VideoClip, kind: CutKind, enabled: boolean): CutItem {
     const speed = originalSpeed && kind === 'Audio' ? cut.retime?.rate : undefined;
     if (speed !== undefined) cut = originalSpeedClip(cut as AudioSegment, sources);
     const sourceId = cut.sourceId ?? 'legacy-video';
@@ -120,8 +121,17 @@ export function projectCuts(
       };
       media.set(identity, ref);
     }
+    // Only the desktop AAF review can request an original again and
+    // verify its full PCM identity. A ZIP member is not a standalone WAV.
+    if (profile === 'aaf' && enabled && kind === 'Audio' && !ref.url && !ref.pcmLink) {
+      const audio = sources.get(sourceId);
+      if (audio?.regions && !audio.filePath && audio.regions.otiozMember === undefined &&
+          audio.regions.wav.codec === 1 && ref.sampleRate === audio.sampleRate) {
+        ref.pcmLink = pcmLink(audio);
+      }
+    }
     const name = cut.name || ref.name;
-    if (!ref.url && profile !== 'edl') warn(message(
+    if (!ref.url && profile !== 'aaf' && profile !== 'edl') warn(message(
       `${name}: no linked file. Exported as a missing media reference.`,
       `${name}: Keine verknüpfte Datei. Die Quelle wird als fehlend gekennzeichnet.`,
     ));
@@ -162,7 +172,7 @@ export function projectCuts(
     const ordered = [...clips].sort((a, b) => a.startTime - b.startTime);
     let previousLane: CutItem[] | undefined, earlierEnd = 0;
     for (const [i, clip] of ordered.entries()) {
-      const cut = item(clip, kind);
+      const cut = item(clip, kind, enabled);
       if (![cut.startTime, cut.duration, cut.sourceOffset].every(Number.isFinite) ||
           cut.startTime < 0 || cut.duration < 1e-9 || cut.sourceOffset < 0 ||
           cut.startTime + cut.duration > maxSeconds || cut.sourceOffset + cut.duration * (cut.speed ?? 1) > maxSeconds) {
@@ -171,7 +181,7 @@ export function projectCuts(
       // Neither end of a two-clip transition may be covered by a third clip.
       // Keep other overlaps on their own lanes, as for the flat formats.
       const previous = ordered[i - 1];
-      if (profile !== 'flat' && previousLane && previous) {
+      if ((profile === 'xmeml' || profile === 'edl') && previousLane && previous) {
         const end = previous.startTime + previous.duration;
         if (earlierEnd <= cut.startTime + 1e-9 && (ordered[i + 1]?.startTime ?? Infinity) >= end - 1e-9) {
           const dissolve = nativeDissolve(previous, clip);

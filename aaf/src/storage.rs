@@ -205,7 +205,7 @@ impl<T: Read + Seek> Storage<T> {
     }
     pub fn check_size(&self, path: &str, size: u64) -> Result<()> {
         let entry = self.cfb.entry(path)?;
-        check(entry.is_stream() && riff_payload(size) && entry.len() == size)
+        check(entry.is_stream() && (1..=MAX_PCM).contains(&size) && entry.len() == size)
     }
 
     pub fn samples(&mut self, item: &Essence) -> Result<impl Read + '_> {

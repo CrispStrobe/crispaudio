@@ -35,6 +35,8 @@ def verify_aaf(browser, url, folder, lang, native):
     returned_aaf = embedded / 'edit.aaf'
     extracted = root / 'edit-PCM'
     extracted_files = [extracted / f'{i:04}.wav' for i in range(1, 5)]
+    verified_output = root / 'Verified'
+    renamed = [root / 'First channel.wave', root / 'Second channel.bwf']
     pending = {}
     with wave.open(str(source), 'wb') as file:
         file.setparams((2, 2, 48000, 0, 'NONE', ''))
@@ -73,6 +75,11 @@ def verify_aaf(browser, url, folder, lang, native):
             if name == 'WAV' and options['multiple']:
                 assert options['defaultPath'] == str(extracted)
                 return [str(path) for path in reversed(extracted_files)]
+            if name == 'PCM' and not options['multiple']:
+                index, = (i for i, p in enumerate(extracted_files) if p.name in options['title'])
+                path = renamed[index // 2]
+                assert path.suffix[1:] in options['filters'][0]['extensions']
+                return str(path)
             if name == 'PCM' and options['multiple']:
                 return [str(moved)]
         if cmd == 'plugin:dialog|save' and args['options']['filters'][0]['extensions'] == ['aaf']:
@@ -127,6 +134,21 @@ def verify_aaf(browser, url, folder, lang, native):
             subprocess.check_output([native, 'embed', embedded, '1', 'split', moved],
                                     input=pending.pop('split'), timeout=20)
             return None
+        if cmd == 'preview_aaf_package' and args['output'] == str(verified_output):
+            assert not pending and args['embedded'] and args['handles'] == 0
+            assert args['selected'] == list(map(str, renamed))
+            assert [s['url'] for s in args['edit']['sources']] == [p.as_uri() for p in renamed for _ in range(2)]
+            assert args['identities'] == [
+                dict(bits=16, sha256=sha256(sha256(p.read_bytes()[44:]).digest()).hexdigest())
+                for p in renamed for _ in range(2)]
+            request = json.dumps(args).encode()
+            summary = subprocess.check_output([native, 'preview-verified', verified_output], input=request, timeout=20)
+            pending['verified'] = request
+            return dict(token='verified', **json.loads(summary))
+        if cmd == 'export_aaf_package' and args == {'token': 'verified'}:
+            subprocess.check_output([native, 'embed-verified', verified_output],
+                                    input=pending.pop('verified'), timeout=20)
+            return None
         if cmd == 'extract_aaf':
             assert args.pop('requestId') and args == {'path': str(returned_aaf), 'output': str(extracted)}
             edit = json.loads(subprocess.check_output([native, 'extract-linked', returned_aaf, extracted], timeout=20))
@@ -145,17 +167,21 @@ def verify_aaf(browser, url, folder, lang, native):
         errors.append(cmd)
         raise ValueError(f'Unexpected simulated IPC command: {cmd}')
 
-    page = browser.new_page(viewport={'width': 1170, 'height': 790}, locale='de-DE' if de else 'en-US')
-    page.on('pageerror', lambda e: errors.append(str(e)))
-    page.add_init_script(f"localStorage.setItem('i18nextLng', '{lang}')")
-    page.goto(url)
-    menu = page.get_by_role('button', name='Ablage' if de else 'File', exact=True).first
-    menu.wait_for()
-    page.expose_function('fixtureInvoke', invoke)
-    page.evaluate('() => {window.__TAURI_INTERNALS__ = {invoke: (cmd, args) => window.fixtureInvoke(cmd, args)}}')
-    menu.click()
-    page.get_by_text('Ausgabe…' if de else 'Delivery…', exact=True).first.click()
-    panel = page.get_by_role('region', name='Schnittaustausch' if de else 'Timeline exchange', exact=True)
+    def session():
+        page = browser.new_page(viewport={'width': 1170, 'height': 790}, locale='de-DE' if de else 'en-US')
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.add_init_script(f"localStorage.setItem('i18nextLng', '{lang}')")
+        page.goto(url)
+        menu = page.get_by_role('button', name='Ablage' if de else 'File', exact=True).first
+        menu.wait_for()
+        page.expose_function('fixtureInvoke', invoke)
+        page.evaluate('() => {window.__TAURI_INTERNALS__ = {invoke: (cmd, args) => window.fixtureInvoke(cmd, args)}}')
+        menu.click()
+        page.get_by_text('Ausgabe…' if de else 'Delivery…', exact=True).first.click()
+        panel = page.get_by_role('region', name='Schnittaustausch' if de else 'Timeline exchange', exact=True)
+        return page, panel
+
+    page, panel = session()
 
     def button(en, german):
         return panel.get_by_role('button', name=german if de else en, exact=True)
@@ -324,6 +350,46 @@ def verify_aaf(browser, url, folder, lang, native):
         assert calls.count('extract_aaf') == 1 and calls.count('plugin:fs|read_file') == 5
         assert not pending and not errors, (calls, errors)
         print('PASS AAF', lang, 'simulated IPC, linked + embedded split PCM, WAV extraction and Apply')
+
+        # Reopen in a fresh session with no path-bearing resident sources.
+        # Four extracted cuts use two distinct recordings. Authorize each once.
+        page.context.close()
+        extracted = root / 'Verified-PCM'
+        extracted_files = [extracted / f'{i:04}.wav' for i in range(1, 5)]
+        page, panel = session()
+        button('Import embedded AAF', 'Eingebettetes AAF importieren').click()
+        panel.get_by_role('textbox', name='Neuer Ordnername' if de else 'New folder name').fill(extracted.name)
+        button('Choose destination and extract WAVs', 'Ziel wählen und WAVs entpacken').click()
+        select_links(extracted_files)
+        panel.get_by_role('status').filter(
+            has_text='Alle Aufnahmen geprüft.' if de else 'All recordings verified.').wait_for()
+        button('Add as new tracks', 'Als neue Spuren hinzufügen').click()
+        panel.get_by_text('Spuren hinzugefügt.' if de else 'Tracks added.').wait_for()
+        button('Review cut exchange', 'Schnittaustausch prüfen').click()
+        panel.get_by_role('combobox').select_option('aaf')
+        panel.get_by_role('textbox', name='Neuer Ordnername' if de else 'New folder name').fill(verified_output.name)
+        assert mode('Embed trimmed PCM with handles', 'Gekürzten PCM-Ton mit Schnittreserven einbetten').is_checked()
+        choose = panel.get_by_role('button', name='Original für' if de else 'Select original for')
+        preview = button('Choose destination and preview', 'Ziel wählen und Vorschau prüfen')
+        assert choose.count() == 2 and preview.is_disabled()
+        for i, path in enumerate(renamed):
+            path.write_bytes(extracted_files[2*i].read_bytes())
+            choose.nth(i).click()
+        preview.click()
+        result = verified_output / 'edit.aaf'
+        panel.get_by_text(str(result), exact=True).wait_for()
+        assert not verified_output.exists()
+        button('Save embedded AAF', 'Eingebettetes AAF speichern').click()
+        panel.get_by_role('status').filter(has_text=str(result)).wait_for()
+        checked = root / 'Checked'
+        subprocess.check_output([native, 'extract', result, checked], timeout=20)
+        for i, path in enumerate(sorted(checked.glob('*.wav'))):
+            offset, count = [(1, 2049), (4095, 1)][i % 2]
+            data = renamed[i // 2].read_bytes()
+            assert path.read_bytes()[44:] == data[44 + offset*2:44 + (offset + count)*2]
+        assert len(list(checked.glob('*.wav'))) == 4 and not pending and not errors
+        assert calls.count('plugin:fs|read_file') == 5
+        print('PASS verified AAF re-export', lang, 'two renamed recordings, four exact cut windows')
     except Exception:
         print('AAF bridge failure', lang, calls, errors, panel.get_by_role('alert').all_text_contents())
         raise

@@ -532,3 +532,92 @@ fn extraction_rejects_a_changed_container_even_if_the_pcm_is_unchanged() {
     assert!(!output.exists());
     assert_eq!(f.dir.path().read_dir().unwrap().count(), 2);
 }
+
+#[test]
+fn rf64_switch_uses_padded_size_and_u64_frame_count() {
+    let mut wave = Wave {
+        sample_rate: 48000,
+        bits: 16,
+        channels: 1,
+        frames: (u32::MAX as u64 - 37) / 2,
+    };
+    let header = wave.header();
+    assert_eq!(header.len(), 44);
+    assert_eq!(&header[..4], b"RIFF");
+    assert_eq!(&header[4..8], &(u32::MAX - 1).to_le_bytes());
+    wave.frames += 1;
+    assert_eq!(wave.header().len(), 80);
+    wave.frames = 1 << 32;
+    let h = wave.header();
+    assert_eq!(&h[..20], b"RF64\xff\xff\xff\xffWAVEds64\x1c\0\0\0");
+    assert_eq!(&h[20..28], &(MAX_PCM + 72).to_le_bytes());
+    assert_eq!(&h[28..36], &MAX_PCM.to_le_bytes());
+    assert_eq!(&h[36..44], &(1u64 << 32).to_le_bytes());
+    assert_eq!(&h[44..52], b"\0\0\0\0fmt ");
+    assert_eq!(&h[72..], b"data\xff\xff\xff\xff");
+    wave.bits = 24;
+    wave.frames = (1u64 << 32) / 3;
+    let h = wave.header();
+    assert_eq!(&h[20..28], &((1u64 << 32) + 72).to_le_bytes());
+    assert_eq!(&h[28..36], &(u32::MAX as u64).to_le_bytes());
+}
+
+#[test]
+fn embedded_only_rf64_validates_ds64_and_reselected_audio_before_copy() {
+    let f = Fixture::new();
+    let src = fs::read(&f.input).unwrap();
+    let mut rf = b"RF64\xff\xff\xff\xffWAVEds64\x1c\0\0\0".to_vec();
+    for n in [600072u64, 600000, 200000] {
+        rf.extend(n.to_le_bytes());
+    }
+    rf.extend(0u32.to_le_bytes());
+    rf.extend(&src[26..54]);
+    rf.extend(u32::MAX.to_le_bytes());
+    rf.extend(&src[58..]);
+    let embed = || f.embedded(0, Channels::Keep);
+    for field in [0, 4, 12, 16, 20, 28, 36, 44, 52, 56, 72, 76] {
+        rf[field] ^= 1;
+        fs::write(&f.input, &rf).unwrap();
+        assert!(embed().is_err(), "accepted changed field at {field}");
+        rf[field] ^= 1;
+    }
+    let identity = || {
+        Some(OriginalIdentity {
+            bits: 24,
+            // Python hashlib on the original, full 131072-frame pages.
+            sha256: "fdd6de167cdfe76324072172a8e117c143d4c1b20769c48ebced36b7efb87e1e".into(),
+        })
+    };
+    rf[80] ^= 1; // outside both selected windows
+    fs::write(&f.input, &rf).unwrap();
+    let error = embed()
+        .unwrap()
+        .with_identities(vec![identity()])
+        .unwrap()
+        .export()
+        .unwrap_err();
+    assert!(error.get_ref().unwrap().is::<IdentityMismatch>());
+    f.assert_clean();
+    rf[80] ^= 1;
+    fs::write(&f.input, &rf).unwrap();
+    assert!(f.plan(0).is_err());
+    assert!(embed().unwrap().with_identities(vec![]).is_err());
+    assert!(embed().unwrap().with_identities(vec![None]).is_err());
+    let plan = embed().unwrap().with_identities(vec![identity()]).unwrap();
+    let calls = std::cell::Cell::new(0);
+    let error = plan
+        .stage(|| {
+            calls.set(calls.get() + 1);
+            calls.get() >= 3
+        })
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Interrupted);
+    f.assert_clean();
+    plan.export().unwrap();
+    let out = f.dir.path().join("return");
+    extract(&f.output.join("edit.aaf"), &out).unwrap();
+    let wav = fs::read(out.join("0001.wav")).unwrap();
+    assert_eq!(&wav[..4], b"RIFF");
+    assert_eq!(&wav[44..47], &rf[80 + 8002 * 3..80 + 8003 * 3]);
+    assert_eq!(wav[47], 0);
+}

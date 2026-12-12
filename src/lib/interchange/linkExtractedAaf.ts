@@ -40,18 +40,24 @@ export async function linkExtractedAaf(edit: ExtractedAaf, files: readonly File[
       link && link.codec === 1 && [16, 24, 32].includes(link.bits) && link.frames === src.frames &&
       typeof link.sha256 === 'string' && /^[a-f0-9]{64}$/.test(link.sha256));
     const bytes = src.frames * src.channels * (link.bits / 8);
-    check(bytes + 36 + bytes % 2 <= 0xffffffff && file.size === 44 + bytes + bytes % 2);
+    // The extractor chooses RIFF whenever the complete, padded chunk fits.
+    // Keep the native aggregate cap and require the exact canonical layout.
+    check(Number.isSafeInteger(bytes) && bytes <= 8 * 1024 ** 3 - total);
+    const rf64 = bytes + 36 + bytes % 2 > 0xffffffff;
+    const header = rf64 ? 80 : 44;
+    check(file.size === header + bytes + bytes % 2);
     total += bytes;
-    return {src, file, link};
+    return {src, file, link, rf64, header};
   });
 
   // Inspect every header first, so even a mismatch in the last file
   // cannot force a scan of all preceding recordings.
   const recordings = [];
-  for (const {src, file, link} of ordered) {
+  for (const {src, file, link, rf64, header} of ordered) {
     signal.throwIfAborted();
-    const wav = await inspectPcmWav(file, signal, false);
-    check(wav.dataOffset === 44 && wav.frames === src.frames && wav.bits === link.bits && wav.codec === 1 &&
+    const wav = await inspectPcmWav(file, signal, rf64);
+    check(wav.rf64 === rf64 && (!rf64 || wav.rf64Frames === src.frames) &&
+      wav.dataOffset === header && wav.frames === src.frames && wav.bits === link.bits && wav.codec === 1 &&
       wav.sampleRate === src.rate && wav.channels === src.channels);
     recordings.push({wav, name: file.name, link});
   }

@@ -1675,3 +1675,99 @@ it('does not stage a late extracted WAV scan after a project change', async () =
     act(() => useProjectStore.setState({isPlaying: false}));
   } finally {vi.unstubAllGlobals();}
 });
+
+it('reselects a renamed PCM take once for two reel clocks, verifies on Save and retires a failed approval', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  try {
+    const {edit, files} = extractedAaf(1, 5000);
+    const chooseFiles = await extractedReview(edit);
+    chooseFiles(files);
+    await screen.findByText('otio.aafLinkReady');
+    fireEvent.click(button('otio.apply'));
+    const {project, sources} = useProjectStore.getState();
+    const [track] = project.tracks, [segment] = track.segments;
+    const alias = {...segment, id: 'second', startTime: 1,
+      sourceClock: {sourceId: segment.sourceId, sourceRate: 25, sourceStart: 3600, reel: 'Alt'}};
+    act(() => useProjectStore.setState({project: {...project, duration: 2,
+      tracks: [{...track, segments: [segment, alias]}]}}));
+    fireEvent.click(button('delivery.reviewCuts'));
+    fireEvent.change(screen.getByRole('combobox'), {target: {value: 'aaf'}});
+    expect(screen.getByLabelText('otio.aafEmbed')).toBeChecked();
+    expect(screen.getByLabelText('otio.aafLink')).toBeDisabled();
+    expect(screen.getByLabelText('otio.aafTrim')).toBeDisabled();
+    expect(button('otio.aafPreview')).toBeDisabled();
+    fireEvent.click(button('otio.report'));
+    expect(JSON.parse(saveText.mock.calls[0][0])).toMatchObject({format: 'Embedded PCM AAF',
+      aafDelivery: {embedded: true, handles: 0, channels: 'keep'}, warnings: expect.arrayContaining(['otio.aafReselectNotice'])});
+    open.mockResolvedValueOnce('/take #2.rf64').mockResolvedValueOnce('/dest');
+    fireEvent.click(button('otio.aafReselect'));
+    await waitFor(() => expect(button('otio.aafPreview')).toBeEnabled());
+    invoke.mockResolvedValueOnce({...plan, embedded: true, copiedWavBytes: 0});
+    fireEvent.click(button('otio.aafPreview'));
+    await screen.findByText('otio.aafEmbedEstimate');
+    const [command, input] = invoke.mock.calls.at(-1)!;
+    expect(command).toBe('preview_aaf_package');
+    const hash = {bits: 16, sha256: edit.pcmLinks![0].sha256};
+    expect(input).toMatchObject({identities: [hash, hash], embedded: true, selected: ['/take #2.rf64']});
+    expect(input.edit.sources).toHaveLength(2);
+    for (const original of input.edit.sources) {
+      expect(original.url).toBe('file:///take%20%232.rf64');
+      expect(original.pcmLink).toBeUndefined();
+    }
+    expect(input.edit.sources[1].reel).toBe('Alt');
+    invoke.mockRejectedValueOnce('otio.aafIdentity');
+    fireEvent.click(button('otio.aafPublishEmbedded'));
+    await screen.findByText('otio.aafIdentity');
+    expect(screen.queryByText('otio.aafPublishEmbedded')).toBeNull();
+    expect(screen.queryByText('otio.aafSaved')).toBeNull();
+    expect(sources.get(segment.sourceId)?.filePath).toBeUndefined();
+    fireEvent.click(button('otio.report'));
+    expect(saveText.mock.calls.at(-1)![0]).not.toMatch(/take.*rf64|private-token/);
+  } finally {vi.unstubAllGlobals();}
+});
+
+it('keeps identities in source order when a path-based RF64 take is picked before a verified WAV', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  try {
+    const {edit, files} = extractedAaf(1, 5000);
+    const chooseFiles = await extractedReview(edit);
+    chooseFiles(files);
+    await screen.findByText('otio.aafLinkReady');
+    fireEvent.click(button('otio.apply'));
+    const {project, sources} = useProjectStore.getState();
+    const [track] = project.tracks, [first] = track.segments;
+    const second = {...first, sourceId: 's', id: 'field', startTime: 1};
+    const updated = new Map(sources);
+    updated.set('s', {...updated.get('s')!, filePath: '/Field.rf64'});
+    act(() => useProjectStore.setState({sources: updated, project: {...project, duration: 2,
+      tracks: [{...track, segments: [first, second]}]}}));
+    fireEvent.click(button('delivery.reviewCuts'));
+    fireEvent.change(screen.getByRole('combobox'), {target: {value: 'aaf'}});
+    open.mockResolvedValueOnce(['/Field.rf64']).mockResolvedValueOnce('/Mic.wave').mockResolvedValueOnce('/dest');
+    fireEvent.click(button('otio.aafPick'));
+    await waitFor(() => expect(button('otio.aafReselect')).toBeEnabled());
+    expect(open.mock.calls.at(-1)![0].filters[0].extensions).toContain('rf64');
+    expect(button('otio.aafPreview')).toBeDisabled();
+    fireEvent.click(button('otio.aafReselect'));
+    await waitFor(() => expect(button('otio.aafPreview')).toBeEnabled());
+    expect(open.mock.calls.at(-1)![0].filters[0].extensions).toEqual(expect.arrayContaining(['wav', 'wave', 'bwf', 'rf64']));
+    invoke.mockResolvedValueOnce({...plan, embedded: true, copiedWavBytes: 0});
+    fireEvent.click(button('otio.aafPreview'));
+    await screen.findByText('otio.aafEmbedEstimate');
+    expect(invoke).toHaveBeenLastCalledWith('preview_aaf_package', expect.objectContaining({
+      embedded: true, selected: ['/Field.rf64', '/Mic.wave'],
+      identities: [{bits: 16, sha256: edit.pcmLinks![0].sha256}, null],
+      edit: expect.objectContaining({sources: [
+        expect.objectContaining({url: 'file:///Mic.wave'}),
+        expect.objectContaining({url: 'file:///Field.rf64'}),
+      ]}),
+    }));
+    // A replacement revokes the approval even if the PCM might match.
+    open.mockResolvedValueOnce('/Mic.bwf');
+    invoke.mockResolvedValueOnce(true);
+    fireEvent.click(button('otio.aafReselect'));
+    await screen.findByText('/Mic.bwf');
+    expect(invoke).toHaveBeenLastCalledWith('cancel_aaf_package', {token: plan.token});
+    expect(screen.queryByText('otio.aafPublishEmbedded')).toBeNull();
+  } finally {vi.unstubAllGlobals();}
+});

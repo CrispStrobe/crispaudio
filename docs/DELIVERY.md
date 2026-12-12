@@ -1,4 +1,4 @@
-# Delivery, portable media and cut exchange — local 0.9.1
+# Delivery, portable media and cut exchange
 
 Open **Delivery** in the timeline toolbar. Choose a built-in archive, landscape,
 portrait or review preset, then adjust the settings for this export. Named presets
@@ -547,6 +547,8 @@ The web and mobile apps retain OTIO exchange.
    Review omitted processing and the complete recording paths. Use
    **Select original recordings** to authorize the listed WAV or AIFF files.
    Repeat for additional directories. Changing the project invalidates review.
+   For recordings linked without an absolute path, use the
+   [embedded workflow](#embedded-pcm-and-split-mono) below.
 3. For whole recordings, choose **Save linked AAF** and a new `.aaf` name. The writer checks the
    selected PCM headers against the edit and reopens the generated AAF before
    publishing without replacement. A resampled or trimmed substitute with a
@@ -909,6 +911,23 @@ track labels and reel tags still travel with it. Keep the review report
 private if it contains original paths. Choose zero handles to exclude
 unused samples outside the cuts.
 
+When you [link an entire recording](#link-an-entire-recording) or
+[link extracted WAVs](#embedded-pcm-and-split-mono), the project keeps an
+audio fingerprint. For embedded export choose **Select original for** each
+listed recording. You can select a renamed copy with a `.wav`, `.wave`,
+`.bwf` or `.rf64` extension. The audio format and samples must match.
+Repeated uses of the same audio with different reel clocks share a
+selection. If a project also uses recordings with known file paths,
+choose those under **Select original recordings**. Either selection
+can come first. Changing a selection clears the preview.
+
+**Preview** reads headers and shows the retained windows.
+**Save** verifies every sample of each reselected original
+before writing those windows. Even a change outside the cuts stops the save.
+Select the matching recording and preview again. You can cancel during
+verification. A recording inside an OTIOZ archive or a floating-point link
+cannot be reselected as an integer PCM original.
+
 Both trimmed modes offer the following choices under **Stereo recordings**.
 
 | Choice | Result |
@@ -919,12 +938,16 @@ Both trimmed modes offer the following choices under **Stereo recordings**.
 
 The limit is 128 tracks and 512 cuts **after** splitting. All five handle
 settings use the same clamped integer sample windows. Embedded export
-and extraction allow 8 GiB of raw PCM in total. Each recording must
-fit in one standard RIFF WAV, just under 4 GiB of audio. Large AAFs use
-4 KiB sectors. Confirm support above 2 GiB with your receiving editor.
+and extraction allow **8 GiB of raw PCM in total**, including one recording
+larger than 4 GiB. Use an integer PCM WAV or RF64 source for a long take.
+The extractor writes numbered `.wav` files and chooses RF64 when the
+padded audio and header exceed RIFF limits. A small cut from an RF64 source
+still extracts as a standard WAV. Large AAFs use 4 KiB sectors.
+Confirm support above 2 GiB with your receiving editor. Linked AAF,
+copied WAVs and selective folders retain their existing format limits.
 Allow space for both the AAF and the extracted WAVs. A minute of
 48 kHz, 24-bit stereo takes 17,280,000 bytes before handles. Count every
-use of repeated media. Use trimmed WAVs for larger deliveries.
+use of repeated media. For larger deliveries, split the edit into several AAF files.
 
 1. Choose **Import embedded AAF**, select a trusted file, enter a new
    folder name and choose **Choose destination and extract WAVs**.

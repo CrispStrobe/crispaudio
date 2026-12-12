@@ -74,7 +74,7 @@ fn exact_lock_boundary_between_two_streams_and_inside_one() {
         );
         let mut found = vec![];
         for id in tables.directory {
-            for entry in block(file.0.get_mut(), id).chunks_exact(128) {
+            for entry in block(file.0.get_mut(), id).as_chunks::<128>().0 {
                 if entry[66] != 2 || !entry.starts_with(b"p\0c\0m\0") {
                     continue;
                 }
@@ -173,4 +173,23 @@ fn riff_padding_space_budget_and_short_streams() {
         assert!(write(MAX_EMBEDDED, size as usize + 1).is_err());
         write(MAX_EMBEDDED, size as usize).unwrap();
     }
+}
+
+#[test]
+fn single_eight_gib_stream_keeps_the_high_directory_word_and_total_cap() {
+    let mut prefix = tagged(1);
+    let bytes = extend(&mut prefix, &[MAX_PCM]).unwrap();
+    let mut file = Sparse(Cursor::new(prefix));
+    let tables = Tables::read(&mut file, bytes).unwrap();
+    let mut large = vec![];
+    for id in tables.directory {
+        for entry in block(file.0.get_mut(), id).as_chunks::<128>().0 {
+            if entry[66] == 2 && length(entry) > u64::from(u32::MAX) {
+                large.push(length(entry));
+            }
+        }
+    }
+    assert_eq!(large, [MAX_PCM]);
+    assert!(extend(&mut tagged(1), &[MAX_PCM + 1]).is_err());
+    assert!(extend(&mut tagged(2), &[MAX_PCM - 4095, 4096]).is_err());
 }

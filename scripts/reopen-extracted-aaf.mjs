@@ -1,6 +1,6 @@
 // Run against the exact WAVs published by the native extractor. The browser
 // receives only explicitly selected File objects, in reverse source order.
-export async function reopenExtractedAaf({edit, edges}) {
+export async function reopenExtractedAaf({edit, edges, ranges}) {
   const {fromAaf} = await import('../src/lib/interchange/aaf.ts');
   const {linkExtractedAaf} = await import('../src/lib/interchange/linkExtractedAaf.ts');
   const {assembleCutImport} = await import('../src/lib/interchange/stageMedia.ts');
@@ -13,7 +13,9 @@ export async function reopenExtractedAaf({edit, edges}) {
     slice(a, b) {
       if (a < 0 || b <= a || b > file.size || b - a > 1048576) throw Error('Unbounded WAV read');
       maxSlice = Math.max(maxSlice, b - a);
-      if (a >= 44) bytes += b - a;
+      // Count only PCM, independent of RIFF/RF64 header and final padding.
+      const [start, end] = ranges[file.name];
+      bytes += Math.max(0, Math.min(b, end) - Math.max(a, start));
       return file.slice(a, b);
     },
   }));

@@ -100,7 +100,7 @@ impl Tables {
         let mut blocks = vec![];
         let mut table_ids = vec![];
         let mut add = |page: &[u8]| -> Result<()> {
-            for data in page.chunks_exact(4) {
+            for data in page.as_chunks::<4>().0 {
                 let id = word(data, 0);
                 if blocks.len() < n {
                     check((id as usize) < count)?;
@@ -127,7 +127,13 @@ impl Tables {
         for &id in &blocks {
             claim(&mut seen, id as usize)?;
             let page = read(id as usize)?;
-            fat.extend(page.chunks_exact(4).map(|data| word(data, 0)));
+            fat.extend(
+                page.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .copied()
+                    .map(u32::from_le_bytes),
+            );
         }
         check(fat[count..].iter().all(|&v| v == FREE))?;
         fat.truncate(count);
@@ -144,7 +150,7 @@ impl Tables {
         })?;
         chain(&fat, &mut seen, word(&header, 60), mini, |_| Ok(()))?;
         for &id in &directory {
-            for entry in read(id)?.chunks_exact(128) {
+            for entry in read(id)?.as_chunks::<128>().0 {
                 let size = length(entry);
                 let first = word(entry, 116);
                 if entry[66] == 5 || entry[66] == 2 && size >= SECTOR as u64 {
@@ -204,7 +210,12 @@ fn extend(bytes: &mut Vec<u8>, sizes: &[u64]) -> Result<u64> {
     let mut tables = Tables::read(Cursor::new(&*bytes), bytes.len() as u64)?;
     let mut slots = vec![None; sizes.len()];
     for id in tables.directory {
-        for (i, entry) in block(bytes, id).chunks_exact_mut(128).enumerate() {
+        for (i, entry) in block(bytes, id)
+            .as_chunks_mut::<128>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             if entry[66] != 2 || word(entry, 96) == 0 {
                 continue;
             }
@@ -218,7 +229,7 @@ fn extend(bytes: &mut Vec<u8>, sizes: &[u64]) -> Result<u64> {
     let mut data = 0;
     let mut total = 0;
     for (&size, slot) in sizes.iter().zip(&slots) {
-        check(riff_payload(size) && slot.is_some() == (size >= SECTOR as u64))?;
+        check((1..=MAX_PCM).contains(&size) && slot.is_some() == (size >= SECTOR as u64))?;
         total += size;
         check(total <= MAX_PCM)?;
         if slot.is_some() {
@@ -257,7 +268,7 @@ fn extend(bytes: &mut Vec<u8>, sizes: &[u64]) -> Result<u64> {
     }
     check(fat.len() == count)?;
     fat.resize(n * WORDS, FREE);
-    for (&id, words) in tables.blocks.iter().zip(fat.chunks_exact(WORDS)) {
+    for (&id, words) in tables.blocks.iter().zip(fat.as_chunks::<WORDS>().0) {
         let page = block(bytes, id as usize);
         for (i, &v) in words.iter().enumerate() {
             put(page, 4 * i, v);
@@ -370,7 +381,7 @@ pub(super) fn append(
         };
         fill(i, &mut stream)?;
         check(stream.left == 0)?;
-        let pad = (SECTOR - size as usize % SECTOR) % SECTOR;
+        let pad = (SECTOR - (size % SECTOR as u64) as usize) % SECTOR;
         at = stream.at + pad as u64;
         file.write_all(&[0; SECTOR][..pad])?;
     }

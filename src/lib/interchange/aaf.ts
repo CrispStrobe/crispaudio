@@ -1,4 +1,4 @@
-import type {CutAudio, CutMix, CutTimeline} from './model';
+import type {CutAudio, CutMedia, CutMix, CutTimeline} from './model';
 import {mixLossWarnings, validCutAudio, validCutMix} from './audioLevels';
 import {supportsDropFrame, xmemlRate} from './xmemlTime';
 
@@ -13,6 +13,8 @@ interface Clock {
 interface Source {
   name: string;
   url: string;
+  /** Review only. Bind a picked path and send the identity separately at preview. */
+  pcmLink?: CutMedia['pcmLink'];
   reel: string;
   rate: number;
   frames: number;
@@ -43,6 +45,10 @@ export interface AafEdit {
   clock: Clock | null;
   sources: Source[];
   tracks: Track[];
+}
+
+export function initialAafDelivery(edit: AafEdit) {
+  return edit.sources.some(s => s.pcmLink) ? {embedded: true, channels: 'keep', handles: 0} as const : undefined;
 }
 
 /** Both extraction and packaging create exactly one child of a picked directory. */
@@ -220,13 +226,21 @@ export function toAaf(cuts: CutTimeline, mode: AafLevels = 'separate', links: 'a
     const previous = used.get(key);
     if (previous !== undefined) return previous;
     const m = media.get(key);
-    requireAaf(m?.kind === 'Audio' && m.url && (links === 'absolute' ? /^file:\/\/\/[^/]/ : /^media\/[0-9]{4}\.wav$/).test(m.url)
+    const link = m?.pcmLink, url = m?.url ?? '';
+    requireAaf(m?.kind === 'Audio'
       && m.duration && m.sampleRate && Number.isInteger(m.sampleRate)
       && m.sampleRate >= 8000 && m.sampleRate <= 384000 && (m.channels === 1 || m.channels === 2), 'aafLinks');
+    const frames = samples(m.duration, m.sampleRate);
+    if (link) {
+      requireAaf(links === 'absolute' && !url && link.otiozMember === undefined && link.codec === 1
+        && [16, 24, 32].includes(link.bits) && link.frames === frames && /^[a-f0-9]{64}$/.test(link.sha256), 'aafLinks');
+    } else {
+      requireAaf((links === 'absolute' ? /^file:\/\/\/[^/]/ : /^media\/[0-9]{4}\.wav$/).test(url), 'aafLinks');
+    }
     const index = edit.sources.length;
     edit.sources.push({
-      name: m.name, url: m.url, reel: m.reel ?? '', channels: m.channels, rate: m.sampleRate,
-      frames: samples(m.duration, m.sampleRate),
+      name: m.name, url, reel: m.reel ?? '', channels: m.channels, rate: m.sampleRate,
+      frames, ...(link && {pcmLink: link}),
       clock: m.sourceStart === undefined && !m.sourceRate ? null :
         clock(m.sourceStart ?? 0, m.sourceRate ?? fps, m.sourceDropFrame, m.sampleRate),
     });

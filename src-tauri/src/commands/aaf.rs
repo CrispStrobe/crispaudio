@@ -65,6 +65,12 @@ fn package_error(e: std::io::Error) -> String {
         ErrorKind::AlreadyExists => "otio.aafExists",
         ErrorKind::StorageFull => "otio.aafSpace",
         ErrorKind::FileTooLarge => "otio.aafEmbeddedLimit",
+        _ if e
+            .get_ref()
+            .is_some_and(|cause| cause.is::<package::IdentityMismatch>()) =>
+        {
+            "otio.aafIdentity"
+        }
         ErrorKind::Interrupted => "otio.aafCancelled",
         _ if e
             .get_ref()
@@ -85,6 +91,7 @@ pub async fn preview_aaf_package(
     handles: u32,
     embedded: Option<bool>,
     channels: Option<package::Channels>,
+    identities: Option<Vec<Option<package::OriginalIdentity>>>,
 ) -> Result<package::Review, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let plan = package::preview_with(
@@ -95,6 +102,10 @@ pub async fn preview_aaf_package(
             embedded.unwrap_or(false),
             channels.unwrap_or_default(),
         )?;
+        let plan = match identities {
+            Some(expected) => plan.with_identities(expected)?,
+            None => plan,
+        };
         packages().review(plan)
     })
     .await

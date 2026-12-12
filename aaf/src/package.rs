@@ -68,6 +68,7 @@ pub struct Plan {
     output: PathBuf,
     parent: PathBuf,
     inputs: Vec<pcm::Pcm>,
+    identities: Vec<(usize, String)>,
     edit: Edit,
 }
 
@@ -142,15 +143,42 @@ impl Wave {
     fn payload(&self) -> u64 {
         self.frames * self.stride() as u64
     }
+    fn header_size(payload: u64) -> u64 {
+        if riff_payload(payload) {
+            44
+        } else {
+            80
+        }
+    }
+
+    fn file_size(payload: u64) -> u64 {
+        Self::header_size(payload) + payload + payload % 2
+    }
+
     fn bytes(&self) -> u64 {
-        44 + self.payload() + self.payload() % 2
+        Self::file_size(self.payload())
     }
 
     fn header(&self) -> Vec<u8> {
-        let mut header = Vec::with_capacity(44);
-        header.extend(b"RIFF");
-        header.extend(((self.bytes() - 8) as u32).to_le_bytes());
-        header.extend(b"WAVEfmt ");
+        let payload = self.payload();
+        let mut header = Vec::with_capacity(Self::header_size(payload) as usize);
+        let data_size = if riff_payload(payload) {
+            header.extend(b"RIFF");
+            header.extend(((self.bytes() - 8) as u32).to_le_bytes());
+            header.extend(b"WAVE");
+            payload as u32
+        } else {
+            header.extend(b"RF64");
+            header.extend(u32::MAX.to_le_bytes());
+            header.extend(b"WAVEds64");
+            header.extend(28u32.to_le_bytes());
+            header.extend((self.bytes() - 8).to_le_bytes());
+            header.extend(payload.to_le_bytes());
+            header.extend(self.frames.to_le_bytes());
+            header.extend(0u32.to_le_bytes());
+            u32::MAX
+        };
+        header.extend(b"fmt ");
         header.extend(16u32.to_le_bytes());
         header.extend(1u16.to_le_bytes());
         header.extend((self.channels as u16).to_le_bytes());
@@ -159,7 +187,7 @@ impl Wave {
         header.extend((self.stride() as u16).to_le_bytes());
         header.extend((self.bits as u16).to_le_bytes());
         header.extend(b"data");
-        header.extend((self.payload() as u32).to_le_bytes());
+        header.extend(data_size.to_le_bytes());
         header
     }
 
@@ -169,7 +197,7 @@ impl Wave {
         src: &Source,
         fill: impl FnOnce(&mut File) -> Result<()>,
     ) -> Result<Vec<u8>> {
-        check(riff_payload(self.payload()))?;
+        check((1..=MAX_PCM).contains(&self.payload()))?;
         let mut output = File::create_new(path)?;
         let header = self.header();
         output.write_all(&header)?;
@@ -180,8 +208,8 @@ impl Wave {
         output.sync_all()?;
         check(output.metadata()?.len() == self.bytes())?;
         drop(output);
-        let wav = pcm::inspect(path, src)?;
-        check(wav.summary == header[..36] && wav.offset == 44)?;
+        let wav = pcm::inspect_for(path, src, !riff_payload(self.payload()))?;
+        check(wav.summary == header[..header.len() - 8] && wav.offset == header.len() as u64)?;
         Ok(wav.summary)
     }
 }
@@ -271,7 +299,7 @@ pub fn preview_with(
             && edit.tracks.iter().map(|t| t.clips.len()).sum::<usize>() <= 512,
     )?;
     let parent = destination(output)?;
-    let inputs = pcm::approved(&edit, selected)?;
+    let inputs = pcm::approved(&edit, selected, embedded)?;
     for input in &inputs {
         input.open_unchanged().map_err(changed)?;
     }
@@ -331,7 +359,7 @@ pub fn preview_with(
                     bits: pcm.stride as u32 * 8 / src.channels,
                     frames: stop - first,
                 };
-                check(riff_payload(wave.payload()))?;
+                check(embedded || riff_payload(wave.payload()))?;
                 preview.pcm_bytes += wave.payload();
                 if embedded {
                     if preview.pcm_bytes > MAX_PCM {
@@ -385,6 +413,7 @@ pub fn preview_with(
         output: output.to_owned(),
         parent,
         inputs,
+        identities: vec![],
         edit,
     })
 }
@@ -411,7 +440,61 @@ fn publish(stage: tempfile::TempDir, output: &Path, parent: &Path) -> Result<()>
     Ok(())
 }
 
+/// PCM identity from the project, in original source order, before trimming.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OriginalIdentity {
+    bits: u32,
+    sha256: String,
+}
+
+#[derive(Debug)]
+pub struct IdentityMismatch;
+impl std::fmt::Display for IdentityMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Selected PCM does not match the linked recording")
+    }
+}
+impl std::error::Error for IdentityMismatch {}
+
+fn identity_error() -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, IdentityMismatch)
+}
+
 impl Plan {
+    /// Bind picker results to an immutable preview. A clock alias may
+    /// reference the same input again, but it cannot change its digest.
+    pub fn with_identities(mut self, expected: Vec<Option<OriginalIdentity>>) -> Result<Self> {
+        check(
+            self.preview.embedded
+                && self.identities.is_empty()
+                && expected.len() == self.inputs.len(),
+        )?;
+        let mut seen = std::collections::HashMap::new();
+        for (i, (input, identity)) in self.inputs.iter().zip(expected).enumerate() {
+            let Some(id) = identity else { continue };
+            if input.summary.starts_with(b"FORM")
+                || id.bits != input.bits
+                || id.sha256.len() != 64
+                || !id
+                    .sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err(identity_error());
+            }
+            if let Some(previous) = seen.insert(&input.path, id.sha256.clone()) {
+                if previous != id.sha256 {
+                    return Err(identity_error());
+                }
+            } else {
+                self.identities.push((i, id.sha256));
+            }
+        }
+        check(!self.identities.is_empty())?;
+        Ok(self)
+    }
+
     pub fn report(&self) -> &Preview {
         &self.preview
     }
@@ -420,6 +503,9 @@ impl Plan {
         checkpoint(&cancelled)?;
         vacant(&self.output)?;
         let embedded = self.preview.embedded;
+        for (index, digest) in &self.identities {
+            extract::verify_original(&self.inputs[*index], digest, &cancelled)?;
+        }
         let stage = staging(
             &self.parent,
             if embedded {
