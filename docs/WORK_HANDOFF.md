@@ -11,10 +11,16 @@
   Check the two uses of one take with distinct clocks, slip handles, fader
   products, crossfades, echo and trailing silence. Move the folder, relink
   and export a return with the editor and OS versions recorded.
-- For IX-09e, start with linear automation on a trimmed clip and a step
-  inside a fade. Keep the rendered alternative available until the receiving
-  editor preserves interpolation and endpoint values. Also check the new
-  8 GiB extraction and linked reopen in the large-delivery job.
+- IX-09e.2 has [local reference results](evidence/editable-gain.json).
+  Generate the two editable folders with `--examples` and play each
+  Timeline alone. Check both sides of sample 24,960, the trimmed stereo
+  ramp, the printed overlap and the final 1,680 silent samples. Export
+  67,200 stereo frames at 48 kHz and compare with `Reference.wav` using
+  [compare-levels.py](../scripts/compare-levels.py). Record actual key
+  edits and the returned XML. Keep the rendered default pending IX-03a.
+- The [8 GiB extraction](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
+  passed on #80. IX-06f.6 still needs one recording beyond RIFF, including
+  independent descriptor and PCM checks, extraction and linked reopening.
 
 ### 12 December 2026 · Large and selective AAF
 

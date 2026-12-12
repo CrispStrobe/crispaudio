@@ -577,3 +577,38 @@ fn portable_cancel_tamper_and_racing_destination_never_publish_partial_files() {
     assert_eq!(fs::read(target.join("keep")).unwrap(), b"existing");
     assert_eq!(dir.path().read_dir().unwrap().count(), 1);
 }
+
+#[test]
+fn automation_only_xml_shares_one_recording_and_requires_actual_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let q = Queue::default();
+    for (format, keyed) in [
+        ("fcpxml", r#"<adjust-volume><param name="amount"><keyframeAnimation><keyframe time="0s" value="-6dB"/><keyframe time="1s" value="0dB"/></keyframeAnimation></param></adjust-volume>"#),
+        ("xmeml", "<parameter><keyframe><when>0</when><value>0.5</value></keyframe><keyframe><when>25</when><value>1</value></keyframe></parameter>"),
+    ] {
+        let target = dir.path().join(format);
+        let mut r = portable_request(format);
+        r["waves"].as_array_mut().unwrap().pop();
+        r["history"] = json!({"version":1,"sampleRate":48000,"items":[],
+            "gainAutomation":[{"track":1,"keyframes":2,"physicalKeys":2}]}).to_string().into();
+        r["timeline"] = r["originals"].clone();
+        assert!(open_text(&q, &target, r.clone()).is_err());
+        let text = r["originals"].as_str().unwrap().replace("</sequence>", &format!("{keyed}</sequence>"));
+        r["timeline"] = json!(text);
+        let mut missing = r.clone();
+        missing["history"] = json!({"version":1,"sampleRate":48000,"items":[]}).to_string().into();
+        assert!(open_text(&q, &target, missing).is_err());
+        let mut wrong_count = r.clone();
+        wrong_count["history"] = json!({"version":1,"sampleRate":48000,"items":[],
+            "gainAutomation":[{"track":1,"keyframes":2,"physicalKeys":4}]}).to_string().into();
+        assert!(open_text(&q, &target, wrong_count).is_err());
+        let mut dry_keys = r.clone();
+        dry_keys["originals"] = r["timeline"].clone();
+        assert!(open_text(&q, &target, dry_keys).is_err());
+        let token = open_text(&q, &target, r).unwrap();
+        q.write(OWNER, &token, 1, 0, &wav(1)).unwrap();
+        q.publish(OWNER, &token).unwrap();
+        assert_eq!(fs::read(path(&target, 1)).unwrap(), wav(1));
+        assert!(!path(&target, 2).exists());
+    }
+}

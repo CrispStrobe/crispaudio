@@ -209,6 +209,8 @@ pub(in crate::package) fn fcpxml(
                             | b"marker"
                             | b"adjust-volume"
                             | b"param"
+                            | b"keyframeAnimation"
+                            | b"keyframe"
                             | b"fadeIn"
                             | b"fadeOut"
                             | b"audio-channel-source"

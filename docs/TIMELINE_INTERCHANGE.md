@@ -116,10 +116,11 @@ Local Linux checks through 12 December 2026. Each row covers only the stated pat
 
 | Path | Evidence | Remaining limits |
 | --- | --- | --- |
+| IX-09e.2 editable gain | [Two additional XML returns](evidence/editable-gain.json) checked 134,400 stereo frames. Peak absolute error 4.47 × 10⁻⁸. Independent equations check every gain segment including endpoints. | Local XML and Chromium playback. External interpolation, volume and relinking remain open. |
 | IX-09d.5 selective folders | [Four paired returns](../scripts/verify-selective-portable.py) checked 265,440 stereo frames, including tails and XML end silence. | Simulated desktop IPC, real Rust queue. Check commercial playback, relocation and return separately. |
 | IX-09d selective OTIOZ | [Clip.1 and Clip.2](../scripts/verify-selective-otioz.py) compared 132,000 stereo frames across the two returns, including tails. | Export record only. Validate mute and level metadata in each destination. |
 | IX-08f.22 linked input | [ZIP64 + RF64](../scripts/verify-linked-otioz.py) reopened 4,294,970,093 bytes, including project and recovery relink with one selection per operation. | Synthetic sparse file. Test physical devices and larger sessions. |
-| IX-09a audio render | [Chromium offline mixes](../scripts/verify-level-renders.py) cover 12 returns at 44.1, 48 and 96 kHz across both OTIO schemas and both XML formats. Compared 1,504,800 stereo frames with independent equations. Largest error below 1.6 × 10⁻⁷ of full scale locally. | Each reference contains only its format’s supported settings. Commercial playback and renders are open. |
+| IX-09a/b/e.2 audio render | [Chromium offline mixes](../scripts/verify-level-renders.py) cover 30 returns at 44.1, 48 and 96 kHz across loose and packed OTIO, AAF, ordinary XML and editable XML. Compared 3,762,000 stereo frames with independent equations. Peak error 3.50 × 10⁻⁷ of full scale. | Each reference contains only its format’s supported settings. Commercial playback and renders are open. |
 | IX-09a fade curves | [Independent sample comparison](../scripts/verify-fade-curves.py) of 45 Web Audio renders over 453,948 stereo frames. Worst absolute error below 2.3 × 10⁻⁶ after correcting a first-sample error of 0.5 in a 44.1 kHz return. | Chromium, full edits and direct starts. Native and commercial audio engines remain separate tests. |
 | IX-08e OTIOZ | [12 direct imports](../scripts/verify-otioz.py), 24 app archives checked by OpenTimelineIO 0.18.1 and Python. Both schemas, three rates, fractional source origins and rendered and editable speed. Six packed mixes over 752,400 stereo frames matched loose OTIO exactly. Peak absolute error below 1.4 × 10⁻⁷ against independent equations. | Audio-only ZIP32 profile. Actual editor playback and physical transfers remain open. |
 | IX-08f OTIOZ | [Browser and native replay](../scripts/verify-otioz.py) compare a 67,077,853-byte ZIP32 archive, 73 writes and 8,384,509 stereo frames. [Rust tests](../aaf/src/package/otioz/tests.rs) cover cancellation, destination races, transfer order and CRCs. | Replay exercises the filesystem queue. Physical picker grants, live IPC and memory for long sessions remain open. |
@@ -1335,9 +1336,9 @@ track volume and clip gain becomes a scalar clip control in the processed
 timeline. The processing record lists the original `foldedFaders` by
 one-based logical output lane, before physical stereo expansion. A rendered
 voice starts at unity here because it already includes its own clip gain.
-A ride or an unsupported product requires the full strip. The ordinary
-cut exporter and unprocessed XML keep their existing mappings. Native
-automation and external interpolation remain open.
+An unsupported product requires the full strip. The ordinary cut exporter
+and unprocessed XML keep their existing mappings. Automated tracks render
+by default.
 
 The [test](../scripts/verify-selective-portable.py) used two full recordings
 at 44.1 and 48 kHz, eight original cuts, two clocks for one WAV, editable
@@ -1376,6 +1377,67 @@ without normalization. Run `python3 scripts/compare-levels.py Reference.wav retu
 with the appropriate file paths. Record the application version, pan law,
 channel layout, sample-rate conversion, dither and any reported differences.
 The test signals include full-scale impulses in the unused source handles.
+
+**IX-09e.2 · [Editable XML gain automation](DELIVERY.md#editable-xml-gain-automation)**
+
+The [planner](../src/lib/interchange/selectiveOtioz.ts) tests every
+independent voice, including padded tails, before committing to editable
+keys for a track. The [projection](../src/lib/interchange/xmlGain.ts)
+evaluates the gain envelope at the visible in and out points. A step on
+the exclusive out point takes effect on the next cut. Rendered voice
+gain starts at unity. Unsupported strips and routed groups keep their
+existing render path. The processing record retains the original point
+clocks, amplitudes and outgoing step or linear segment types.
+
+FCPXML writes explicitly linear dB keys with source time, separate
+compatible fades and a one-sample guard for jumps. To limit the impact of
+different interpolation laws, subdivide until
+`max(a, b) × ln²(b / a) / 8 ≤ 0.00001` or the keys occupy consecutive
+samples. This is the linear interpolation error bound for the exponential
+on that interval. CrispAudio interpolates the decoded amplitudes. FCP 7
+XML uses the source frame offset in `when`, requires matching stereo keys,
+and represents a jump with a through edit. A requested split on a linked
+clip falls back to a stem. No key rounds to a neighboring frame.
+
+The cap is 10,000 keys per projected clip and 20,000 logical keys and
+2,000 extra splits per export. The normal document, track and link limits
+still apply. Reopening before publication compares every clock, level,
+fade and key in the processed edit. Import isolates adjacent keyed clips
+on independent tracks. A keyed pair with no renders must reference
+identical media sets. The native writer checks the exact physical key
+count after xmeml stereo expansion and rejects keys in the dry XML.
+
+| Editable timeline | WAVs | Logical / physical keys | Fallback tracks | Peak absolute stereo error |
+| --- | ---: | ---: | --- | ---: |
+| FCPXML 1.10 | 8 | 267 / 267 | 10 | 4.47 × 10⁻⁸ |
+| xmeml v5 | 10 | 9 / 12 | 10, 11 | 4.47 × 10⁻⁸ |
+
+Both 12-cut edits used the same 67,200-frame stereo reference. Check the
+trimmed stereo ramp at 0.20 s, the jump inside the fade at sample 24,960
+and the overlapping printed edges. A fractional-sample point requires
+a stem in both. A point at 0.13 s stays editable only in FCPXML. The
+independent XML check found less than 10⁻¹⁰ absolute gain error using
+linear amplitude and at most 9.84 × 10⁻⁶ in a simulated FCPXML dB
+interpolator. See [measurements](evidence/editable-gain.json). The
+production UI exercise adds four transfers of one original stereo WAV
+with no renders, changing approval in both languages.
+
+Run the selective command above with `--examples` and compare the
+`fcpxml-editable` and `xmeml-editable` folders separately. For FCPXML
+syntax checks set `FCPXML_DTD_DIR` as described above. The existing
+`verify-level-renders.py --native aaf/target/debug/examples/exchange`
+also checks a step at 1.56 s inside a fade for both editable XML formats,
+both AAF modes and both loose and packed OTIO schemas. Its ordinary XML
+cases cover scalar levels. The 30 returns at three rates total 3,762,000
+stereo frames. The largest sample error was 3.50 × 10⁻⁷.
+
+Check the first silent frame at 0.88 s after the xmeml split. A duration
+of 0.28 s can round up in Web Audio and leak the next source sample.
+[TimelineEngine](../src/audio/engine/TimelineEngine.ts) now schedules a
+stop at the exact context frame for same-rate, sample-aligned resident
+clips, before processing their effect tails. Fractional trims and mixed
+rates retain the original scheduling. Receiving applications still need
+actual playback, edit and export checks.
 
 **Further mappings**
 

@@ -50,7 +50,7 @@ async function transfer(plan, signal) {
   return window.publishPortable(manifest, media.map(base64));
 }
 
-async function fixture(format, linked) {
+async function fixture(format, linked, editable) {
   const {project, sources} = await scenario(linked, true);
   // The cuts fit 25 fps. The 125 ms delays end between picture frames.
   Object.assign(project, {frameRate: 25, sequenceStartSeconds: 3600, duration: 1.24});
@@ -74,19 +74,40 @@ async function fixture(format, linked) {
     project.tracks.push({...interview, id: name, name, segments: [clip], ...settings});
   }
   extra('Curve', '1', .12, .32, {}, {fadeInDuration: .03, fadeInCurve: 'scurve'});
-  extra('Ride', '1', .20, .64, {automation}, {});
-  extra('Fader', '2', .04, .44, {volume: .8}, {gain: .75, fadeInDuration: format === 'fcpxml' ? .04 : 0});
+  if (editable) {
+    // Trim both slopes of the same stereo ride, with a different source
+    // clock, sequence timecode and timeline start. All three matter here.
+    extra('Ride', '2', .20, .64, {volume: .8, automation: [
+      {time: 0, value: .5}, {time: .4, value: 1}, {time: 1, value: .625},
+    ]}, {gain: .75, sourceClock: {sourceId: '2', sourceRate: 25, sourceStart: 315, reel: 'Ride'}});
+    // The jump at .52 s occurs halfway through the fade. Test overlap
+    // separately so reapplying either printed edge would change the mix.
+    extra('Step', '1', .44, .48, {volume: .8, automation: [
+      {time: 0, value: .75, curve: 'step'}, {time: .52, value: .375}, {time: 1, value: .875},
+    ]}, {gain: .5, fadeInDuration: .16, fadeOutDuration: .08});
+    extra('Overlap', '1', .28, .48, {volume: .6, automation: [{time: 0, value: .4}, {time: 1, value: 1}]},
+      {gain: .5, fadeInDuration: .36, fadeOutDuration: .32});
+    // Fractional samples force a stem in both profiles. A key between
+    // picture frames on the audio grid remains editable in FCPXML.
+    for (const [name, time] of [['Subsample', .1234567], ['Subframe', .13]]) {
+      extra(name, '1', .04, .32, {automation: [
+        {time: 0, value: .5}, {time, value: .8}, {time: .4, value: .4},
+      ]}, {});
+    }
+  } else extra('Ride', '1', .20, .64, {automation}, {});
+  extra('Fader', '2', .04, .44, {volume: .8}, {gain: .75, fadeInDuration: !editable && format === 'fcpxml' ? .04 : 0});
   for (const track of project.tracks) for (const clip of track.segments) clip.sourceOffset = .24;
   return {project, sources};
 }
 
-export async function check(format, withReference = false) {
+export async function check(format, withReference = false, editable = false) {
   const linked = format === 'fcpxml' || format === 'Clip.2';
   const signal = new AbortController().signal;
-  const input = await fixture(format, linked);
+  const input = await fixture(format, linked, editable);
   const reference = await mix(input);
-  const review = reviewSelectivePortable(input.project, input.sources, format, linked ? 'de' : 'en', signal);
-  const {timeline, originals, files} = await transfer(review, signal);
+  const review = reviewSelectivePortable(input.project, input.sources, format, linked ? 'de' : 'en', signal,
+    editable ? 'editable' : undefined);
+  const {timeline, originals, files, controls} = await transfer(review, signal);
   const returned = new Map(), names = new Map();
   for (const [path, name, encoded] of files) {
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
@@ -115,7 +136,7 @@ export async function check(format, withReference = false) {
         dry.tracks.find(t => t.name === 'Fader').volume !== .8) throw Error('Dry mix controls');
   } else {
     const fader = find(wet, 'Fader');
-    if (Math.abs(fader.gain - .6) > 1e-12 || fader.fadeInDuration !== (format === 'fcpxml' ? .04 : 0))
+    if (Math.abs(fader.gain - .6) > 1e-12 || fader.fadeInDuration !== (!editable && format === 'fcpxml' ? .04 : 0))
       throw Error('Editable XML level');
   }
   const result = await mix({project: wet, sources: returned});
@@ -129,7 +150,14 @@ export async function check(format, withReference = false) {
     }
   }
   if (!(peak < 1e-6 && tail > .001)) throw Error('Mix mismatch ' + peak + ', tail ' + tail);
-  const metrics = {linked, files: files.length, frames: result[0].length, peak, tail};
+  const metrics = {linked, files: files.length, frames: result[0].length, peak, tail, ...controls};
+  if (editable) {
+    const lanes = wet.tracks.filter(t => t.automation?.length);
+    for (const name of ['Ride', 'Step', 'Overlap']) {
+      if (!lanes.some(t => t.segments.some(c => c.name === name))) throw Error('Missing automation on ' + name);
+    }
+    metrics.appliedPoints = lanes.reduce((total, track) => total + track.automation.length, 0);
+  }
   if (withReference) {
     // Export the independent pre-delivery mix for workstation comparisons.
     // Match the expected timeline duration including XML end silence.

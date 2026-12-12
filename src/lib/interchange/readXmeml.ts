@@ -4,6 +4,7 @@ import { premiereSourceOffset, ticksForFrames } from './premiereTime';
 import { cutFrameOffset, fitsDissolve, isAlignment } from './dissolves';
 import { readXmlLevel } from './xmemlLevels';
 import { formatTimecode, parseTimecode, xmemlRate } from './xmemlTime';
+import { restoreXmlGain } from './xmlGain';
 
 const maxSeconds = 7 * 24 * 3600;
 const epsilon = 1e-9;
@@ -156,7 +157,7 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
           else warn('Audio Levels outside an audio clip are omitted.', 'Audiopegel außerhalb eines Audioclips entfallen.');
         } else warn('Other filters are omitted.', 'Weitere Filter entfallen.');
       }
-      if (levels.length === 1) return readXmlLevel(levels[0], warn);
+      if (levels.length === 1) return levels[0];
       if (levels.length > 1) {
         warn('Multiple Audio Levels filters. Clip gain is omitted.', 'Mehrere Audio-Levels-Filter. Der Clip-Pegel entfällt.');
       }
@@ -307,7 +308,7 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
             fail('Only enabled clips are supported. Remove generators and nested edits.',
               'Nur aktive Clips werden unterstützt. Generatoren und verschachtelte Schnitte entfernen.');
           }
-          const gain = checkEffects(el, kind === 'Audio');
+          const level = checkEffects(el, kind === 'Audio');
           if (children(el, 'marker').length) warn('Source markers are omitted.', 'Quellmarker entfallen.');
           if (one(el, 'timecode')) warn('Separate clip timecode is omitted. Source timing uses the file clock.',
             'Separater Clip-Timecode entfällt. Für die Quelle gilt der Datei-Timecode.');
@@ -336,9 +337,11 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
           const file = source(el, kind, clipRate);
           if ((head || tail) && file.sourceRate !== fps) unsupportedTransition();
           let sourceOffset = seconds(from, clipRate);
+          let exactSourceClock = file.sourceRate === clipRate;
           if (one(el, 'pproTicksIn') || one(el, 'pproTicksOut')) {
             const precise = premiereSourceOffset(value(el, 'pproTicksIn'), value(el, 'pproTicksOut'),
               from, to, clipRate, kind === 'Audio');
+            exactSourceClock &&= precise === sourceOffset;
             if (precise === undefined) {
               if (ignoredTicks.length < 64) ignoredTicks.push(context);
             } else if (precise !== sourceOffset) {
@@ -354,7 +357,13 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
             name: value(el, 'name') || file.name, startTime: seconds(start, fps),
             sourceOffset, mediaKey: file.key, duration,
           };
-          if (gain !== undefined && gain !== 1) {
+          // Keys with a transition, a separate slip or a conflicting file
+          // rate do not have one unambiguous source-frame clock.
+          const gain = level && readXmlLevel(level, warn,
+            head || tail || !exactSourceClock
+              ? undefined : {from, to, rate: clipRate, start: item.startTime});
+          if (Array.isArray(gain)) item.xmlGain = gain;
+          else if (gain !== undefined && gain !== 1) {
             item.audio = {gain, fadeInDuration: 0, fadeOutDuration: 0, fadeInCurve: 'linear', fadeOutCurve: 'linear'};
           }
           if (head) {
@@ -450,9 +459,12 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
           a.dissolve?.duration !== b.dissolve?.duration || a.dissolve?.alignment !== b.dissolve?.alignment) continue;
         if (paired.has(a) || paired.has(b)) unsupportedChannels();
         // Never spread one channel's trim to both sides of a stereo source.
-        if ((a.audio?.gain ?? 1) !== (b.audio?.gain ?? 1)) {
+        if ((a.audio?.gain ?? 1) !== (b.audio?.gain ?? 1) || a.xmlGain?.length !== b.xmlGain?.length ||
+            a.xmlGain?.some((p, i) => p.time !== b.xmlGain![i].time || p.value !== b.xmlGain![i].value)) {
           delete a.audio;
           delete b.audio;
+          delete a.xmlGain;
+          delete b.xmlGain;
           warn('Stereo channel gains differ. Clip gain is omitted on both channels.',
             'Unterschiedliche Stereo-Kanalpegel. Der Clip-Pegel entfällt auf beiden Kanälen.');
         }
@@ -503,6 +515,7 @@ export function openXmeml(text: string, language: 'en' | 'de' = 'en') {
       if (length < result.duration - epsilon) invalid();
       result.duration = length;
     }
+    restoreXmlGain(result, warn);
     result.warnings = [...warnings];
     return result;
   }

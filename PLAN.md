@@ -111,13 +111,19 @@ and recovery v5.
   [Native publication and return checks](scripts/verify-selective-portable.py)
   cover shared media, dry trims and effect tails across all four profiles.
 - **IX-09e.1** · The processed XML timeline folds compatible static track
-  volume into editable clip gains. Gain automation still uses stereo renders.
-  Next test destination-native keyframes, steps and interpolation against
-  a reference mix. Keep commercial import, listening and return checks open.
-- **IX-06f.5** · The large-delivery job includes the [full 8 GiB extraction
-  and linked reopen](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions).
-  Distinguish a completed run from the earlier readback-only measurement.
+  volume into editable clip gains.
+- **IX-09e.2** · [Opt into editable XML gain](docs/DELIVERY.md#editable-xml-gain-automation).
+  Both automated returns reproduce a shared stereo reference through trims,
+  jumps inside a fade, overlapping fades, effects and end silence. Compare
+  [measurements](docs/evidence/editable-gain.json) with real editor returns
+  before changing the rendered default. Check Final Cut interpolation,
+  Premiere and Resolve split edits and stereo grouping in IX-03a.
+- **IX-06f.5** · [Full 8 GiB extraction and linked reopen](docs/AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
+  passed in [GitHub CI](https://github.com/CrispStrobe/crispaudio/actions/runs/48952198327/job/150561822938#step:14:1).
   Physical storage, native pickers and workstation qualification remain open.
+- **IX-06f.6** · A single AAF recording beyond the RIFF size limit is open.
+  Qualify source, embedded essence, extraction, linked reopening and
+  independent readers before lifting the per-recording limit.
 
 The [IX-06b comparison](docs/AAF_LIBRARY_EVALUATION.md) covers three binary
 implementations, 102 exchange cases and a deliberate one-sample mismatch.

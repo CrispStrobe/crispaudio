@@ -86,6 +86,16 @@ struct History {
     version: u32,
     sample_rate: u32,
     items: Vec<Render>,
+    #[serde(default)]
+    gain_automation: Vec<GainLane>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GainLane {
+    track: u32,
+    keyframes: usize,
+    physical_keys: usize,
 }
 
 #[derive(Deserialize)]

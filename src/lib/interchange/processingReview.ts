@@ -20,7 +20,8 @@ export const trackNeedsRender = (t: TimelineTrack) => !!(activeRack(t.effects) |
 export type SelectiveTarget = 'otioz' | 'aaf' | 'otio' | 'fcpxml' | 'xmeml';
 
 // A loose OTIO reader need not understand our private level metadata.
-// XML keeps editable scalar clip levels, but track automation needs a stem.
+// Render XML automation by default. Selective delivery can opt into
+// editable keys after checking each voice, trim, gain and clock.
 export function printClip(c: AudioSegment, target: SelectiveTarget) {
   if (clipNeedsRender(c)) return true;
   const fades = !!(c.fadeInDuration || c.fadeOutDuration);

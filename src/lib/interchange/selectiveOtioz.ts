@@ -2,10 +2,11 @@ import type {AudioSource, AudioSegment, EffectConfig, GainPoint, TimelineProject
 import {prepareStreamingClip, prepareStreamingMixer} from '../streamingMixer';
 import {streamingMixPlan} from '../streamingMixdown';
 import type {StreamingPcm} from '../wavExport';
+import {projectXmlGain} from './xmlGain';
 import {xmemlRate} from './xmemlTime';
 import {reviewOtioz} from './otioz';
 import {renderInputs, type PageDigests} from './otiozLinked';
-import {aafRenderFade, printClip, printTrack, selectiveBlock, type SelectiveTarget} from './processingReview';
+import {aafRenderFade, printClip, printTrack, trackNeedsRender, selectiveBlock, type SelectiveTarget} from './processingReview';
 
 // The description is inert data, deliberately independent of project IDs,
 // embedded plug-in state, source journals, paths, labels and editorial groups.
@@ -84,7 +85,7 @@ function extend(pcm: StreamingPcm, padding: number): StreamingPcm {
 }
 
 export function planSelective(project: TimelineProject, sources: Map<string, AudioSource>,
-  language: 'en' | 'de', format: SelectiveTarget = 'otioz') {
+  language: 'en' | 'de', format: SelectiveTarget = 'otioz', xmlGain: 'render' | 'editable' = 'render') {
   const separate = format !== 'otioz';
   const needsRender = (c: AudioSegment) => printClip(c, format);
   const block = selectiveBlock(project);
@@ -121,12 +122,52 @@ export function planSelective(project: TimelineProject, sources: Map<string, Aud
       segments: segments.map(c => ({...c, trackId: id, linkGroup: undefined, effects: []})),
       volume: t.volume, automation: t.automation, muted: true, solo: false, pan: 0});
   }
+  // Only opt in on independent strips. Check the exact voice extent,
+  // including a printed insert's tail and any xmeml alignment silence.
+  const gainAutomation: {track: number; volume: number; points: ReturnType<typeof points>;
+    keyframes: number; physicalKeys: number; splits: number}[] = [];
+  const gainFallback: number[] = [];
+  let remaining = 20000, remainingSplits = 2000;
+  function canKey(t: TimelineTrack) {
+    if (!t.automation?.length || trackNeedsRender(t) || (format !== 'fcpxml' && format !== 'xmeml')) return false;
+    const fps = format === 'xmeml' ? selectiveXmlRate(project.frameRate ?? 25) : 0;
+    const mix = {volume: t.volume, automation: t.automation};
+    let keyframes = 0, physicalKeys = 0, splits = 0;
+    for (const c of t.segments) {
+      const voice = needsRender(c) ? prepareStreamingClip(c, sources, rate) : undefined;
+      const padding = voice?.tailFrames && fps ? padTail(voice, fps, rate) : 0;
+      const source = !voice && c.sourceClock?.sourceId === c.sourceId ? c.sourceClock : undefined;
+      if (!voice && format === 'fcpxml' && (source?.sourceStart ?? 0) + c.sourceOffset + c.duration > 7 * 86400) return false;
+      const clock = source?.sourceRate;
+      const keys = projectXmlGain(format, mix, voice ? voice.start / rate : c.startTime,
+        voice ? (voice.length + padding) / rate : c.duration, voice ? 1 : c.gain,
+        rate, fps, fps && clock ? selectiveXmlRate(clock) : fps);
+      // A split multiplies every physical link in the group. Keep the
+      // linked original cuts intact and print the automated track instead.
+      if (!keys || (c.linkGroup && keys.length > 1)) return false;
+      const n = keys.reduce((sum, part) => sum + part.length, 0);
+      const channels = voice?.channels ?? sources.get(c.sourceId)!.channels;
+      physicalKeys += n * (format === 'xmeml' ? channels : 1);
+      keyframes += n;
+      splits += keys.length - 1;
+      if (keyframes > remaining || splits > remainingSplits) return false;
+    }
+    remaining -= keyframes;
+    remainingSplits -= splits;
+    gainAutomation.push({track: number.get(t.id)!, volume: t.volume, points: points(t.automation), keyframes, physicalKeys, splits});
+    return true;
+  }
   for (const group of components(project.tracks)) {
     const input = group.filter(t => t.segments.length);
     if (!input.length) continue;
     const t = input[0];
     if (separate && group.length === 1 && t.muted) continue;
-    if (group.length > 1 || printTrack(t, format)) {
+    const editable = xmlGain === 'editable' && (format === 'fcpxml' || format === 'xmeml');
+    const keyed = editable && group.length === 1 && canKey(t);
+    if (group.length > 1 || (!keyed && printTrack(t, format))) {
+      if (editable) for (const strip of group) {
+        if (strip.automation?.length) gainFallback.push(number.get(strip.id)!);
+      }
       if (group.length > 1 && group.some(t => t.muted)) throw new Error('otio.selectiveMuted');
       // Stateful strips can need history from zero. Render through the last
       // local cut and its own tail, never through unrelated later material.
@@ -149,7 +190,7 @@ export function planSelective(project: TimelineProject, sources: Map<string, Aud
       retain(t, affected);
     }
   }
-  if (!jobs.length) throw new Error('otio.selectiveEmpty');
+  if (!jobs.length && !gainAutomation.length) throw new Error('otio.selectiveEmpty');
   // Use disabled lanes only during shared media planning. Split them back
   // out into a separate edit before serialization. A reader that ignores mute
   // flags can never accidentally play both the print and its dry inputs.
@@ -185,7 +226,8 @@ export function planSelective(project: TimelineProject, sources: Map<string, Aud
         }),
       };
     }
-    return {version: 1, sampleRate: rate, items: jobs.map(({id, mode, tracks}) => {
+    return {version: 1, sampleRate: rate, ...(gainAutomation.length && {gainAutomation}),
+      ...(gainFallback.length && {gainFallback}), items: jobs.map(({id, mode, tracks}) => {
       const {start, length, tailFrames, padding} = generated.get(id)!;
       return {file: files.get(id), mode, start, length: length - padding, tailFrames,
         ...(padding ? {paddingFrames: padding} : {}), inputs: tracks.map(t => strip(t, mode))};

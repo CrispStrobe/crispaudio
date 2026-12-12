@@ -2,7 +2,7 @@ import type { CutItem, CutKind, CutMedia, CutTimeline } from './model';
 import { mixLossWarnings, validCutAudio } from './audioLevels';
 import { premiereAudioTicks, ticksForFrames } from './premiereTime';
 import { cutFrameOffset, fitsDissolve } from './dissolves';
-import { maxXmlLevel, xmlLevel } from './xmemlLevels';
+import { maxXmlLevel, xmlGainKeys, xmlLevel } from './xmemlLevels';
 import { formatTimecode, xmemlRate } from './xmemlTime';
 
 type Rate = ReturnType<typeof xmemlRate>;
@@ -164,7 +164,7 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
   // including forward references and both halves of a stereo source.
   const lanes: Record<CutKind, Lane[]> = {Audio: [], Video: []};
   const groups = new Map<string, {links: string[]; pairs: number}>();
-  let count = 0, longest = 0;
+  let count = 0, longest = 0, keyNodes = 0;
   for (const track of cuts.tracks) {
     context = track.name + ' · ';
     const tracks = lanes[track.kind];
@@ -191,7 +191,6 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
       if (clip.audio !== undefined && (track.kind !== 'Audio' || !validCutAudio(clip.audio, clip.duration))) {
         fail('Invalid audio clip levels.', 'Ungültige Audio-Clip-Pegel.');
       }
-      const level = xmlLevel(clip.audio?.gain ?? 1);
       const {media, rate: r} = file;
       const hz = track.kind === 'Audio' ? media.sampleRate ?? cuts.sampleRate : undefined;
       const endTime = clip.startTime + clip.duration;
@@ -229,6 +228,20 @@ export function writeXmeml(cuts: CutTimeline, language: 'en' | 'de' = 'en'): {te
         fail('Duration is not exact at both frame rates. Use OTIO.', 'Dauer ist bei beiden Bildraten nicht exakt darstellbar. OTIO verwenden.');
       }
       const output = input + span;
+      let level = xmlLevel(clip.audio?.gain ?? 1);
+      if (clip.xmlGain !== undefined) {
+        // Bound the added element count before accumulating the physical
+        // lanes. The final byte and node checks also cover links and files.
+        keyNodes += 3 * (media.channels ?? 1) * clip.xmlGain.length;
+        if (keyNodes > 200000) limit();
+        const keyed = track.kind === 'Audio' && !clip.dissolve && !track.clips[index + 1]?.dissolve &&
+          (clip.audio?.gain ?? 1) === 1 && !clip.audio?.fadeInDuration && !clip.audio?.fadeOutDuration &&
+          Math.abs(clip.sourceOffset - input / r.fps) <= epsilon && Math.abs(clip.duration - span / r.fps) <= epsilon &&
+          Math.abs(clip.startTime - start / fps) <= epsilon && Math.abs(endTime - end / fps) <= epsilon &&
+          xmlGainKeys(clip.xmlGain, {from: input, to: output, rate: r.fps, start: clip.startTime});
+        if (!keyed) fail('Invalid or off-grid Audio Levels keyframes.', 'Ungültige Audiopegel-Keyframes oder abweichendes Bildraster.');
+        level = keyed;
+      }
       if (output / r.fps > maxSeconds || (media.duration !== undefined &&
           (clip.sourceOffset + clip.duration > media.duration + 1e-6 || output / r.fps > media.duration + 1e-6))) {
         fail('The XML cut would exceed the source length. Use OTIO.', 'Der XML-Schnitt würde die Quelllänge überschreiten. OTIO verwenden.');

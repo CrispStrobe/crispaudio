@@ -1357,11 +1357,12 @@ it('requires a new full-recording approval for selective OTIOZ and reports the a
   expect(invoke).not.toHaveBeenCalled();
 });
 
-function selectiveFolder(desktop = true, startTime = 2) {
+function selectiveFolder(desktop = true, startTime = 2, keyed = false) {
   const {state, clip, source} = recallFixture(48000, 1);
   Object.assign(clip, {startTime, sourceOffset: .02, duration: .04, fadeInCurve: 'scurve'});
   source.buffer!.getChannelData(0).fill(.25);
   const tracks = [{...state.project.tracks[0], segments: [clip]}];
+  if (keyed) tracks[0].automation = [{time: 2, value: .5, curve: 'step'}, {time: 2.02, value: .75}];
   useProjectStore.getState().loadProjectState({...state.project, frameRate: 50, name: 'Radio', tracks}, state.sources);
   const before = useProjectStore.getState();
   render(<CutExchangeControls desktop={desktop}/>);
@@ -1420,6 +1421,41 @@ it.each([
     }
     expect(invoke).toHaveBeenLastCalledWith('finish_selective_aaf', {token: 'stage'});
     expect(useProjectStore.getState()).toBe(before);
+  } finally {vi.unstubAllGlobals();}
+});
+
+it.each(['fcpxml', 'xmeml'])('requires fresh approval when changing the %s gain mode', schema => {
+  vi.stubGlobal('AudioBuffer', RecallBuffer);
+  try {
+    const before = selectiveFolder(true, 2, true);
+    selectFormat(schema);
+    optIn();
+    const gain = () => screen.getByRole('checkbox', {name: 'otio.editableXmlGain'});
+    expect(gain()).not.toBeChecked();
+    expect(screen.getByText(/otio.render.track/)).toBeVisible();
+    fireEvent.click(includeRecordings());
+    fireEvent.click(gain());
+    expect(gain()).toBeChecked();
+    expect(includeRecordings()).not.toBeChecked();
+    expect(button('otio.portableRenderSave')).toBeDisabled();
+    expect(screen.getByText('otio.portableEditableXml')).toBeVisible();
+    expect(screen.queryByText(/otio.render.track/)).toBeNull();
+    saveText.mockResolvedValue(undefined);
+    fireEvent.click(button('otio.report'));
+    const report = JSON.parse(saveText.mock.calls[0][0]);
+    expect(report.portableDelivery.xmlGain).toBe('editable');
+    expect(report.audioProcessing.renders.gainAutomation).toMatchObject([
+      {track: 1, keyframes: 4, splits: schema === 'fcpxml' ? 0 : 1},
+    ]);
+    fireEvent.click(includeRecordings());
+    fireEvent.click(gain());
+    expect(includeRecordings()).not.toBeChecked();
+    expect(screen.getByText(/otio.render.track/)).toBeVisible();
+    selectFormat('Clip.1');
+    optIn();
+    expect(screen.queryByText('otio.editableXmlGain')).toBeNull();
+    expect(useProjectStore.getState()).toBe(before);
+    expect(invoke).not.toHaveBeenCalled();
   } finally {vi.unstubAllGlobals();}
 });
 

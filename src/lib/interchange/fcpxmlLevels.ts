@@ -1,11 +1,14 @@
+import type {GainPoint} from '../../types/audio';
 import type {CutAudio, CutItem} from './model';
-import {validCutAudio} from './audioLevels';
+import {validCutAudio, validCutMix} from './audioLevels';
 import {fcpxTime, parseFcpxTime} from './fcpxmlTime';
 import {children} from './xmlPreflight';
 
 type Warn = (en: string, de: string) => void;
 type Fail = (en: string, de: string) => never;
 const epsilon = 1e-9;
+type Volume = CutAudio & {keys?: GainPoint[]};
+const keyRange = (gain: number) => gain > 10 ** (-96 / 20) && gain <= 10 ** (12 / 20);
 
 function checkRange(db: number, warn: Warn) {
   if (db <= -96 || db > 12) warn(
@@ -26,7 +29,7 @@ function nonlinear(side: string, warn: Warn) {
 // A missing type defaults to easeIn or easeOut. The amount is in dB.
 // https://developer.apple.com/documentation/professional-video-applications/adjust-volume
 export function readFcpxVolume(volume: Element, duration: number, charge: (el: Element) => void,
-                               warn: Warn, fail: Fail): CutAudio | undefined {
+                               warn: Warn, fail: Fail, local?: number): Volume | undefined {
   function invalid(): never {
     return fail('Invalid clip gain or fade.', 'Ungültiger Clip-Pegel oder ungültige Blende.');
   }
@@ -45,22 +48,50 @@ export function readFcpxVolume(volume: Element, duration: number, charge: (el: E
   if (params.length > 1 || (params.length && params[0].tagName !== 'param')) invalid();
   const param = params[0];
   let fadeInDuration = 0, fadeOutDuration = 0;
+  let keys: GainPoint[] | undefined;
   if (param && param.getAttribute('enabled') !== '0') {
     charge(param);
     if ((param.hasAttribute('enabled') && param.getAttribute('enabled') !== '1') ||
         !param.getAttribute('name')) invalid();
     const parts = children(param);
-    if ((param.getAttribute('key') ?? param.getAttribute('name')) !== 'amount' ||
-        parts.some(child => !['fadeIn', 'fadeOut'].includes(child.tagName))) {
+    function unsupported() {
       warn('Keyframed or unsupported clip volume and its fades are omitted. Check the audio level.',
         'Animierter oder nicht unterstützter Clip-Pegel und zugehörige Blenden entfallen. Lautstärke prüfen.');
-      return;
+      return undefined;
     }
+    if ((param.getAttribute('key') ?? param.getAttribute('name')) !== 'amount') return unsupported();
+    // FCPXML 1.10 param order: optional fade edges, then keyframeAnimation.
+    // curve defaults to smooth, even when the interpolation is linear.
+    // Never substitute the static amount for an unsupported animation.
+    const animation = parts.at(-1)?.tagName === 'keyframeAnimation' ? parts.pop() : undefined;
+    if (parts.some(child => !['fadeIn', 'fadeOut'].includes(child.tagName))) return unsupported();
     const value = param.getAttribute('value');
     if (value !== null) {
       const given = amount(value);
       if (initial !== null && given !== gain) invalid();
       gain = given;
+    }
+    if (animation) {
+      charge(animation);
+      if (animation.childElementCount > 10000) invalid();
+      if (local === undefined || animation.childElementCount < 2 || animation.hasAttributes() ||
+          [...volume.attributes].some(a => a.name !== 'amount') ||
+          [...param.attributes].some(a => !['name', 'key', 'value', 'enabled'].includes(a.name))) return unsupported();
+      keys = [];
+      for (const key of children(animation)) {
+        if (key.tagName !== 'keyframe' || key.firstElementChild || key.getAttribute('curve') !== 'linear' ||
+            (key.getAttribute('interp') ?? 'linear') !== 'linear' ||
+            [...key.attributes].some(a => !['time', 'value', 'curve', 'interp'].includes(a.name))) return unsupported();
+        let clock: number;
+        try { clock = parseFcpxTime(key.getAttribute('time') ?? ''); }
+        catch { return invalid(); }
+        const time = clock - local, value = amount(key.getAttribute('value') ?? '');
+        if (Math.abs(clock) > 7 * 86400 || (keys.length && time <= keys.at(-1)!.time)) invalid();
+        if (!keyRange(value)) return unsupported();
+        keys.push({time, value});
+      }
+      // Animation takes precedence over fallback amount/value.
+      gain = 1;
     }
     if (parts.length > 2 || (parts.length === 2 &&
         (parts[0].tagName !== 'fadeIn' || parts[1].tagName !== 'fadeOut'))) invalid();
@@ -84,14 +115,38 @@ export function readFcpxVolume(volume: Element, duration: number, charge: (el: E
     overlapping(warn);
     fadeInDuration = fadeOutDuration = 0;
   }
-  return {gain, fadeInDuration, fadeOutDuration, fadeInCurve: 'linear', fadeOutCurve: 'linear'};
+  return {gain, fadeInDuration, fadeOutDuration, fadeInCurve: 'linear', fadeOutCurve: 'linear', keys};
 }
 
 // A compound can expose only the middle of a child. Never restart a ramp
 // at a new cut or stretch one to fill the shortened clip.
-export function trimFcpxVolume(cut: CutItem, volume: CutAudio | undefined, left: number, right: number,
+export function trimFcpxVolume(cut: CutItem, volume: Volume | undefined, left: number, right: number,
                                inherited: number, muted: boolean, warn: Warn, fail: Fail) {
-  const gain = muted ? 0 : (volume?.gain ?? 1) * inherited;
+  let gain = muted ? 0 : (volume?.gain ?? 1) * inherited;
+  if (volume?.keys && !muted) {
+    // Source-time keys can extend beyond both cuts, especially through a
+    // trimmed compound. Preserve slopes at the boundaries on the new clock.
+    const end = left + cut.duration;
+    const keys = volume.keys;
+    const point = (time: number, value: number) => ({time: cut.startTime + (time - left), value: value * inherited});
+    function boundary(time: number) {
+      // A key before the in point has a negative local time and still
+      // controls the slope. Do not normalize it as a project point.
+      const i = keys.findIndex(p => p.time >= time - epsilon);
+      if (i < 0) return point(time, keys.at(-1)!.value);
+      const a = keys[i - 1], b = keys[i];
+      if (!a || b.time <= time + epsilon) return point(time, b.value);
+      return point(time, a.value + (b.value - a.value) * (time - a.time) / (b.time - a.time));
+    }
+    cut.xmlGain = [
+      boundary(left),
+      ...keys.filter(k => k.time > left + epsilon && k.time < end - epsilon).map(k => point(k.time, k.value)),
+      boundary(end),
+    ];
+    if (!validCutMix({volume: 1, automation: cut.xmlGain}) || cut.xmlGain.some(p => p.value <= 0))
+      fail('Invalid combined gain keyframes.', 'Ungültige kombinierte Pegel-Keyframes.');
+    gain = 1;
+  }
   function retained(seconds = 0, removed: number) {
     if (seconds <= removed) return 0;
     if (removed > epsilon || seconds > cut.duration + epsilon) {
@@ -113,8 +168,10 @@ export function trimFcpxVolume(cut: CutItem, volume: CutAudio | undefined, left:
 
 export function writeFcpxVolume(clip: CutItem, channels: number | undefined, hz: number, start: number,
                                 warn: Warn, fail: Fail) {
-  const {audio} = clip;
-  if (!audio) return {adjustment: '', component: ''};
+  const {xmlGain} = clip;
+  if (!clip.audio && !xmlGain) return {adjustment: '', component: ''};
+  const audio: CutAudio = clip.audio ?? {gain: 1, fadeInDuration: 0, fadeOutDuration: 0,
+    fadeInCurve: 'linear', fadeOutCurve: 'linear'};
   if (!validCutAudio(audio, clip.duration)) {
     fail('Invalid clip gain or fade.', 'Ungültiger Clip-Pegel oder ungültige Blende.');
   }
@@ -145,11 +202,29 @@ export function writeFcpxVolume(clip: CutItem, channels: number | undefined, hz:
     if (duration === '0s') fail('Clip fade is too short.', 'Clip-Blende ist zu kurz.');
     fades += `<${side} type="linear" duration="${duration}"/>`;
   }
+  const decibels = (db: number) => db.toFixed(14).replace(/\.?0+$/, '') + 'dB';
+  if (xmlGain) {
+    const invalid = () => fail('Invalid clip gain keyframes.', 'Ungültige Clip-Pegel-Keyframes.');
+    if (audio.gain !== 1 || !validCutMix({volume: 1, automation: xmlGain}) || xmlGain.length < 2 ||
+        Math.abs(xmlGain[0].time - clip.startTime) > epsilon ||
+        Math.abs(xmlGain.at(-1)!.time - clip.startTime - clip.duration) > epsilon) invalid();
+    let previous = -Infinity;
+    const keys = xmlGain.map(p => {
+      if (!keyRange(p.value) || p.curve === 'step' || p.shapeReview) invalid();
+      const time = fcpxTime(start + (p.time - clip.startTime), hz);
+      const clock = parseFcpxTime(time);
+      if (clock <= previous || clock > 7 * 86400) invalid();
+      previous = clock;
+      const value = decibels(20 * Math.log10(p.value));
+      return `<keyframe time="${time}" value="${value}" interp="linear" curve="linear"/>`;
+    });
+    return {adjustment: `<adjust-volume><param name="amount">${fades}<keyframeAnimation>` +
+      keys.join('') + '</keyframeAnimation></param></adjust-volume>', component};
+  }
   const db = audio.gain === 0 ? 0 : 20 * Math.log10(audio.gain);
   checkRange(db, warn);
-  const value = db.toFixed(14).replace(/\.?0+$/, '');
   const adjustment = fades || db !== 0
-    ? `<adjust-volume amount="${value}dB"` + (fades ? `><param name="amount">${fades}</param></adjust-volume>` : '/>')
+    ? `<adjust-volume amount="${decibels(db)}"` + (fades ? `><param name="amount">${fades}</param></adjust-volume>` : '/>')
     : '';
   return {adjustment, component};
 }

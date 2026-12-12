@@ -45,7 +45,7 @@ pub(super) struct Pair {
 impl Portable {
     pub(super) fn stage(self, output: PathBuf) -> Result<Stage> {
         check(
-            (2..=1024).contains(&self.waves.len())
+            (1..=1024).contains(&self.waves.len())
                 && self.timeline.len() <= LIMIT
                 && self.originals.len() <= LIMIT
                 && self.history.len() <= MAX_HISTORY,
@@ -103,6 +103,32 @@ impl Portable {
         let (originals, dry) = bind(&self.originals)?;
         check(wet.union(&dry).count() == waves.len())?;
         let history: History = serde_json::from_str(&self.history)?;
+        // A keyed edit may need only one original WAV and no renders.
+        // Keep the two locator sets identical in that case. Key counts in
+        // the history are logical, before xmeml stereo duplication.
+        if history.items.is_empty() {
+            check(!history.gain_automation.is_empty() && wet == dry)?;
+        }
+        if self.format == Format::Otio {
+            check(history.gain_automation.is_empty())?;
+        } else {
+            let mut tracks = HashSet::new();
+            let mut total = 0;
+            let mut physical = 0;
+            let copies = if self.format == Format::Xmeml { 2 } else { 1 };
+            for lane in &history.gain_automation {
+                check(
+                    lane.track > 0
+                        && tracks.insert(lane.track)
+                        && (2..=20000).contains(&lane.keyframes)
+                        && (lane.keyframes..=copies * lane.keyframes).contains(&lane.physical_keys),
+                )?;
+                total += lane.keyframes;
+                physical += lane.physical_keys;
+                check(total <= 20000)?;
+            }
+            check(key_count(&timeline)? == physical && key_count(&originals)? == 0)?;
+        }
         let padding = validate_renders(history, &waves, &wet, &dry, self.format)?;
         let extension = match self.format {
             Format::Fcpxml => "fcpxml",
@@ -119,6 +145,22 @@ impl Portable {
     }
 }
 
+// Count real elements, never occurrences in labels. The frontend reopens
+// the reviewed XML and checks each clock and gain before starting a transfer.
+fn key_count(xml: &[u8]) -> Result<usize> {
+    let mut reader = Reader::from_reader(xml);
+    let mut count = 0;
+    loop {
+        match reader.read_event().map_err(|_| invalid())? {
+            Event::Start(tag) | Event::Empty(tag) if tag.name().as_ref() == b"keyframe" => {
+                count += 1
+            }
+            Event::Eof => return Ok(count),
+            _ => (),
+        }
+    }
+}
+
 fn validate_renders(
     history: History,
     waves: &[Wave],
@@ -129,7 +171,11 @@ fn validate_renders(
     let mut prints: HashSet<_> = wet.difference(dry).copied().collect();
     let mut inputs: HashSet<_> = dry.difference(wet).copied().collect();
     let mut padding = HashMap::new();
-    check(history.version == 1 && !prints.is_empty() && history.items.len() == prints.len())?;
+    check(
+        history.version == 1
+            && (8000..=192000).contains(&history.sample_rate)
+            && history.items.len() == prints.len(),
+    )?;
     let hz = f64::from(history.sample_rate);
     for item in history.items {
         let n = number(&item.file)?;
