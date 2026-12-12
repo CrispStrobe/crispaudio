@@ -31,7 +31,9 @@ def render(cli, source, clock, offset, consumed, length, reject=False):
     opts.write_text(json.dumps(settings), encoding='utf-8')
     out = source.parent / f'{source.stem}-{consumed}-{length}{"-wrong" if reject else ""}.mp4'
     result = subprocess.run([cli, '--backend', 'ffmpeg', 'retime-media', '--input', source,
-                             '--output', out, '--settings', opts], check=not reject, stderr=subprocess.PIPE)
+                             '--output', out, '--settings', opts], stderr=subprocess.PIPE)
+    if result.returncode and not reject:
+        raise AssertionError((source, clock, consumed, length, result.stderr))
     if reject:
         if not result.returncode or b'constant-rate' not in result.stderr or out.exists():
             raise AssertionError((source, clock, result.stderr, out.exists()))

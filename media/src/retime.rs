@@ -159,7 +159,10 @@ fn check_picture_render(doc: &serde_json::Value, count: usize, rate: (u32, u32))
             return Ok(());
         }
     }
-    Err("Incomplete OTIO picture render".into())
+    Err(format!(
+        "Incomplete OTIO picture render, expected {count} frames at {}/{} fps from PTS zero, got {}",
+        rate.0, rate.1, doc["streams"]
+    ))
 }
 
 /// A plain setpts/fps chain can collapse several frames to one timestamp.
@@ -224,8 +227,17 @@ fn otio_picture(path: &str, stage: &Path, settings: &Settings) -> Result<()> {
             "-an",
             "-vf",
             &filter,
-            "-r",
-            &fps,
+            // The filter has already chosen every frame and its exact PTS.
+            // Avoid a second conversion at the muxer and use an integral
+            // number of ticks per frame for both track and edit list.
+            "-fps_mode",
+            "passthrough",
+            "-video_track_timescale",
+            &num.to_string(),
+            "-movie_timescale",
+            &num.to_string(),
+            "-bf",
+            "0",
             "-frames:v",
             &output_frames.to_string(),
             "-c:v",
