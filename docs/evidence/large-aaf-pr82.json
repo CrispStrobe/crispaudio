@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-12",
+  "profile": [
+    "IX-06f.5",
+    "IX-06f.6",
+    "IX-06f.7"
+  ],
+  "job": "https://github.com/CrispStrobe/crispaudio/actions/runs/48968231804/job/150612832170",
+  "pr": 82,
+  "head": "fe003ff9e6fc6eba36b0bfb9d9597bd463f23367",
+  "base": "5c6d91c040fc16b19ac3ba4c201c49d3e8c4cbb8",
+  "checkout": "478f5971ce7208f824ce389b4b7994fa50d1c814",
+  "check": "scripts/verify-large-aaf.py",
+  "runs": [
+    {
+      "step": 14,
+      "options": [
+        "--rf64",
+        "--link"
+      ],
+      "result": {
+        "aafBytes": 4299599872,
+        "pcmBytes": 4294991871,
+        "sha256BySize": {
+          "4294991871": "3b77339b7c83221f4e1d991acda4fdf21da7e54f8e8447748755409dd1ec8508"
+        },
+        "addressSpaceMiB": 128,
+        "seconds": {
+          "writeAndVerify": 25.128,
+          "cfb": 4.148,
+          "pyaaf2": 4.983,
+          "craft": 4.391,
+          "extractAndHash": 61.896
+        },
+        "cfb": {
+          "sectors": 1049706,
+          "fatSectors": 1026,
+          "difatSectors": 1,
+          "directorySectors": 55,
+          "rangeLockSid": 524286,
+          "lockFatOffset": 2494456,
+          "firstPcmSid": {
+            "4294991871": 1123
+          }
+        },
+        "negativeControls": [
+          "range-lock FAT",
+          "incoming lock pointer",
+          "range-lock contents",
+          "duplicate FAT reference",
+          "missing DIFAT extension",
+          "PCM substitution",
+          "RF64 RIFF size",
+          "RF64 data size",
+          "RF64 frame count",
+          "private sample"
+        ],
+        "originalIdentity": {
+          "sha256": "116469a5f93789796aa7700b4a6e6de1bb6a1bd96803efa5564e1b6bdee1c105",
+          "bits": 24
+        },
+        "browser": {
+          "scanned": 4294991871,
+          "maxSlice": 393216,
+          "projectCharacters": 1103
+        }
+      }
+    },
+    {
+      "step": 15,
+      "options": [
+        "--eight-gib",
+        "--link"
+      ],
+      "result": {
+        "aafBytes": 8598761472,
+        "pcmBytes": 8589934592,
+        "sha256BySize": {
+          "2147479548": "1b7021eb93fda924cfe6f3e9704922f63a60c175a91f489b61e96a1f0fd07331",
+          "3221225484": "395a0279ad60686ed45856f7c481abe73ae468fd91544687b88c4de5a0de9d50",
+          "3221229560": "c2fced4291d9a10b7e70a423175ee8b5e84f3a57c7580f1ae6aee1d4df4bb6db"
+        },
+        "addressSpaceMiB": 128,
+        "seconds": {
+          "writeAndVerify": 52.928,
+          "cfb": 10.624,
+          "pyaaf2": 9.902,
+          "craft": 8.727,
+          "extractAndHash": 140.88
+        },
+        "cfb": {
+          "sectors": 2099306,
+          "fatSectors": 2051,
+          "difatSectors": 2,
+          "directorySectors": 57,
+          "rangeLockSid": 524286,
+          "lockFatOffset": 2506744,
+          "firstPcmSid": {
+            "2147479548": 1575019,
+            "3221225484": 788586,
+            "3221229560": 2152
+          }
+        },
+        "negativeControls": [
+          "range-lock FAT",
+          "incoming lock pointer",
+          "range-lock contents",
+          "duplicate FAT reference",
+          "missing DIFAT extension",
+          "PCM substitution"
+        ],
+        "browser": {
+          "scanned": 8589934592,
+          "maxSlice": 1048576,
+          "projectCharacters": 2734
+        }
+      }
+    }
+  ]
+}

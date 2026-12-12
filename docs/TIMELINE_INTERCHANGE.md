@@ -474,7 +474,7 @@ stable. Run IX-12 for each format as it becomes available.
   WAVs. Selection of left, right or both channels in separate tracks
   also works for trimmed external WAVs. The publication check compares
   the reopened composition and every PCM byte. The comparison matrix
-  above covers the supported profile. OMF 2 remains separate and open.
+  above covers the supported profile. For OMF 2 see IX-06g.1 below.
 - **IX-06d · Native consolidation** — [Desktop package workflow](DELIVERY.md#trimmed-aaf-packages)
   writes a linked AAF and one integer PCM WAV per cut. The preview
   freezes the explicit source selections, destination and handle windows.
@@ -502,6 +502,12 @@ stable. Run IX-12 for each format as it becomes available.
   The largest [linked return](evidence/large-selective-aaf.json) scanned
   4,831,838,165 PCM bytes in slices of at most 1 MiB.
   Browser and desktop memory use still require device qualification.
+
+- **IX-06g.1 · OMF 2 writer checks** — A [separate reader](OMF_QUALIFICATION.md)
+  checks the pinned Craft writer against original linked and embedded
+  PCM24 fixtures. The sound slot keeps one-sample edits and the timecode
+  slot rounds to 30 frames. Test workstation relinking, channel layout
+  and independent returns before implementing OMF import or export.
 
 ### IX-07 — Premiere project import
 

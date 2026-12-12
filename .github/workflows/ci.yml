@@ -135,6 +135,8 @@ jobs:
       - run: python3 scripts/test-native-aaf.py aaf/target/debug/examples/exchange
       - run: python3 scripts/test-embedded-aaf.py aaf/target/debug/examples/exchange
       - run: python3 scripts/verify-craft-aaf.py --native aaf/target/debug/examples/exchange
+      - name: Read original OMF 2 fixtures and detect one-sample changes
+        run: python3 scripts/verify-omf.py media/target-cli/craft-aaf/debug/crispaudio-craft-qualification
 
   media-cli:
     name: Media CLI integration

@@ -127,7 +127,7 @@ fn preview(input: &str, output: Option<&Path>) -> Result<()> {
 }
 
 // Author a separate PCMDescriptor composition without translating any input AAF.
-fn author(path: Option<&str>, hz: u32, channels: u32) -> Result<Vec<u8>> {
+fn author(path: Option<&str>, hz: u32, channels: u32, omf: bool) -> Result<Vec<u8>> {
     if !matches!(hz, 44100 | 48000) || !matches!(channels, 1 | 2) {
         return Err("Expected 44.1 or 48 kHz, mono or stereo".into());
     }
@@ -209,14 +209,22 @@ fn author(path: Option<&str>, hz: u32, channels: u32) -> Result<Vec<u8>> {
         small_sectors: channels == 1,
         identity: Identity {
             company: "CrispAudio",
-            product: "AAF comparison",
+            product: if omf {
+                "OMF comparison"
+            } else {
+                "AAF comparison"
+            },
             version: "1",
             platform: "Test",
             product_id: *b"CrispAudio-probe",
         },
     };
     let mut report = Report::default();
-    let data = aaf::write(&doc, &options, &mut report)?;
+    let data = if omf {
+        craft_aaf::omf::write(&doc, &options.identity, &mut report)?
+    } else {
+        aaf::write(&doc, &options, &mut report)?
+    };
     if report.has_warnings() {
         return Err(report.to_string().into());
     }
@@ -240,17 +248,29 @@ fn main() -> Result<()> {
         [action, input] if action == "stream" => {
             preview(input, None)?;
         }
-        [action, output, media, hz, channels] if action == "write" => {
-            let bytes = author(Some(media), hz.parse()?, channels.parse()?)?;
+        [action, output, media, hz, channels]
+            if matches!(action.as_str(), "write" | "omf-write") =>
+        {
+            let bytes = author(
+                Some(media),
+                hz.parse()?,
+                channels.parse()?,
+                action.starts_with("omf-"),
+            )?;
             fs::File::create_new(output)?.write_all(&bytes)?;
         }
-        [action, output, hz, channels] if action == "embed" => {
-            let bytes = author(None, hz.parse()?, channels.parse()?)?;
+        [action, output, hz, channels] if matches!(action.as_str(), "embed" | "omf-embed") => {
+            let bytes = author(
+                None,
+                hz.parse()?,
+                channels.parse()?,
+                action.starts_with("omf-"),
+            )?;
             fs::File::create_new(output)?.write_all(&bytes)?;
         }
         _ => {
             return Err(
-                "Use read AAF, preview AAF DIR, stream AAF, write AAF OFFLINE_WAV_PATH HZ CHANNELS or embed AAF HZ CHANNELS".into(),
+                "Use read AAF, preview AAF DIR, stream AAF, write AAF OFFLINE_WAV_PATH HZ CHANNELS or embed AAF HZ CHANNELS. Use omf-write or omf-embed for OMF 2".into(),
             );
         }
     }

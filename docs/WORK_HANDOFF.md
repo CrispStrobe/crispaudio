@@ -1,5 +1,13 @@
 # Engineering checkpoint and remaining work
 
+### 12 December 2026 · OMF 2 test files
+
+- Repeat the [OMF 2 checks](OMF_QUALIFICATION.md) when changing the Craft
+  revision. Import the linked and embedded files separately in a DAW.
+  Check the gap and final one-sample cut, compare each channel with the
+  reference WAV and record any timecode padding. Retain an independent
+  return for the next reader comparison. Application support remains open.
+
 ### 12 December 2026 · OTIO picture speed
 
 - Keep [the generated camera and microphone](OTIO_PICTURE_SPEED.md#repeat-the-synchronization-check)
@@ -48,8 +56,9 @@
   [compare-levels.py](../scripts/compare-levels.py). Record actual key
   edits and the returned XML. Keep the rendered default pending IX-03a.
 - The [8 GiB extraction](AAF_LIBRARY_EVALUATION.md#streaming-large-sessions)
-  passed on #80. Repeat [IX-06f.6](../aaf/README.md) with `--rf64 --link`
-  to exercise a single larger recording. After changes to source binding,
+  and [single RF64 take](../aaf/README.md) passed the [#82 large-file job](https://github.com/CrispStrobe/crispaudio/actions/runs/48968231804/job/150612832170).
+  Repeat both after storage changes and compare the [recorded hashes](evidence/large-aaf-pr82.json).
+  After changes to source binding,
   repeat the EN/DE browser re-export and verify rejection of altered PCM.
   On a sandboxed Mac, reselect a renamed original, cancel during the
   fingerprint scan, then retry. Confirm publication after a drive move.
