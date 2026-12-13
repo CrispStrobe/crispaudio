@@ -196,5 +196,7 @@
     "Processor repeated peak PSS was lower in both candidate observations; utility repeated PSS overlaps the baseline.",
     "No general throughput improvement or browser memory ceiling is established.",
     "Forced GC is diagnostic only; further sustained replay/release and actual Mac helper/Wry qualification remain open."
-  ]
+  ],
+  "publishedEquivalentCommit": "bb772d7adab466b11aa22710254095802943860a",
+  "candidateCommitScope": "candidateCommit is the local measurement commit; its production source content is identical to publishedEquivalentCommit. Raw measurement identities are preserved."
 }

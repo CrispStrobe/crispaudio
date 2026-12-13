@@ -2768,7 +2768,7 @@ See the [binding ownership contract](contracts/SOURCE_EDITING.md#owned-pcm-durin
 [Measurements](SOURCE_REPLAY_MEASUREMENTS.md#owned-pcm-checkpoint--13-december-2026)
 archive two matching near-limit runs per revision and the full 16-profile candidate
 matrix. All profile output hashes match the prior full baseline matrix with the
-same production/harness hashes; fresh near-limit runs also agree. The candidate
+same baseline production/harness hashes; fresh near-limit runs also agree. The candidate
 passes 32 replays, 24 actual cancellations and complete six-process coverage across
 120 phases, with unchanged retained inputs and no remaining owned files.
 
@@ -2784,7 +2784,8 @@ all four rate/channel combinations, with zero reference error, Apply/Undo/Redo,
 portable reopen, unchanged originals/siblings and cancellation/failure cleanup.
 Utility and mask tests cover exact samples, ownership rejection and aborts; filter
 tests cover joined selections, direct input copying and active-render settlement.
-The production frontend build and lint pass. External-effect IPC is synthetic;
+All **3,425 frontend tests in 324 files**, the production frontend build and lint
+pass. External-effect IPC is synthetic;
 actual AU/VST3, Wry/WebKit, signed/mobile and physical checks remain separate.
 
 Next measure sustained replay/release beyond two passes and remaining

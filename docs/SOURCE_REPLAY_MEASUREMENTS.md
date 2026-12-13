@@ -31,7 +31,10 @@ The [summary](evidence/source-replay-owned/summary.json) retains two independent
 [recordings](evidence/source-replay-owned/candidate-repeat.json), and the
 [full candidate matrix](evidence/source-replay-owned/candidate-matrix.json).
 They use Linux Chromium **158.0.8127.0**, the unchanged measurement harness and
-clean production at baseline `cb8adda` and candidate `3b8214e`.
+clean production at baseline `cb8adda` and local candidate `3b8214e`.
+The measured candidate source content is identical to published
+[`bb772d7`](https://github.com/CrispStrobe/crispaudio/commit/bb772d7adab466b11aa22710254095802943860a);
+the reports preserve the original local measurement identity.
 Only the local executable path is redacted in these archived reports; numerical
 observations, content hashes and process coverage remain unchanged.
 
@@ -78,7 +81,8 @@ The [processor browser exercise](evidence/source-replay-owned/processor-replay.j
 also passes real Web Audio and worker processing at both rates/channel counts,
 with zero reference error, one Apply/Undo/Redo, portable reopen, retained originals
 and siblings, rejected downstream declipping failure and cancelled-result cleanup.
-External plug-in/Tauri IPC remains synthetic. Sustained replay/release beyond
+All **3,425 frontend tests in 324 files**, ESLint and the production TypeScript/Vite
+build pass locally. External plug-in/Tauri IPC remains synthetic. Sustained replay/release beyond
 these repetitions and actual Mac helper/Wry/device qualification remain open.
 
 ## Initial worker checkpoint
