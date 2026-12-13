@@ -248,8 +248,10 @@ math, saved crops, cancellation and one Apply/Undo retain their contracts.
 [Matching measurements](docs/SOURCE_REPLAY_MEASUREMENTS.md#owned-pcm-checkpoint--13-december-2026)
 compare two near-limit baseline/candidate runs and the full admitted matrix.
 Keep the eight-operation, 30-second profile and existing allocation formulas.
-**Next:** measure sustained replay/release and remaining encode/decode/transfer
-pauses, then actual Mac helpers/Wry before any profile expansion. Continue the
+**Next:** qualify [sustained replay/release](docs/SOURCE_REPLAY_MEASUREMENTS.md#sustained-replay-and-release-qualification)
+with the extended hosted measurement harness and inspect remaining encode/decode/transfer
+pauses, then actual Mac helpers/Wry before any profile expansion. The sustained
+protocol is not itself evidence of a completed memory qualification. Continue the
 accepted workstation phases. [Current handoff](docs/WORK_HANDOFF.md#owned-pcm-during-replay--13-december-2026-checkpoint).
 
 **12 December 2026 — Owned ordinary effect previews** completes the next source
