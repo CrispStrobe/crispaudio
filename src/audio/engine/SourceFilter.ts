@@ -47,19 +47,30 @@ export async function renderSourceFilter(channels:Float32Array[],ranges:SampleRa
   if(performance.now()>=deadline){await new Promise<void>(resolve=>setTimeout(resolve,0));deadline=performance.now()+8;}
   signal.throwIfAborted();
  };
- const pcm=indices.map(()=>new Float32Array(frames));
+ for(const index of indices){
+  const input=channels[index];
+  for(const range of selected)for(let from=range.start;from<range.end;from+=chunk){
+   const end=Math.min(range.end,from+chunk);
+   for(let i=from;i<end;i++)if(!Number.isFinite(input[i]))throw new Error('sourceEditor.invalidPcm');
+   await checkpoint();
+  }
+ }
+ signal.throwIfAborted();
+ // Fill Web Audio's input directly. Keeping another concatenated PCM copy
+ // across startRendering would retain a full selected window unnecessarily.
+ // Validate first so bad samples never allocate an offline context or graph.
+ const ctx=new OfflineAudioContext(indices.length,frames,rate),buffer=ctx.createBuffer(indices.length,frames,rate);
  for(let index=0;index<indices.length;index++){
   const input=channels[indices[index]];let offset=0;
   for(const range of selected)for(let from=range.start;from<range.end;from+=chunk){
    const end=Math.min(range.end,from+chunk);
-   for(let i=from;i<end;i++)if(!Number.isFinite(input[i]))throw new Error('sourceEditor.invalidPcm');
-   pcm[index].set(input.subarray(from,end),offset);offset+=end-from;await checkpoint();
+   buffer.copyToChannel(input.subarray(from,end) as Float32Array<ArrayBuffer>,index,offset);offset+=end-from;await checkpoint();
   }
  }
  signal.throwIfAborted();
- const ctx=new OfflineAudioContext(pcm.length,frames,rate),buffer=ctx.createBuffer(pcm.length,frames,rate),source=ctx.createBufferSource(),graph=createSourceFilter(ctx,ctx.destination,settings);
- pcm.forEach((c,i)=>buffer.copyToChannel(c as Float32Array<ArrayBuffer>,i));source.buffer=buffer;source.connect(graph.input);source.start();
+ const source=ctx.createBufferSource(),graph=createSourceFilter(ctx,ctx.destination,settings);
  try{
+  source.buffer=buffer;source.connect(graph.input);source.start();
   const output=await ctx.startRendering();signal.throwIfAborted();
   const result=channels.map(c=>new Float32Array(c.length));
   for(let ch=0;ch<channels.length;ch++)for(let from=0;from<channels[ch].length;from+=chunk){

@@ -240,6 +240,18 @@ on 19 October: native acceptance → source FX → long sessions → monitoring/
 → sessions/delivery → restoration/recorded-audio timing. Each phase has concrete
 acceptance criteria; existing partial tools must be extended rather than recreated.
 
+**13 December 2026 — Owned PCM in saved-effect replay** removes duplicate utility
+worker results, concatenated filter staging and the extra plug-in mask output.
+Workers reuse only transferred copies; masks consume fresh helper-owned planes
+after complete validation and alias rejection. Originals, dry gaps, processing
+math, saved crops, cancellation and one Apply/Undo retain their contracts.
+[Matching measurements](docs/SOURCE_REPLAY_MEASUREMENTS.md#owned-pcm-checkpoint--13-december-2026)
+compare two near-limit baseline/candidate runs and the full admitted matrix.
+Keep the eight-operation, 30-second profile and existing allocation formulas.
+**Next:** measure sustained replay/release and remaining encode/decode/transfer
+pauses, then actual Mac helpers/Wry before any profile expansion. Continue the
+accepted workstation phases. [Current handoff](docs/WORK_HANDOFF.md#owned-pcm-during-replay--13-december-2026-checkpoint).
+
 **12 December 2026 — Owned ordinary effect previews** completes the next source
 staging step after 0.13.68. [Rendered previews](docs/SOURCE_EDITING.md#rendered-external-effect-preview)
 use the exact decoded visible window for imported and generated sources. Ordinary
@@ -265,9 +277,9 @@ The [recorded matrix](docs/evidence/source-replay/summary.json) passes all 16
 profiles and 24 cancellations with complete process coverage and unchanged audio.
 It shows faster delivery of utility cancellation requests, with higher repeated
 working sets and slower replay in the matching local comparison.
-**Next:** reduce transient/repeated-replay memory within the current profile;
-use that evidence for separate larger-history and Mac helper/Wry
-qualification; continue the accepted workstation phases. No legacy migration.
+The subsequent owned-PCM checkpoint above removes three transient copies.
+Sustained replay/release, larger-history and Mac helper/Wry qualification remain
+separate work; continue the accepted workstation phases. No legacy migration.
 [Current handoff](docs/WORK_HANDOFF.md#replay-responsiveness-and-memory--13-december-2026-checkpoint).
 
 **13 December 2026 — Chains, filters and restoration in saved-effect replay**

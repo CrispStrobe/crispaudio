@@ -1,7 +1,7 @@
 import {sourcePluginRecallSelection,sourceRecallEffect,SOURCE_PLUGIN_RECALL_BYTES,SOURCE_REPLAY_BASIC,SOURCE_REPLAY_UTILITIES,type SourcePluginRecallPlan,type SourcePluginRecallSelection} from '../../lib/sourcePluginRecall';
 import {runSourceReplayUtility} from '../../lib/runSourceReplayUtility';
 import type {SourceReplayUtilityOperation} from '../../lib/sourceReplayUtility';
-import {maskSourceReplayPcm,sourceReplayPcmShape,validateSourceReplayPcm} from '../../lib/sourceReplayPcm';
+import {maskOwnedSourceReplayPcm,sourceReplayPcmShape,validateSourceReplayPcm} from '../../lib/sourceReplayPcm';
 import {renderSourcePluginPass} from '../engine/SourcePluginWaveform';
 import {renderSourceFilter} from '../engine/SourceFilter';
 import {runSourceRestoration} from '../../lib/runSourceRestoration';
@@ -17,7 +17,7 @@ export async function renderSourcePluginRecall(plan:SourcePluginRecallPlan,recip
  if(!plan.mixed){
   const result=await renderSourcePluginPass({...plan.input,effect:sourceRecallEffect(recipe)},signal,SOURCE_PLUGIN_RECALL_BYTES);signal.throwIfAborted();
   const edited={...recipe,latency:result.latency};sourceRecallEffect(edited);
-  const pcm=await maskSourceReplayPcm(plan.input.channels,result.pcm,selected,signal);
+  const pcm=await maskOwnedSourceReplayPcm(plan.input.channels,result.pcm,selected,signal);
   await validateSourceReplayPcm(pcm,plan.original.channels,plan.outputFrames,signal);
   if(edited.id!==plan.recipe.id)throw new Error('sourceRecall.format');
   return {pcm,recipe:structuredClone(edited),selection:selected};
@@ -30,7 +30,7 @@ export async function renderSourcePluginRecall(plan:SourcePluginRecallPlan,recip
   if(op.type==='plugin'){
    const saved=index===plan.operationIndex?recipe:op.plugin!,result=await renderSourcePluginPass({channels:pcm,sampleRate:plan.rate,effect:sourceRecallEffect(saved)},signal,SOURCE_PLUGIN_RECALL_BYTES);signal.throwIfAborted();
    if(!Number.isFinite(result.latency)||result.latency<0||result.latency>10)throw new Error('sourceRecall.format');
-   pcm=await maskSourceReplayPcm(pcm,result.pcm,mask,signal);
+   pcm=await maskOwnedSourceReplayPcm(pcm,result.pcm,mask,signal);
    if(index===plan.operationIndex)edited={...recipe,latency:result.latency};
   }else{
    const processor=sourceReplayProcessor(op,pcm,plan.rate,SOURCE_PLUGIN_RECALL_BYTES);

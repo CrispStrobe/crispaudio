@@ -1,4 +1,4 @@
-import type {SampleRange} from './sourceEditing';
+import {sampleRanges,type SampleRange} from './sourceEditing';
 
 export const SOURCE_REPLAY_CHUNK_FRAMES=65536;
 
@@ -30,20 +30,33 @@ export async function validateSourceReplayPcm(pcm:Float32Array[],channels:number
  signal.throwIfAborted();
 }
 
-/** Copy into fresh owned planes, preserving dry gaps and unselected channels.
+/** Consume a fresh owned helper result, restoring dry gaps and unselected
+ * channels in place. Never pass retained previews or source planes as wet PCM.
  * The caller validates the selection against the saved operation window. */
-export async function maskSourceReplayPcm(dry:Float32Array[],wet:Float32Array[],selection:{channel:number;ranges:SampleRange[]},signal:AbortSignal){
+export async function maskOwnedSourceReplayPcm(dry:Float32Array[],wet:Float32Array[],selection:{channel:number;ranges:SampleRange[]},signal:AbortSignal){
+ signal.throwIfAborted();
  const frames=dry[0]?.length??0;
  sourceReplayPcmShape(dry,dry.length,frames);
+ sourceReplayPcmShape(wet,dry.length,frames);
+ const buffers=new Set(dry.map(channel=>channel.buffer));
+ for(const channel of wet){
+  if(!(channel.buffer instanceof ArrayBuffer)||channel.byteOffset!==0||channel.byteLength!==channel.buffer.byteLength||buffers.has(channel.buffer))throw new Error('sourceRecall.format');
+  buffers.add(channel.buffer);
+ }
+ // Validate all wet samples before masking can hide an invalid dry gap or
+ // unselected channel. Cancellation may discard only these consumed planes.
  await validateSourceReplayPcm(wet,dry.length,frames,signal);
- const checkpoint=sourceReplayCheckpoint(signal),pcm=dry.map(c=>new Float32Array(c.length));
- for(let ch=0;ch<pcm.length;ch++){
-  for(let from=0;from<frames;from+=SOURCE_REPLAY_CHUNK_FRAMES){
-   pcm[ch].set(dry[ch].subarray(from,Math.min(frames,from+SOURCE_REPLAY_CHUNK_FRAMES)),from);await checkpoint();
-  }
-  if(selection.channel<0||selection.channel===ch)for(const range of selection.ranges)for(let from=range.start;from<range.end;from+=SOURCE_REPLAY_CHUNK_FRAMES){
-   pcm[ch].set(wet[ch].subarray(from,Math.min(range.end,from+SOURCE_REPLAY_CHUNK_FRAMES)),from);await checkpoint();
+ const checkpoint=sourceReplayCheckpoint(signal),selected=sampleRanges(selection.ranges,frames);
+ for(let ch=0;ch<wet.length;ch++){
+  const ranges=selection.channel<0||selection.channel===ch?selected:[];
+  let from=0;
+  for(let index=0;index<=ranges.length;index++){
+   const end=ranges[index]?.start??frames;
+   for(;from<end;from+=SOURCE_REPLAY_CHUNK_FRAMES){
+    wet[ch].set(dry[ch].subarray(from,Math.min(end,from+SOURCE_REPLAY_CHUNK_FRAMES)),from);await checkpoint();
+   }
+   from=ranges[index]?.end??frames;
   }
  }
- signal.throwIfAborted();return pcm;
+ signal.throwIfAborted();return wet;
 }

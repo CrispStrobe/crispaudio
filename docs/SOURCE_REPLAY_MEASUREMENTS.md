@@ -5,7 +5,87 @@ This checkpoint measures the existing eight-operation, 30-second,
 source-editing math. No native plug-in, Wry, physical-device, signed-build or
 mobile qualification is implied.
 
-## Production change
+## Owned PCM checkpoint — 13 December 2026
+
+This continues the worker checkpoint below by removing three redundant allocations:
+
+- The utility worker reuses its transferred input planes for output. Ordinary
+  source-editor APIs still return copies, and the runner still copies retained
+  input before transfer. Shared math preserves normalization, per-range DC/fades
+  and stereo operations; both stereo samples are read before any write.
+- Filters copy joined selections directly into their Web Audio input buffer in
+  bounded chunks. No separate concatenated PCM window survives across rendering.
+- Plug-in masks consume the fresh owned helper result and restore only dry gaps
+  and unselected channels. Complete finite validation precedes mutation; aliases
+  of dry buffers, repeated wet backing, partial views and shared memory are refused.
+
+Each removed full 30-second stereo window at 48 kHz is **11,520,000 bytes** of
+explicit allocation. Filter scratch depends on the selected frames and channels.
+This accounting is separate from browser working sets. All existing admission
+formulas, the eight-operation limit and processing/cancellation rules remain.
+
+The [summary](evidence/source-replay-owned/summary.json) retains two independent
+[baseline](evidence/source-replay-owned/baseline.json)
+[recordings](evidence/source-replay-owned/baseline-repeat.json), two matching
+[candidate](evidence/source-replay-owned/candidate.json)
+[recordings](evidence/source-replay-owned/candidate-repeat.json), and the
+[full candidate matrix](evidence/source-replay-owned/candidate-matrix.json).
+They use Linux Chromium **158.0.8127.0**, the unchanged measurement harness and
+clean production at baseline `cb8adda` and local candidate `3b8214e`.
+The measured candidate source content is identical to published
+[`bb772d7`](https://github.com/CrispStrobe/crispaudio/commit/bb772d7adab466b11aa22710254095802943860a);
+the reports preserve the original local measurement identity.
+Only the local executable path is redacted in these archived reports; numerical
+observations, content hashes and process coverage remain unchanged.
+
+The ranges below contain **two observations per revision**, for eight operations
+at 48-kHz stereo over a 30-second first window:
+
+| Observation | Baseline | Owned PCM candidate |
+| --- | ---: | ---: |
+| Utility repeated-replay peak PSS | 475.7–476.7 MiB | 466.4–479.6 MiB |
+| Processor repeated-replay peak PSS | 449.0–540.7 MiB | 410.4–431.5 MiB |
+| Utility first replay elapsed | 2.461–2.907 s | 1.623–2.598 s |
+| Utility repeat elapsed | 1.963–2.308 s | 1.829–1.968 s |
+| Processor first replay elapsed | 2.272–2.547 s | 3.125–4.222 s |
+| Processor repeat elapsed | 2.490–2.682 s | 2.272–3.772 s |
+| Utility reference-release ending PSS | 372.1–373.5 MiB | 347.5–361.1 MiB |
+| Processor reference-release ending PSS | 432.6–442.0 MiB | 415.4–431.5 MiB |
+
+Processor repeated working sets were lower in these recordings. Utility repeated
+peak ranges overlap, and the highest candidate observation is above baseline.
+Processor first replay was slower; repeat timing also varied. These observations
+do not establish a general memory reduction or throughput improvement. The
+specific redundant allocations are removed, while browser collection timing and
+other retained/transient allocations continue to affect the totals.
+
+The full matrix passes **16 profiles, 32 successful replay executions and 24
+actual AbortError cancellations**. Every profile preserves retained originals and
+derivatives, repeats identical output and releases all owned transactions/helper
+files. All output-channel SHA-256 values match the previous
+[full baseline matrix](evidence/source-replay/current-matrix.json), which has the
+same baseline production and harness content hashes; the near-limit profiles also
+match both fresh baseline runs. All **120 phases** have complete live CDP coverage
+of six successfully read Chromium processes.
+
+The matrix observes **467.5 MiB maximum PSS / 671.6 MiB summed RSS**, with a
+**197.8 ms** maximum sampling gap. These are sampled values, not ceilings.
+The largest first/repeat heartbeat interval is **210.5 ms**. Utility cancellation
+request delay is **0–0.2 ms**, with **0.1–1.5 ms** settlement after the request.
+Processor timer cancellation takes **6.1–284.7 ms** to settle, retaining the
+existing active-OfflineAudioContext obligation. Restoration worker cancellation
+settles in **0.1–1.1 ms**. Reference-release ending PSS spans **203.9–401.3 MiB**;
+the separate forced-GC diagnostic spans **194.9–306.7 MiB**.
+
+The [processor browser exercise](evidence/source-replay-owned/processor-replay.json)
+also passes real Web Audio and worker processing at both rates/channel counts,
+with zero reference error, one Apply/Undo/Redo, portable reopen, retained originals
+and siblings, rejected downstream declipping failure and cancelled-result cleanup.
+All **3,425 frontend tests in 324 files**, ESLint and the production TypeScript/Vite
+build pass locally. External plug-in/Tauri IPC remains synthetic. Sustained replay/release beyond
+these repetitions and actual Mac helper/Wry/device qualification remain open.
+
+## Initial worker checkpoint
 
 Normalization, silence, DC removal, fades and channel utilities previously ran
 synchronously inside ordered replay. Each complete stage, and the final result,
@@ -30,7 +110,7 @@ file cleanup; cancelling a utility does not change those obligations. Apply,
 source offsets, other recipes, siblings, originals and one Undo/Redo retain the
 existing contract.
 
-## Recorded checkpoint — 13 December 2026
+## Initial worker measurements — 13 December 2026
 
 The [summary](evidence/source-replay/summary.json) and raw
 [baseline](evidence/source-replay/baseline.json),
@@ -179,8 +259,9 @@ coverage checks instead. Neither correction changes the production source math.
 ## Remaining qualification
 
 Record the same profile on actual Mac helpers and Wry/WebKit, then qualify
-broader histories separately. Investigate transient copies and repeated-replay
-working sets within the current profile before admitting more history. Long-file streaming, larger operation counts,
+broader histories separately. Measure sustained replay/release beyond two passes
+and investigate remaining encode/decode/transfer pauses and browser working sets
+within the current profile before admitting more history. Long-file streaming, larger operation counts,
 other rates/channels and Native recall remain outside this checkpoint. Keep the
 current bounds until platform-specific working-set and interaction measurements
 justify changing them.

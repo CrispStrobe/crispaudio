@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {runSourceReplayUtility} from '../../../src/lib/runSourceReplayUtility';
-import {processSourceReplayUtility,type SourceReplayUtilityOperation,type SourceReplayUtilityRequest} from '../../../src/lib/sourceReplayUtility';
+import {processSourceReplayUtility,processOwnedSourceReplayUtility,type SourceReplayUtilityOperation,type SourceReplayUtilityRequest} from '../../../src/lib/sourceReplayUtility';
 
 class FakeWorker {
  static all:FakeWorker[]=[];
@@ -28,7 +28,9 @@ it('transfers owned inputs and runs real utility math without detaching original
  // Node's structuredClone returns its own realm's typed arrays; a real browser
  // worker receives arrays in the worker's realm. Rebind the test-only delivery.
  transferred.channels=transferred.channels.map(plane=>new Float32Array(plane));
- const processed=processSourceReplayUtility(transferred);
+ const owned=transferred.channels.map(plane=>plane.buffer),processed=processOwnedSourceReplayUtility(transferred);
+ expect(processed.map(plane=>plane.buffer)).toEqual(owned);
+ processed.forEach((plane,ch)=>expect(plane).toBe(transferred.channels[ch]));
  expect(posted.channels.every(plane=>plane.byteLength===0)).toBe(true);
  expect(request.channels.map(plane=>[...plane])).toEqual([[1,2,3,4],[4,3,2,1]]);
  worker.onmessage!({data:{channels:processed}});

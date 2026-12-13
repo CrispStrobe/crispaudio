@@ -1,5 +1,19 @@
 # Engineering checkpoint and remaining work
 
+### 13 December 2026 · Owned PCM during replay
+
+- Saved-effect replay removes duplicate worker results, concatenated filter input
+  staging and a separate plug-in mask output. Read the
+  [checkpoint](#owned-pcm-during-replay--13-december-2026-checkpoint)
+  before changing exclusive PCM ownership, masks or filter copies.
+- [Matching measurements](SOURCE_REPLAY_MEASUREMENTS.md#owned-pcm-checkpoint--13-december-2026)
+  retain two baseline/candidate runs and the full admitted matrix. PCM hashes,
+  process coverage, retained originals and temporary ownership are checked.
+  Browser collection timing still affects observed working sets.
+- Keep eight operations and 30 seconds. Next measure sustained replay/release and
+  remaining encode/decode/transfer pauses, followed by actual Mac helpers/Wry and
+  separately justified admission. Continue the accepted workstation phases.
+
 ### 13 December 2026 · Replay responsiveness and memory
 
 - Basic audio and channel utilities now run in disposable workers. Copies and
@@ -14,8 +28,8 @@
   ceiling or actual Mac helper/Wry/device performance.
 - Keep eight operations and 30 seconds until a separately measured expansion.
   Utility cancellation scheduling improves, but the matching local comparison
-  has higher repeated working sets and slower throughput. Investigate transient
-  copies and repeated-replay memory within the current profile next.
+  has higher repeated working sets and slower throughput. The subsequent owned-PCM
+  checkpoint above removes redundant copies; sustained replay/release remains open.
   Continue the accepted Native and workstation phases with original assets intact.
 
 ### 13 December 2026 · Built-in processors in saved-effect replay
@@ -440,8 +454,9 @@ adds modern FCPXML documents and bundle manifest selection. The new
 is ready for vendor checks. Keep that evidence separate from local results.
 
 Audio engine checkpoint updated 2026-12-13. This is the entry point for a fresh agent.
-Current source checkpoint: [replay responsiveness and memory](#replay-responsiveness-and-memory--13-december-2026-checkpoint)
-after [built-in processor replay](#built-in-processors-in-ordered-replay--13-december-2026-checkpoint),
+Current source checkpoint: [owned PCM during replay](#owned-pcm-during-replay--13-december-2026-checkpoint)
+after [replay responsiveness and memory](#replay-responsiveness-and-memory--13-december-2026-checkpoint),
+[built-in processor replay](#built-in-processors-in-ordered-replay--13-december-2026-checkpoint),
 [owned ordinary effect previews](#owned-ordinary-effect-previews--12-december-2026-checkpoint)
 and [owned Source Editor Apply, 0.13.68](#owned-source-editor-apply--01368-checkpoint).
 [CrispASR audio tools](#crispasr-audio-tools--checkpoint-after-01368) retain their
@@ -2727,6 +2742,56 @@ the production source was unchanged while correcting those measurements.
 Keep separate actual Mac helper/Wry qualification and any proposed
 window/count expansion; do not infer them from successful software CI.
 
+
+## Owned PCM during replay — 13 December 2026 checkpoint
+
+This continues the responsiveness checkpoint without changing the package version
+or admission. Three copies are removed: the utility worker's result window, the
+filter's concatenated input scratch and the plug-in mask's output window. At the
+largest measured 48-kHz stereo, 30-second window, each full copy is 11,520,000 bytes;
+this is explicit allocation accounting, not a process-memory guarantee.
+
+Ordinary utility APIs remain nonmutating. Their shared kernels use an owned path
+only inside the replay worker after checking complete, distinct transferred planes.
+The runner still copies retained sources before transfer. Read both stereo samples
+before changing either destination and preserve all normalization/DC/fade math.
+Filter input is filled directly in bounded chunks after validation; an active
+OfflineAudioContext still settles before cancelled output is discarded.
+
+`maskOwnedSourceReplayPcm` consumes only the fresh helper output. Before mutation,
+reject any dry-buffer alias, repeated wet backing, offset/partial view or shared
+memory and validate every wet sample. Restore only dry gaps/unselected channels.
+Cancellation can discard partially masked owned output but cannot alter retained
+sources. The final stage/Apply, coordinate, recipe, sibling and Undo rules remain.
+See the [binding ownership contract](contracts/SOURCE_EDITING.md#owned-pcm-during-replay--13-december-2026).
+
+[Measurements](SOURCE_REPLAY_MEASUREMENTS.md#owned-pcm-checkpoint--13-december-2026)
+archive two matching near-limit runs per revision and the full 16-profile candidate
+matrix. All profile output hashes match the prior full baseline matrix with the
+same baseline production/harness hashes; fresh near-limit runs also agree. The candidate
+passes 32 replays, 24 actual cancellations and complete six-process coverage across
+120 phases, with unchanged retained inputs and no remaining owned files.
+
+Processor repeated PSS is 410.4–431.5 MiB versus 449.0–540.7 MiB in the two fresh
+baseline observations. Utility repeated PSS overlaps: 466.4–479.6 versus
+475.7–476.7 MiB. Processor first replay is slower, so claim the specific removed
+allocations and scoped measurements, not general memory or throughput improvement.
+The separate matrix peaks at 467.5 MiB PSS with 197.8 ms maximum sampling gaps;
+it is not a bound. Keep the eight-operation/30-second profile and budget formulas.
+
+The [browser exercise](evidence/source-replay-owned/processor-replay.json) passes
+all four rate/channel combinations, with zero reference error, Apply/Undo/Redo,
+portable reopen, unchanged originals/siblings and cancellation/failure cleanup.
+Utility and mask tests cover exact samples, ownership rejection and aborts; filter
+tests cover joined selections, direct input copying and active-render settlement.
+All **3,425 frontend tests in 324 files**, the production frontend build and lint
+pass. External-effect IPC is synthetic;
+actual AU/VST3, Wry/WebKit, signed/mobile and physical checks remain separate.
+
+Next measure sustained replay/release beyond two passes and remaining
+encode/decode/transfer pauses within the current profile. Qualify actual Mac helpers
+and Wry, then justify any larger history/window separately. Continue the accepted
+Native and workstation phases with original assets intact.
 
 ## CrispASR audio tools — checkpoint after 0.13.68
 
