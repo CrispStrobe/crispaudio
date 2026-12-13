@@ -210,3 +210,35 @@ signal and current-generation check; recheck after each await before stopping a
 replacement owner or allocating PCM. Keep existing original, sibling, mask and
 one-Undo semantics. Actual Mac helper/Wry/device/signed/mobile checks stay separate
 from simulated browser/IPC qualification.
+
+## Built-in processors in ordered replay — 13 December 2026
+
+Admit current-format `chain`, `filter`, `dehum`, `spectral` and `declip` operations
+within the existing mixed-history limits. Validate every operation before running
+any helper: exact known payload keys, finite saved values, valid version-1 chain
+stages and the active processor's normal range/context limits. Do not synthesize
+missing settings or silently ignore conflicting recipes. Restoration stores seven
+numeric UI settings; apply semantic limits to the active kind, since inactive
+settings can legitimately be outside another kind's valid range.
+
+Use the ordinary `renderSourceFilter` path for filters and chains. It joins selected
+ranges, starts a fresh zero-lookahead graph and scatters once into a copy of the
+saved window. Full-window filtering followed by a mask is a different operation
+and must not replace this behavior. Preserve chain order and stage bypass states.
+Use `runSourceRestoration` on the full saved window so de-hum's two-second context,
+spectral overlap and declipping neighbours remain available before a later crop.
+Keep output dimensions and all unselected samples/channels intact.
+
+Check cancellation and exact finite PCM after every stage. A restoration worker is
+terminated on abort; an already rendering OfflineAudioContext must settle before
+its nodes can be disconnected, and its cancelled result must never reach the next
+processor or publication. Propagate `restoration.noPeaks` for the whole replay if
+an upstream edit removes suitable clipping plateaus. Do not skip the declipper,
+change its saved threshold or publish a partial history.
+
+Keep eight operations, a 30-second first window, 44.1/48-kHz mono/stereo and the
+256 MiB PCM estimate. The estimate covers explicit sequential PCM/spectral scratch
+allocations; it does not measure total process memory, retained source buffers,
+garbage-collector retention or graph/plug-in internals. Larger windows/history
+counts and Native recall require separate qualification. The existing final
+protect-before-publication transaction remains the only Apply/Undo publication.

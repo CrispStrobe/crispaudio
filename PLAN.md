@@ -251,9 +251,22 @@ cancellation. The 256 MiB staging-file bound is separate from peak RAM.
 [Owned-pass tests](tests/unit/audio/SourcePluginPreview.test.ts) and the
 [browser exercise](scripts/test-source-plugin-staging.mjs) cover software behavior;
 real Mac helpers, Wry grants and physical/signed/mobile acceptance remain open.
-**Next:** broaden current-format ordered replay to chains/filters/restoration with
-processor-specific history and memory evidence; then continue the accepted phases.
-No legacy migration. [Current handoff](docs/WORK_HANDOFF.md#owned-ordinary-effect-previews--12-december-2026-checkpoint).
+The following checkpoint adds the next processor replay slice.
+
+**13 December 2026 — Chains, filters and restoration in saved-effect replay**
+admits current-format built-in chains, filters, de-hum, spectral attenuation and
+short-peak declipping around an editable external effect. Every saved processor
+and parameter payload is validated before helpers run. Filters retain their
+joined-selection history; restoration keeps full-window context before later
+crops. Failed or cancelled stages discard the whole replay, including a downstream
+declipping stage whose saved threshold no longer finds suitable peaks. Apply keeps
+the unedited recipes, originals, siblings and one Undo/Redo through portable reopen.
+The eight-operation, 30-second, mono/stereo 44.1/48-kHz profile remains unchanged.
+Real Web Audio and worker checks complement simulated external-effect IPC; actual
+Mac plug-in/Wry/device acceptance remains separate.
+**Next:** measure larger-history memory/responsiveness before extending admission,
+then continue the accepted Native and workstation phases. No legacy migration.
+[Current handoff](docs/WORK_HANDOFF.md#built-in-processors-in-ordered-replay--13-december-2026-checkpoint).
 
 0.13.68 makes **ordinary Source Editor Apply transactional** across built-in,
 restoration, chain and external-effect drafts. New files are protected before one

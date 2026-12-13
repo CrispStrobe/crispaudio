@@ -4,6 +4,7 @@ import type {NativeSourceInput} from '../audio/engine/NativeSourceAudition';
 import {sampleRanges,type SampleRange} from './sourceEditing';
 import {validateSourceJournalClipAudio} from './sourceEditJournal';
 import {validNativeEffects} from './nativeEffects';
+import {sourceReplayProcessor} from './sourceReplayProcessors';
 
 export const SOURCE_PLUGIN_RECALL_BYTES=256*1024*1024;
 export const SOURCE_REPLAY_BASIC=new Set<string>(['normalize','silence','dc','fade']);
@@ -16,11 +17,12 @@ export function sourceRecallEffect(recipe:PluginRecipe):NativeEffect{
  const effect:NativeEffect={instanceId:'source-recall',pluginId:recipe.id,name:recipe.name,format:recipe.id.startsWith('vst3:')?'VST3':'AU',enabled:true,bypass:false,parameters:{...recipe.parameters},state:recipe.state};
  if(!validNativeEffects([effect])||!Number.isFinite(recipe.latency)||recipe.latency<0||recipe.latency>10)fail('format');return effect;
 }
-function validReplayOperation(op:SourceEditOperation,channels:number){
- if(op.type==='plugin'){if(op.chain||op.parameters)fail('unsupported');sourceRecallEffect(op.plugin!);return;}
- if(!SOURCE_REPLAY_BASIC.has(op.type)&&!SOURCE_REPLAY_UTILITIES.has(op.type)||op.plugin||op.chain||op.parameters&&Object.keys(op.parameters).length)fail('unsupported');
+function validReplayOperation(op:SourceEditOperation,channels:Float32Array[],rate:number){
+ if(op.type==='plugin'){if(op.chain!==undefined||op.parameters!==undefined)fail('unsupported');sourceRecallEffect(op.plugin!);return;}
  if(!Number.isFinite(op.targetDb)||op.targetDb< -60||op.targetDb>0)fail('format');
- if(SOURCE_REPLAY_UTILITIES.has(op.type)&&op.type!=='invert'&&(channels!==2||op.channel!==-1))fail('format');
+ if(sourceReplayProcessor(op,channels,rate,SOURCE_PLUGIN_RECALL_BYTES))return;
+ if(!SOURCE_REPLAY_BASIC.has(op.type)&&!SOURCE_REPLAY_UTILITIES.has(op.type)||op.plugin!==undefined||op.chain!==undefined||op.parameters!==undefined&&(!op.parameters||typeof op.parameters!=='object'||Array.isArray(op.parameters)||Object.keys(op.parameters).length))fail('unsupported');
+ if(SOURCE_REPLAY_UTILITIES.has(op.type)&&op.type!=='invert'&&(channels.length!==2||op.channel!==-1))fail('format');
 }
 /** Each operation processes its entire saved window before the next crop.
  * Display/audition use the final derivative; mask fields use the chosen window. */
@@ -44,7 +46,10 @@ export function sourcePluginRecallPlan(snapshot:RecallState,clipId:string,operat
  if(!Number.isInteger(op.channel)||op.channel< -1||op.channel>=source.channels||!Array.isArray(op.ranges)||!op.ranges.length||op.ranges.length>64||op.ranges.some(r=>!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end<=r.start||r.end>frames))fail('bounds');
  if(mixed){
   if(edit.operations.length>8||firstWindow.frames/rate>30||firstWindow.frames*source.channels*4*(edit.operations.length+8)+rate*source.channels*4*20+65536>SOURCE_PLUGIN_RECALL_BYTES)fail('replayLimited');
-  edit.operations.forEach(operation=>validReplayOperation(operation,source.channels));
+  edit.operations.forEach(operation=>{
+   const window=operation.window!,channels=Array.from({length:original.channels},(_,ch)=>original.buffer.getChannelData(ch).subarray(window.start,window.start+window.frames));
+   validReplayOperation(operation,channels,rate);
+  });
  }
  const effect=sourceRecallEffect(recipe),input:NativeSourceInput={channels:Array.from({length:original.channels},(_,ch)=>original.buffer.getChannelData(ch).subarray(targetWindow.start,targetWindow.start+frames)),sampleRate:rate,effect};
  try{sourcePluginWaveformPlan(input,SOURCE_PLUGIN_RECALL_BYTES);}catch{fail('limited');}

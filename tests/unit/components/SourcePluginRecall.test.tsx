@@ -6,9 +6,11 @@ import {useUIStore} from '../../../src/stores/uiStore';
 import {recallFixture} from '../../fixtures/sourcePluginRecall';
 import {TimelineEngineContext} from '../../../src/components/timeline/timelineEngineContext';
 import type {TimelineEngine} from '../../../src/audio/engine/TimelineEngine';
-const mocks=vi.hoisted(()=>({job:vi.fn(),pass:vi.fn(),commit:vi.fn(),stop:vi.fn(),draw:vi.fn()}));
+const mocks=vi.hoisted(()=>({job:vi.fn(),pass:vi.fn(),commit:vi.fn(),stop:vi.fn(),draw:vi.fn(),filter:vi.fn(),restoration:vi.fn()}));
 vi.mock('../../../src/lib/mediaJob',()=>({mediaJob:mocks.job}));
 vi.mock('../../../src/audio/engine/SourcePluginWaveform',async original=>({...await original<object>(),renderSourcePluginPass:mocks.pass}));
+vi.mock('../../../src/audio/engine/SourceFilter',async original=>({...await original<object>(),renderSourceFilter:mocks.filter}));
+vi.mock('../../../src/lib/runSourceRestoration',()=>({runSourceRestoration:mocks.restoration}));
 vi.mock('../../../src/audio/plugins/SourcePluginRecallCommit',()=>({commitSourcePluginRecall:mocks.commit}));
 vi.mock('../../../src/audio/engine/NativeSourceOwner',()=>({nativeSourceOwner:{stop:mocks.stop}}));
 vi.mock('../../../src/hooks/useAudioEngine',()=>({useAudioEngine:()=>({getContext:()=>{throw new Error('Audio access forbidden in control fixture');},resume:vi.fn(),masterGain:{}})}));
@@ -22,6 +24,7 @@ const change=(value:number)=>fireEvent.change(screen.getByRole('spinbutton',{nam
 function deferred<T>(){let resolve!:(value:T)=>void;return {promise:new Promise<T>(done=>{resolve=done;}),resolve:(value:T)=>resolve(value)};}
 beforeEach(()=>{
  vi.clearAllMocks();useProjectStore.setState(recallFixture().state);useProjectStore.temporal.getState().clear();useUIStore.setState({timelineRecording:false});mocks.job.mockResolvedValue(info);mocks.stop.mockResolvedValue(undefined);mocks.draw.mockResolvedValue(undefined);mocks.commit.mockResolvedValue(undefined);mocks.pass.mockImplementation(async input=>({pcm:input.channels.map((c:Float32Array)=>Float32Array.from(c,v=>v*.25)),latency:.002}));
+ mocks.filter.mockImplementation(async channels=>channels.map((c:Float32Array)=>new Float32Array(c)));mocks.restoration.mockImplementation(async channels=>({channels:channels.map((c:Float32Array)=>new Float32Array(c)),repaired:1,skipped:0,peak:.5}));
 });
 afterEach(cleanup);
 it('restores the saved plug-in state/parameters without rendering or editing the arrangement',async()=>{
@@ -93,4 +96,31 @@ it('keeps epoch invalidation sticky across an operation switch and a same-batch 
 });
 it('cancels the complete multi-effect render on unmount and never starts a downstream helper',async()=>{
  const {replayFixture}=await import('../../fixtures/sourcePluginReplay');useProjectStore.setState(replayFixture().state);const gate=deferred<{pcm:Float32Array[];latency:number}>();mocks.pass.mockReturnValue(gate.promise);const view=mount();await screen.findByRole('spinbutton',{name:'Gain'});renderPreview();await waitFor(()=>expect(mocks.pass).toHaveBeenCalledOnce());const [input,signal]=mocks.pass.mock.calls[0];view.unmount();expect(signal.aborted).toBe(true);await act(async()=>gate.resolve({pcm:input.channels,latency:0}));expect(mocks.pass).toHaveBeenCalledOnce();expect(mocks.commit).not.toHaveBeenCalled();
+});
+
+async function processorHistory(kind='dehum'){
+ const {replayFixture}=await import('../../fixtures/sourcePluginReplay'),{DEFAULT_RESTORATION}=await import('../../../src/lib/sourceRestoration'),f=replayFixture();
+ f.operations[0]={...f.operations[0],type:'chain',chain:{version:1,stages:[{id:'level',kind:'gain',enabled:true,value:-6}]}};
+ const {kind:unused,...parameters}=DEFAULT_RESTORATION;void unused;
+ f.operations[2]={...f.operations[2],type:kind,ranges:[{start:0,end:4000}],parameters};
+ useProjectStore.setState(f.state);return f;
+}
+it('opens and applies an effect in a chain/restoration history without changing the saved processor recipes',async()=>{
+ const f=await processorHistory();mount();await screen.findByRole('spinbutton',{name:'Gain'});change(.75);renderPreview();await screen.findByRole('button',{name:'sourceEditor.apply'});
+ expect(mocks.filter).toHaveBeenCalledOnce();expect(mocks.restoration).toHaveBeenCalledOnce();expect(mocks.pass).toHaveBeenCalledTimes(2);
+ fireEvent.click(screen.getByRole('button',{name:'sourceEditor.apply'}));await waitFor(()=>expect(mocks.commit).toHaveBeenCalledOnce());const [plan,prepared]=mocks.commit.mock.calls[0];
+ expect(plan.operations[0]).toEqual(f.operations[0]);expect(plan.operations[2]).toEqual(f.operations[2]);expect(prepared.recipe.parameters.gain).toBe(.75);expect(prepared.pcm[0]).toHaveLength(4800);
+});
+it('reports a downstream declipper with no suitable peaks without offering Apply or changing the project',async()=>{
+ const f=await processorHistory('declip');mocks.restoration.mockRejectedValueOnce(new Error('restoration.noPeaks'));mount();await screen.findByRole('spinbutton',{name:'Gain'});renderPreview();
+ await screen.findByText('restoration.noPeaks');expect(mocks.pass).toHaveBeenCalledOnce();expect(screen.queryByRole('button',{name:'sourceEditor.apply'})).toBeNull();expect(mocks.commit).not.toHaveBeenCalled();expect(useProjectStore.getState().project).toBe(f.state.project);
+});
+it('cancels an upstream offline graph and discards its late result before invoking a helper',async()=>{
+ await processorHistory();const gate=deferred<Float32Array[]>();mocks.filter.mockReturnValueOnce(gate.promise);mount();await screen.findByRole('spinbutton',{name:'Gain'});renderPreview();await waitFor(()=>expect(mocks.filter).toHaveBeenCalledOnce());
+ const [channels,,,,,signal]=mocks.filter.mock.calls[0];fireEvent.click(screen.getByRole('button',{name:'common.cancel'}));expect(signal.aborted).toBe(true);await act(async()=>gate.resolve(channels));
+ expect(mocks.pass).not.toHaveBeenCalled();expect(mocks.restoration).not.toHaveBeenCalled();expect(screen.queryByRole('button',{name:'sourceEditor.apply'})).toBeNull();expect(mocks.commit).not.toHaveBeenCalled();
+});
+it('aborts pending restoration on close and rejects the late worker response without starting the next effect',async()=>{
+ await processorHistory();const gate=deferred<{channels:Float32Array[];repaired:number;skipped:number;peak:number}>();mocks.restoration.mockReturnValueOnce(gate.promise);const view=mount();await screen.findByRole('spinbutton',{name:'Gain'});renderPreview();await waitFor(()=>expect(mocks.restoration).toHaveBeenCalledOnce());
+ const [channels,,,,,signal]=mocks.restoration.mock.calls[0];view.unmount();expect(signal.aborted).toBe(true);await act(async()=>gate.resolve({channels,repaired:1,skipped:0,peak:.5}));expect(mocks.pass).toHaveBeenCalledOnce();expect(mocks.commit).not.toHaveBeenCalled();
 });

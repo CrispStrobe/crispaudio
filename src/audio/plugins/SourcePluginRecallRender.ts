@@ -1,7 +1,10 @@
-import {prepareSourcePluginRecall,prepareReplayedSourcePluginRecall,sourcePluginRecallSelection,sourceRecallEffect,SOURCE_PLUGIN_RECALL_BYTES,SOURCE_REPLAY_BASIC,type SourcePluginRecallPlan,type SourcePluginRecallSelection} from '../../lib/sourcePluginRecall';
+import {prepareSourcePluginRecall,prepareReplayedSourcePluginRecall,sourcePluginRecallSelection,sourceRecallEffect,SOURCE_PLUGIN_RECALL_BYTES,SOURCE_REPLAY_BASIC,SOURCE_REPLAY_UTILITIES,type SourcePluginRecallPlan,type SourcePluginRecallSelection} from '../../lib/sourcePluginRecall';
 import {processSource,type SourceOperation} from '../../lib/sourceEditing';
 import {processSourceUtility,type SourceUtility} from '../../lib/sourceRepair';
 import {renderSourcePluginPass} from '../engine/SourcePluginWaveform';
+import {renderSourceFilter} from '../engine/SourceFilter';
+import {runSourceRestoration} from '../../lib/runSourceRestoration';
+import {sourceReplayProcessor} from '../../lib/sourceReplayProcessors';
 import type {PluginRecipe} from '../../types/audio';
 
 /** Fresh original-based ordered replay. Never use a prior preview/output or a
@@ -26,7 +29,19 @@ export async function renderSourcePluginRecall(plan:SourcePluginRecallPlan,recip
     if(mask.channel<0||mask.channel===ch)for(const range of mask.ranges)next[ch].set(result.pcm[ch].subarray(range.start,range.end),range.start);
    }
    pcm=next;if(index===plan.operationIndex)edited={...recipe,latency:result.latency};
-  }else pcm=SOURCE_REPLAY_BASIC.has(op.type)?processSource(pcm,op.ranges,op.type as SourceOperation,op.channel,op.targetDb,Math.round(plan.rate*.005)):processSourceUtility(pcm,op.ranges,op.type as SourceUtility,op.channel,plan.rate);
+  }else{
+   const processor=sourceReplayProcessor(op,pcm,plan.rate,SOURCE_PLUGIN_RECALL_BYTES);
+   if(processor?.kind==='filter')pcm=await renderSourceFilter(pcm,op.ranges,op.channel,plan.rate,processor.settings,signal,SOURCE_PLUGIN_RECALL_BYTES);
+   else if(processor?.kind==='restoration')pcm=(await runSourceRestoration(pcm,op.ranges,plan.rate,op.channel,processor.settings,signal)).channels;
+   else if(SOURCE_REPLAY_BASIC.has(op.type))pcm=processSource(pcm,op.ranges,op.type as SourceOperation,op.channel,op.targetDb,Math.round(plan.rate*.005));
+   else if(SOURCE_REPLAY_UTILITIES.has(op.type))pcm=processSourceUtility(pcm,op.ranges,op.type as SourceUtility,op.channel,plan.rate);
+   else throw new Error('sourceRecall.unsupported');
+  }
+  // A cancelled or malformed worker/offline reply must not reach a later
+  // plug-in, nor be repaired by a later crop or utility before publication.
+  signal.throwIfAborted();
+  if(pcm.length!==plan.original.channels||pcm.some(c=>!(c instanceof Float32Array)||c.length!==window.frames))throw new Error('sourceRecall.format');
+  for(const channel of pcm)for(const value of channel)if(!Number.isFinite(value))throw new Error('sourceRecall.format');
   // Bound a synchronous utility stage to the admitted 30-second window, and
   // yield between stages so close/project/recording cancellation can run.
   await new Promise(resolve=>setTimeout(resolve,0));signal.throwIfAborted();

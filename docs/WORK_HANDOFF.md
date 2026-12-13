@@ -1,5 +1,21 @@
 # Engineering checkpoint and remaining work
 
+### 13 December 2026 · Built-in processors in saved-effect replay
+
+- **Edit saved effect** now accepts verified current-format chains, filters,
+  de-hum, spectral attenuation and short-peak declipping alongside external
+  effects and the existing utility operations. Read the
+  [checkpoint](#built-in-processors-in-ordered-replay--13-december-2026-checkpoint)
+  before changing replay admission or processing order.
+- Repeat [the browser exercise](../scripts/test-source-processor-replay.mjs)
+  after edits to graph history, worker context, crop coordinates, persistence or
+  cancellation. It uses real Web Audio and restoration workers with synthetic
+  external-effect IPC. Qualify actual Mac helpers, Wry grants and listening
+  separately.
+- Next source work is measured larger-history memory/responsiveness, then
+  additional processor/Native admission and the accepted workstation phases.
+  Keep the existing limits until measurements justify a separate expansion.
+
 ### 12 December 2026 · Owned ordinary source-effect previews
 
 - Ordinary external-effect previews now stage the decoded visible clip and share
@@ -10,9 +26,9 @@
 - Repeat the [browser staging exercise](../scripts/test-source-plugin-staging.mjs)
   for generated and file-associated audio, trims/masks, held owner close and stale
   helper replies. Check real Mac helpers and Wry file permissions separately.
-- Next source work is current-format chain/filter/restoration replay and measured
-  larger-history working sets. Keep physical/signed/mobile acceptance separate;
-  legacy migration remains out of scope.
+- The 13 December checkpoint above adds current-format chain/filter/restoration
+  replay. Larger-history working sets remain open. Keep physical/signed/mobile
+  acceptance separate; legacy migration remains out of scope.
 
 ### 12 December 2026 · Reverse speeds and explicit picture interpretation
 
@@ -405,9 +421,10 @@ adds modern FCPXML documents and bundle manifest selection. The new
 [editor return exercise](TIMELINE_INTERCHANGE.md#editor-return-exercise)
 is ready for vendor checks. Keep that evidence separate from local results.
 
-Audio engine checkpoint updated 2026-12-12. This is the entry point for a fresh agent.
-Current source checkpoint: [owned ordinary effect previews](#owned-ordinary-effect-previews--12-december-2026-checkpoint)
-after [owned Source Editor Apply, 0.13.68](#owned-source-editor-apply--01368-checkpoint).
+Audio engine checkpoint updated 2026-12-13. This is the entry point for a fresh agent.
+Current source checkpoint: [built-in processor replay](#built-in-processors-in-ordered-replay--13-december-2026-checkpoint)
+after [owned ordinary effect previews](#owned-ordinary-effect-previews--12-december-2026-checkpoint)
+and [owned Source Editor Apply, 0.13.68](#owned-source-editor-apply--01368-checkpoint).
 [CrispASR audio tools](#crispasr-audio-tools--checkpoint-after-01368) retain their
 separate pending lanes. The active product
 roadmap is [PLAN.md](../PLAN.md); the broader accepted scope is
@@ -424,10 +441,10 @@ assets must remain protected. Existing rejection of unverifiable histories remai
 valid. Do not equate format simplification with permission to delete media.
 This decision supersedes migration proposals in historical checkpoint notes.
 
-Ordinary Apply publication is implemented in 0.13.68, and the December checkpoint
-adds **owned ordinary external-effect preview staging**. Next broaden current-format
-ordered replay to chains, filters and restoration with processor-specific validation
-and measured larger-history costs, then continue the accepted workstation roadmap.
+Ordinary Apply publication is implemented in 0.13.68, and the December checkpoints
+add **owned ordinary external-effect preview staging** and **current-format ordered
+chain/filter/restoration replay**. Measure larger-history costs before broadening
+admission, then continue the accepted workstation roadmap.
 CrispASR audio-tool lanes C1–C10 below remain independent.
 
 ## Start here
@@ -2580,6 +2597,63 @@ Next, in order:
    known-preview cleanup remain open; retained and unknown assets are never cache.
 4. Complete physical/signed/mobile checks in their stated environments. Preserve
    installed sessions and pending recording checks. Do not add legacy migrations.
+
+
+## Built-in processors in ordered replay — 13 December 2026 checkpoint
+
+This continues the next step recorded after owned ordinary preview staging,
+without changing the package version. **Edit saved effect** now accepts verified
+current-format histories containing built-in chains, filters, de-hum, spectral
+attenuation and short-peak declipping around external effects. Basic/channel
+utilities keep their existing behavior. The compact saved-effect selector still
+changes only the chosen external recipe and mask.
+
+`sourceReplayProcessors.ts` validates the complete saved parameter payload and
+each operation's existing processor limits before any helper starts. Filters use
+three saved numeric fields; restoration keeps all seven numeric UI fields and
+validates the active kind. Chain order, stage values and bypass states are exact.
+Unknown, missing, nonfinite or conflicting fields cannot silently gain admission.
+No legacy migration or reconstruction is introduced.
+
+`SourcePluginRecallRender` uses the ordinary `renderSourceFilter` path, including
+joined selected ranges and fresh graph history. Restoration runs through the
+existing dedicated worker with full-window context. Crops happen only between
+saved windows. Every stage must return finite PCM of the exact channel/frame
+dimensions before later processing. Changing an upstream effect can make the
+saved declipper return `restoration.noPeaks`; that discards the whole replay and
+leaves the project unchanged. Other recipes, masks, originals, siblings and source
+offsets remain intact through the final owned Apply and one Undo/Redo.
+
+Cancellation terminates restoration workers. An already rendering
+OfflineAudioContext settles before disconnecting its nodes; its cancelled output
+cannot start another processor or publish. Keep this distinction when describing
+responsiveness. The unchanged admission is eight operations, a 30-second first
+window and 44.1/48-kHz mono/stereo within a 256 MiB explicit PCM estimate. The
+estimate covers sequential PCM and spectral scratch arrays, not total process
+memory, retained sources, garbage collection or graph/plug-in internals.
+
+Verification entry points:
+
+- [Admission tests](../tests/unit/lib/sourceReplayProcessors.test.ts) exercise all
+  five processor types at both rates and channel counts, strict settings, active
+  parameter limits and accumulated de-hum context before helpers run.
+- [Ordered processing tests](../tests/unit/audio/SourcePluginRecallProcessors.test.ts)
+  cover context before crops, selected channels/ranges, repeatability, no-peaks
+  failure, cancellation and malformed results outside later cropped regions.
+- [Source editor controls](../tests/unit/components/SourcePluginRecall.test.tsx)
+  cover opening the new histories, Apply coordination, error messages and late
+  graph/worker replies after Cancel or close.
+- [Browser exercise](../scripts/test-source-processor-replay.mjs), included in
+  Editorial interchange CI, uses real Web Audio graphs, restoration/codec workers,
+  the project store, one Undo/Redo and portable reopen. Its separate graph reference
+  distinguishes full-window history and joined ranges from incorrect early crops
+  or per-range resets. External-effect/Tauri IPC is synthetic with actual temporary
+  WAVs; this is a model workflow, not React/native DSP/Wry/device acceptance.
+
+Next: measure larger-history memory and responsiveness before increasing the
+window/count limits. Manual click repair, model-based processors, additional
+formats and Native recall require their own admission work. Continue the accepted
+workstation phases and actual Mac helper, Wry, physical/signed/mobile checks.
 
 
 ## CrispASR audio tools — checkpoint after 0.13.68
