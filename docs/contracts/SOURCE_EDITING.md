@@ -269,3 +269,22 @@ Keep the existing selection, output-copy, cancellation and graph-settlement rule
 All replay admission and allocation formulas remain conservative and unchanged.
 Fewer explicit copies do not establish a total-memory ceiling or qualify larger
 histories, real helper/Wry behavior or physical devices.
+
+## Owned plug-in return buffers — 13 December 2026
+
+After the owned helper file has passed its WAV header and clock checks,
+`SourcePluginPass` may transfer its complete ordinary `ArrayBuffer` directly to
+`decodeAudioData`. The read response is private to that pass and is not read again
+after decode begins. Copy partial views and shared backing into an exact independent
+buffer; never detach unrelated bytes.
+
+The decoded `AudioBuffer` is private to the pass and is never played or shared.
+Reuse its planes only when each has complete, distinct ordinary backing that does
+not alias any dry channel. Other layouts keep the previous behavior through owned
+copies; do not make a particular browser's backing layout an admission requirement.
+Validate the shape and every decoded sample before any dry-gap restoration, including
+all channels and samples outside the selected interval. Return independent complete
+planes, preserve dry inputs, and restore only the dry prefix/suffix in bounded chunks.
+Validation, fallback copies and masking use the existing cooperative checkpoint;
+cancellation discards disposable output while retaining helper/file ownership until
+cleanup settles. Apply and all preview, snapshot and replay limits stay unchanged.

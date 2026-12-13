@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Reuse owned plug-in return bytes and decoded PCM during source previews,
+  waveform snapshots and saved-effect replay. Copy unusual buffer layouts,
+  validate every decoded sample before restoring dry gaps, and keep originals,
+  cancellation, helper cleanup and all existing admission limits intact.
+
 - Remove redundant PCM copies during saved-effect replay: reuse transferred
   utility buffers, fill filter input directly and apply masks to fresh helper
   outputs. Preserve exact audio, original buffers, cancellation and the existing

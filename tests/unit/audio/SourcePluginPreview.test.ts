@@ -41,6 +41,40 @@ it.each([8000,44100,48000,96000,192000].flatMap(rate=>[1,2].map(channels=>({rate
  expect(mocks.invoke.mock.calls.some(([command])=>['persist_recording','recording_conversion_protect'].includes(command))).toBe(false);
 });
 
+it('consumes owned WAV bytes and returns the private decoded planes without another full-window copy',async()=>{
+ const encoded=wav(),original=current.channels.map(c=>c.slice()),expected=processed.map(c=>c.slice());
+ mocks.read.mockResolvedValue(encoded);
+ mocks.decode.mockImplementation(async(bytes:ArrayBuffer)=>{
+  expect(bytes).toBe(encoded.buffer);
+  expect(new Uint8Array(bytes)).toEqual(wav());
+  // Match decodeAudioData's transfer semantics, rather than only testing
+  // argument identity against a decoder mock that never detaches anything.
+  structuredClone(bytes,{transfer:[bytes]});
+  return audio(processed,current.sampleRate);
+ });
+ const result=await renderSourcePluginPreview(current,new AbortController().signal);
+ expect(encoded.byteLength).toBe(0);expect(result.pcm).toEqual(expected);
+ result.pcm.forEach((plane,ch)=>{expect(plane).toBe(processed[ch]);expect(plane.buffer).not.toBe(current.channels[ch].buffer);});
+ expect(current.channels).toEqual(original);
+ expect(mocks.remove).toHaveBeenCalledExactlyOnceWith('/helper/output.wav');
+ expect(mocks.invoke).toHaveBeenLastCalledWith('recording_conversion_finish',{token:expect.any(String),keep:false});
+});
+
+it.each(['offset view','oversized backing','shared memory'] as const)('isolates %s encoded bytes before decoding without detaching or changing the backing',async kind=>{
+ const reference=wav(),offset=kind==='offset view'?4:0,size=reference.length+(kind==='shared memory'?0:8);
+ const backing=kind==='shared memory'?new SharedArrayBuffer(size):new ArrayBuffer(size),whole=new Uint8Array(backing);
+ whole.fill(0x5a);const encoded=new Uint8Array(backing,offset,reference.length);encoded.set(reference);const before=whole.slice();
+ mocks.read.mockResolvedValue(encoded);
+ mocks.decode.mockImplementation(async(bytes:ArrayBuffer)=>{
+  expect(bytes).toBeInstanceOf(ArrayBuffer);expect(bytes).not.toBe(backing);expect(new Uint8Array(bytes)).toEqual(reference);
+  structuredClone(bytes,{transfer:[bytes]});return audio(processed,current.sampleRate);
+ });
+ const result=await renderSourcePluginPreview(current,new AbortController().signal);
+ expect(result.pcm).toEqual(processed);expect(whole).toEqual(before);expect(encoded.byteLength).toBe(reference.length);
+ expect(mocks.remove).toHaveBeenCalledExactlyOnceWith('/helper/output.wav');
+ expect(mocks.invoke).toHaveBeenLastCalledWith('recording_conversion_finish',{token:expect.any(String),keep:false});
+});
+
 it('keeps ordinary duration/rate/state admission separate from automatic snapshots',()=>{
  const long={...fixture(192000),channels:[new Float32Array(192000*120),new Float32Array(192000*120)]};
  expect(sourcePluginPreviewPlan(long).maxFileBytes).toBeLessThan(256*1024*1024);
