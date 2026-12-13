@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,15 +44,53 @@ jobs:
           node scripts/measure-source-replay.mjs --root "$replay_baseline" \
             --profile utilities-48000-2-30 --profile processors-48000-2-30 \
             --output "$RUNNER_TEMP/source-replay-results/baseline.json" > /dev/null
+          node scripts/measure-source-replay.mjs --root "$replay_baseline" \
+            --profile utilities-48000-2-30 --profile processors-48000-2-30 \
+            --sustained-cycles 4 --output "$RUNNER_TEMP/source-replay-results/baseline-sustained.json" > /dev/null
       - name: Measure all admitted formats and verify repeat and cancellation ownership
         run: |
           export CRISPAUDIO_PLAYWRIGHT_MODULE="$(python3 -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package/index.mjs")')"
           node scripts/measure-source-replay.mjs \
             --output "$RUNNER_TEMP/source-replay-results/current.json" > /dev/null
-      - name: Attribute main-thread work in a separate near-limit replay
+      - name: Measure sustained near-limit replay and natural reference release
         run: |
           export CRISPAUDIO_PLAYWRIGHT_MODULE="$(python3 -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package/index.mjs")')"
-          node scripts/measure-source-replay.mjs --profile utilities-48000-2-30 \
+          node scripts/measure-source-replay.mjs --profile utilities-48000-2-30 --profile processors-48000-2-30 \
+            --sustained-cycles 4 --output "$RUNNER_TEMP/source-replay-results/current-sustained.json" > /dev/null
+      - name: Verify sustained PCM against the matching ordinary matrix
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          const dir=join(process.env.RUNNER_TEMP,'source-replay-results');
+          const read=name=>JSON.parse(readFileSync(join(dir,name+'.json'),'utf8'));
+          for(const name of (process.env.GITHUB_EVENT_NAME==='pull_request'?['baseline','current']:['current'])){
+            const ordinary=read(name),sustained=read(name+'-sustained');
+            assert.equal(ordinary.completed,true);
+            assert.equal(sustained.completed,true);
+            assert.equal(sustained.productionContentSha256,ordinary.productionContentSha256);
+            assert.equal(sustained.harnessContentSha256,ordinary.harnessContentSha256);
+            assert.equal(sustained.chromium,ordinary.chromium);
+            assert.equal(sustained.sustained.cyclesPerProfile,4);
+            assert.deepEqual(sustained.profiles.map(p=>p.id).sort(),['processors-48000-2-30','utilities-48000-2-30']);
+            for(const profile of sustained.profiles){
+              const reference=ordinary.profiles.find(p=>p.id===profile.id);
+              assert.ok(reference);
+              assert.deepEqual(profile.outputSha256,reference.outputSha256);
+              assert.equal(profile.sustained.length,4);
+              for(const cycle of profile.sustained){
+                assert.deepEqual(cycle.outputSha256,[reference.outputSha256,reference.outputSha256]);
+                assert.equal(cycle.remainingTransactions,0);
+                assert.equal(cycle.remainingHelperFiles,0);
+              }
+            }
+          }
+          JS
+      - name: Attribute main-thread work in separate near-limit replays
+        run: |
+          export CRISPAUDIO_PLAYWRIGHT_MODULE="$(python3 -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package/index.mjs")')"
+          node scripts/measure-source-replay.mjs --profile utilities-48000-2-30 --profile processors-48000-2-30 \
             --profile-cpu --output "$RUNNER_TEMP/source-replay-results/profiled.json" > /dev/null
       - name: Save sampled memory, responsiveness and PCM checks
         if: always()

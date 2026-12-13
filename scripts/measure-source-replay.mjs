@@ -12,17 +12,21 @@ import {createHash} from 'node:crypto';
 import {createServer} from 'vite';
 
 const ownRoot=resolve(fileURLToPath(new URL('..',import.meta.url))),args=process.argv.slice(2),selected=[];
-let root=ownRoot,output,profileCpu=false;
+let root=ownRoot,output,profileCpu=false,sustainedCycles=0;
 for(let i=0;i<args.length;i++){
  if(args[i]==='--root')root=resolve(args[++i]);
  else if(args[i]==='--output')output=resolve(args[++i]);
  else if(args[i]==='--profile')selected.push(args[++i]);
  else if(args[i]==='--profile-cpu')profileCpu=true;
- else if(args[i]==='--help'){console.log('node scripts/measure-source-replay.mjs [--root BASELINE_WORKTREE] [--output JSON] [--profile utilities-48000-2-30] [--profile-cpu]');process.exit(0);}
+ else if(args[i]==='--sustained-cycles'){
+  const value=args[++i];assert.ok(/^(?:[1-9]|10)$/.test(value??''),'--sustained-cycles requires an integer from 1 to 10');sustainedCycles=Number(value);
+ }
+ else if(args[i]==='--help'){console.log('node scripts/measure-source-replay.mjs [--root BASELINE_WORKTREE] [--output JSON] [--profile utilities-48000-2-30] [--profile-cpu | --sustained-cycles 1..10]');process.exit(0);}
  else throw new Error(`Unknown argument ${args[i]}`);
 }
 assert.equal(platform(),'linux','Process measurements require Linux /proc');
 assert.ok(!profileCpu||output,'--profile-cpu requires --output for the raw CPU profiles');
+assert.ok(!profileCpu||!sustainedCycles,'Keep CPU profiling and sustained natural-release measurements separate');
 const modulePath=process.env.CRISPAUDIO_PLAYWRIGHT_MODULE;
 assert.ok(modulePath,'Set CRISPAUDIO_PLAYWRIGHT_MODULE to the Playwright index.mjs module');
 const {chromium}=await import(pathToFileURL(modulePath).href),scratch=mkdtempSync(join(tmpdir(),'crispaudio-replay-measurement-'));
@@ -158,6 +162,7 @@ const harnessFiles=['scripts/measure-source-replay.mjs','scripts/fixtures/source
 for(const path of harnessFiles.toSorted())harnessHash.update(path+'\0').update(readFileSync(join(ownRoot,path))).update('\0');
 const report={schema:2,scope:'Linux Chromium production source replay with generated resident PCM, real Web Audio/restoration workers, and synthetic owned external helper/Tauri IPC over binary HTTP. No native DSP, Wry, physical, signed/mobile or device acceptance.',memoryMethod:'Owned Chromium descendant process tree discovered through Linux /proc PPid relationships and sampled in a separate Node worker every 10 ms via smaps_rollup. Successful reads are checked against CDP process IDs at each phase boundary, including the browser and a renderer; incomplete coverage fails the run. RSS sums double-count shared pages; PSS apportions them. Peaks are sampled observations, not memory caps. Node/Vite/synthetic helper memory is excluded. Post-release forced GC is separate from natural release.',transferMethod:'Actual raw WAV uploads and downloads over local binary HTTP; no numeric PCM arrays cross Playwright. This exercises the production encode/stage/read/decode/copy path but does not measure real Tauri IPC.',machine:{os:platform(),kernel:release(),architecture:process.arch,cpu:cpus()[0]?.model,logicalCpus:cpus().length,totalMemoryBytes:totalmem(),node:process.version},commit:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),productionDirty:execFileSync('git',['status','--porcelain','--','src'],{cwd:root,encoding:'utf8'}).trim()!=='',productionContentSha256:sourceHash.digest('hex'),profiles:[]};
 Object.assign(report,{harnessContentSha256:harnessHash.digest('hex'),harnessCommit:execFileSync('git',['rev-parse','HEAD'],{cwd:ownRoot,encoding:'utf8'}).trim(),harnessDirty:execFileSync('git',['status','--porcelain','--',...harnessFiles],{cwd:ownRoot,encoding:'utf8'}).trim()!==''});
+if(sustainedCycles)report.sustained={cyclesPerProfile:sustainedCycles,replaysPerCycle:2,quietMs:500,method:'After the normal two replays and cancellation checks, repeatedly rebuild the same fixture in the same page, replay twice, release all fixture references, and sample an unforced quiet interval. Forced GC runs only after the final cycle. Per-phase memory and heartbeat are observations, not leak or admission thresholds.'};
 if(profileCpu)report.cpuDiagnostic='CDP main-page CPU sampling at 1000 microseconds and binary bridge/decode timestamps during firstReplay only. Profiling adds overhead; these timings are diagnostic and separate from the normal matrix.';
 let browser,sampler;
 try{
@@ -220,8 +225,33 @@ try{
   if(profile.workload==='processors')await phase('workerCancellation',()=>page.evaluate(()=>window.replayMeasurement.cancel('worker')));
   assert.deepEqual(await page.evaluate(()=>window.replayMeasurement.inputDigest()),inputDigest,'Retained original/derivative changed');
   await phase('release',()=>page.evaluate(()=>window.replayMeasurement.release()));
+  const sustained=[];
+  if(sustainedCycles){
+   const quiet=()=>page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,500)));
+   await phase('beforeSustainedQuiet',quiet);
+   for(let cycle=1;cycle<=sustainedCycles;cycle++){
+    const prefix='sustained'+cycle,counts={helperRenders,binaryInputBytes,binaryOutputBytes};
+    await phase(prefix+'Setup',()=>page.evaluate(profile=>window.replayMeasurement.setup(profile),profile));
+    assert.deepEqual(await page.evaluate(()=>window.replayMeasurement.inputDigest()),inputDigest,'Rebuilt fixture changed retained input');
+    const digests=[];
+    for(let pass=1;pass<=2;pass++){
+     await phase(prefix+'Replay'+pass,()=>page.evaluate(()=>window.replayMeasurement.replay()));
+     const digest=await page.evaluate(()=>window.replayMeasurement.outputDigest());
+     assert.deepEqual(digest,firstDigest,'Sustained replay changed PCM');
+     digests.push(digest);
+     assert.deepEqual(await page.evaluate(()=>window.replayMeasurement.inputDigest()),inputDigest,'Sustained replay changed retained input');
+    }
+    await phase(prefix+'Release',()=>page.evaluate(()=>window.replayMeasurement.release()));
+    await phase(prefix+'Quiet',quiet);
+    const renders=helperRenders-counts.helperRenders,inputBytes=binaryInputBytes-counts.binaryInputBytes,outputBytes=binaryOutputBytes-counts.binaryOutputBytes;
+    assert.equal(renders,2,'Each sustained cycle must render the external effect twice');
+    assert.ok(inputBytes>0&&outputBytes>0,'Missing sustained binary transfers');
+    idle();
+    sustained.push({cycle,outputSha256:digests,retainedInputIdentical:true,referencesReleased:true,helperRenders:renders,binaryInputBytes:inputBytes,binaryOutputBytes:outputBytes,remainingTransactions:conversions.size,remainingHelperFiles:outputs.size});
+   }
+  }
   await phase('afterForcedGc',async()=>{await pageCdp.send('HeapProfiler.collectGarbage');await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));return {forcedGc:true};});
-  assert.deepEqual(errors,[]);const row={...profile,processOwner,phases,helperRenders:helperRenders-before.helperRenders,binaryInputBytes:binaryInputBytes-before.binaryInputBytes,binaryOutputBytes:binaryOutputBytes-before.binaryOutputBytes,outputSha256:firstDigest,repeatIdentical:true,retainedInputIdentical:true,remainingTransactions:conversions.size,remainingHelperFiles:outputs.size,...(profileCpu?{firstReplayCpu,firstReplayDiagnostics}:{})};report.profiles.push(row);
+  assert.deepEqual(errors,[]);const row={...profile,processOwner,phases,helperRenders:helperRenders-before.helperRenders,binaryInputBytes:binaryInputBytes-before.binaryInputBytes,binaryOutputBytes:binaryOutputBytes-before.binaryOutputBytes,outputSha256:firstDigest,repeatIdentical:true,retainedInputIdentical:true,remainingTransactions:conversions.size,remainingHelperFiles:outputs.size,...(sustainedCycles?{inputSha256:inputDigest,sustained}:{}),...(profileCpu?{firstReplayCpu,firstReplayDiagnostics}:{})};report.profiles.push(row);
   await sampler.close();sampler=undefined;await browser.close();browser=undefined;
   if(output){mkdirSync(dirname(output),{recursive:true});writeFileSync(output,JSON.stringify(report,null,2)+'\n');}
  }
