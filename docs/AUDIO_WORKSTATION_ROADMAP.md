@@ -12,6 +12,16 @@ editable. Preserve the compact interface: direct controls for common jobs;
 context/desktop menus and collapsed sections for advanced settings; equivalent
 reachable touch actions and accessible numeric entry.
 
+**13 December 2026 source checkpoint:** [saved-effect replay](SOURCE_EDITING.md#edit-an-effect-within-a-mixed-history)
+also admits built-in chains, filters, de-hum, spectral attenuation and short-peak
+declipping. Validate saved settings before helpers start; preserve joined filter
+selections, restoration context and each crop. Cancelled or failed stages cannot
+publish partial history. Apply keeps other recipes, originals, siblings and one
+Undo/Redo through portable reopen. The existing eight-operation, 30-second,
+mono/stereo 44.1/48-kHz profile remains. Larger histories need measured memory and
+responsiveness; additional Native admission and real-device acceptance stay open.
+[Current handoff](WORK_HANDOFF.md#built-in-processors-in-ordered-replay--13-december-2026-checkpoint).
+
 **12 December 2026 source checkpoint:** [ordinary external-effect previews](SOURCE_EDITING.md#rendered-external-effect-preview)
 now stage the exact decoded visible clip through owned temporary files. They share
 a queue with waveform snapshots and saved-effect replay, retain the native helper's
@@ -19,9 +29,9 @@ mono/stereo integer 8–192-kHz and 120-second scope, and verify exact rate/fram
 returns before decode. Temporary inputs and helper outputs are cleaned on completion,
 failure or cancellation. The 256 MiB file limit is not a peak-memory measurement.
 Real Mac helpers, Wry permissions and physical/signed/mobile checks remain separate.
-Next source work is current-format chain/filter/restoration replay, processor-specific
-history/crop checks and measured larger-history memory/responsiveness. No legacy
-migration is planned. [Current handoff](WORK_HANDOFF.md#owned-ordinary-effect-previews--12-december-2026-checkpoint).
+The following day's checkpoint above adds current-format chain/filter/restoration
+replay. Measured larger-history memory/responsiveness remains open. No legacy
+migration is planned. [Preview handoff](WORK_HANDOFF.md#owned-ordinary-effect-previews--12-december-2026-checkpoint).
 
 Source progress **0.13.68** makes ordinary Source Editor Apply transactional:
 protect derived audio before one publication, roll back unpublished failures and
@@ -96,10 +106,10 @@ independent software work; do not repeat an unanswered recording question.
 - Add bounded effect-aware native waveform snapshots with stale-generation
   rejection. Distinguish source/processed snapshots from instantaneous monitor
   output and track/bus/master scope. Preserve responsive sliders/playback.
-- Broaden current-format ordered replay to built-in chains, filters and restoration.
-  Validate each processor's parameters, latency/padding, full earlier windows and
-  later crops; replay from retained originals and keep other operations unchanged.
-  Qualify larger histories with measured memory and responsiveness before admission.
+- Current-format ordered replay now includes built-in chains, filters and
+  restoration, with saved parameters, full earlier windows and later crops checked
+  in the existing bounded profile. Qualify larger histories with measured memory
+  and responsiveness before admission; additional processors need their own checks.
 - Broaden useful effect chains and live parameters; reduce unnecessary restarts.
 
 Acceptance: position-preserving Original/Processed comparison, monitor gain excluded

@@ -25,7 +25,7 @@ For example, at 48 kHz:
 | First effect, beginning 0.5 s into original | 24,000 | 48,000 | 0–48,000 |
 | Trim 0.25 s, process the next 0.5 s | 36,000 | 24,000 | 0–24,000 |
 
-A future replay must process the entire first window, then crop 12,000 frames from
+Replay must process the entire first window, then crop 12,000 frames from
 that result before running the second operation. Processing only the last window
 from the original would lose the first effect's preceding history. Neither fitting
 ranges nor matching the final offset can establish missing earlier windows.
@@ -70,8 +70,30 @@ must replace the chosen operation while preserving every other operation, one
 Undo/Redo, original mapping, sibling sources and portable reopen. Reject unsupported
 processors or insufficient legacy provenance; do not silently omit them. Partial
 publication, stale replies, cancellation and working-set limits need qualification
-before broadening mixed-history admission. Built-in chains/restoration and additional
-Native admission retain their separate DSP/rate/history acceptance requirements.
+before broadening mixed-history admission. Built-in chains, filters and restoration
+are now admitted with processor-specific checks under the existing bounded replay
+profile. Additional Native admission and larger histories remain separate work.
+
+## Built-in processor replay
+
+Current-format chains retain their version, ordered stages, bypass states and
+numeric values. Filters retain their high-pass, low-pass and output settings.
+Replay uses the ordinary offline graph: selected ranges are joined once, processed
+with fresh graph history and scattered back. It does not substitute full-window
+filtering followed by a mask, which would produce a different history at gaps.
+
+Restoration retains all seven numeric UI settings and validates the active tool's
+parameters and range/context limits. De-hum, spectral attenuation and declipping
+run in the existing dedicated worker on each operation's full saved window.
+Surrounding audio remains available until the next crop. A missing, nonfinite,
+unknown or conflicting payload is rejected before any external helper starts.
+Inactive settings may be outside another tool's semantic limits, as in ordinary
+editing; they are retained and never used to override the active tool.
+
+Worker failure, cancellation, invalid returned PCM or a declipper with no suitable
+peaks aborts the complete replay. No stage is silently omitted. All stage results
+must keep the exact sample count and channel layout. The existing final Apply
+transaction remains the only publication point.
 
 
 Legacy migration is out of scope by the user's 19 October 2026 decision: nobody

@@ -97,8 +97,10 @@ Select a clip and open **Source Editor** for detailed work on its source window.
   Expand **Ranges & channels** for exact sample boundaries, separate ranges or one channel.
   Render from the retained original and Apply one undoable replacement. Trimmed
   clips keep their earlier FX history. Single effects support bounded mono/stereo
-  44.1/48-kHz audio. Verified mixed histories can replay external effects and basic
-  audio/channel tools in order; choose the saved effect to change from the dropdown.
+  44.1/48-kHz audio. Verified mixed histories can replay external effects, basic
+  audio/channel tools, built-in chains and filters, de-hum, spectral attenuation
+  and short-peak declipping in order. Choose the saved external effect to change
+  from the dropdown; every other operation keeps its settings and selections.
   Mixed replay currently allows eight operations and a 30-second first window.
   Older mixed histories without saved processing windows remain unavailable.
   [Saved-effect editing](docs/SOURCE_EDITING.md#edit-a-saved-external-effect).

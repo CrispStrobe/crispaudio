@@ -331,9 +331,10 @@ use the bounded ordered replay described below.
 
 ## Edit an effect within a mixed history
 
-Since **0.13.67**, **Edit saved effect** can replay verified histories containing
-external effects plus normalization, silence, DC removal, edge fades, polarity
-inversion and stereo channel tools. Choose the saved external effect in the compact
+**Edit saved effect** can replay verified histories containing external effects,
+normalization, silence, DC removal, edge fades, polarity inversion, stereo channel
+tools, built-in effect chains and filters, de-hum, spectral attenuation and
+short-peak declipping. Choose the saved external effect in the compact
 dropdown, adjust parameters or collapsed **Ranges & channels**, Render preview,
 compare Original/Preview and Apply. Switching effects discards the local draft.
 Other saved operations keep their settings and run in their recorded order.
@@ -344,6 +345,19 @@ The full earlier windows are processed before later crops, preserving effect his
 before the current clip. Apply stores only the final source window and one Undo
 step; originals, siblings, offsets and recipes survive portable reopen.
 
+Filters and chains use the same processing as **Prepare**: concatenate the saved
+selected ranges, start a fresh graph, then put the result back into those ranges
+and channels. Restoration reads the surrounding audio in its saved full window,
+while writing only its selected ranges. Later crops cannot remove the context
+needed by an earlier operation. These processors keep their existing limits and
+do not add tails or change the source rate or length.
+
+Every saved processor and its settings are checked before rendering starts. A
+failed or cancelled stage discards the whole preview. For example, lowering an
+earlier plug-in's gain may leave no peaks at a later declipper's saved clipping
+level. That reports the declipper's existing message and leaves the project
+unchanged; it does not skip that operation or change its threshold automatically.
+
 The waveform shows the final combined source window in all output channels. Range
 fields count samples in the selected effect's own earlier window; Current clip
 translates its boundaries into that clock. Only the intersection is highlighted on
@@ -352,9 +366,10 @@ Original is dry retained audio, and audition plays only the outlined current cli
 Outside the selected effect's mask, preceding audio is preserved and subsequent
 saved operations still apply. Monitor level changes listening only.
 
-New verified coordinate histories are recorded by current versions. Older mixed
-histories without those windows, retimed histories, built-in chains/filters and
-restoration remain unavailable for this editor. No operation is silently omitted.
+New verified coordinate histories are recorded by current versions. Histories
+without those windows, retimed histories and other processors such as manual
+click repair or model-based separation remain unavailable for this editor.
+No operation is silently omitted.
 Legacy single external effects retain the existing bounded editor, but do not gain
 mixed-history provenance automatically. Larger-history and Native audition
 admission require separate qualification.

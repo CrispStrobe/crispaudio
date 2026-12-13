@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Edit a saved external effect within a verified source history containing
+  built-in chains, filters, de-hum, spectral attenuation or short-peak declipping.
+  Replay each saved window before later crops, preserving other recipes, selected
+  channels and ranges. Failed or cancelled processing leaves the project intact;
+  Apply remains one undoable replacement. Keep the existing eight-operation,
+  30-second, mono/stereo 44.1/48-kHz replay limits.
+
 - Import OTIO picture reverse at exactly 1× on desktop with FFmpeg.
   Choose the source-range convention for unmarked files and review the
   first and last displayed frames. Preserve whole-frame trims, splits
