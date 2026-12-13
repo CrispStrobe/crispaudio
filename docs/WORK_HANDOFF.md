@@ -1,5 +1,23 @@
 # Engineering checkpoint and remaining work
 
+### 13 December 2026 · Owned plug-in input bytes
+
+- Source helpers now stage the exact codec-owned Float32 WAV allocation, without
+  wrapping it in a Blob and reading it back. Retained source planes still receive
+  independent copies before worker transfer; copying yields at the existing
+  cooperative checkpoints. Read the
+  [input ownership contract](contracts/SOURCE_EDITING.md#owned-plug-in-input-bytes--13-december-2026)
+  before changing channel snapshots, transfers or cancellation.
+- The [paired browser comparison](SOURCE_REPLAY_MEASUREMENTS.md#owned-plug-in-input-checkpoint--13-december-2026)
+  checks retained inputs, repeated audio and temporary ownership against `5ae3daa`.
+  The existing staging and processor exercises cover masks, Apply/Undo/Redo,
+  portable reopen and stale results. Measurements remain synthetic-helper Linux
+  Chromium observations, separate from actual Tauri IPC and native plug-in DSP.
+- Preserve all current admission formulas. Continue validation/filter profiling
+  and longer-session release checks; actual Mac helpers, Wry and physical/signed/
+  mobile qualification remain separate. Existing Blob persistence/export APIs
+  keep their behavior.
+
 ### 13 December 2026 · Owned plug-in return buffers
 
 - The shared source plug-in pass consumes its private WAV read buffer after
