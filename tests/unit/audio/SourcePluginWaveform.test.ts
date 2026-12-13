@@ -5,13 +5,13 @@ import {encodeAudioBufferToWav} from '../../../src/audio/utils/audioBufferUtils'
 const mocks=vi.hoisted(()=>({invoke:vi.fn(),read:vi.fn(),remove:vi.fn(),stat:vi.fn(),encode:vi.fn(),job:vi.fn(),decode:vi.fn()}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:mocks.invoke}));
 vi.mock('@tauri-apps/plugin-fs',()=>({readFile:mocks.read,remove:mocks.remove,stat:mocks.stat}));
-vi.mock('../../../src/lib/wavExport',()=>({encodeSourceChannelsWav:mocks.encode}));
+vi.mock('../../../src/lib/wavExport',()=>({encodeSourceChannelsWavBytes:mocks.encode}));
 vi.mock('../../../src/lib/mediaJob',()=>({mediaJob:mocks.job}));
 const input=(rate=48000,channels=2,frames=4800):NativeSourceInput=>({channels:Array.from({length:channels},(_,i)=>new Float32Array(frames).fill(i?-.1:.1)),sampleRate:rate,range:{start:100,end:2100},effect:{instanceId:'test',pluginId:'vst3:test',name:'Test',format:'VST3',enabled:true,bypass:false,state:'base',parameters:{gain:.5}}});
 let current:NativeSourceInput,processed:Float32Array[];
 beforeEach(()=>{
  vi.resetAllMocks();current=input();processed=current.channels.map(c=>Float32Array.from(c,v=>v*2));
- mocks.invoke.mockResolvedValue('/owned/input.wav');mocks.encode.mockResolvedValue(new Blob([new Uint8Array(44)]));mocks.job.mockResolvedValue({path:'/owned/output.wav',frames:4800,sampleRate:48000,latency:0,state:'transient'});mocks.stat.mockImplementation(async()=>({isFile:true,size:current.channels[0].length*current.channels.length*4+56}));mocks.read.mockImplementation(async()=>new Uint8Array(encodeAudioBufferToWav({sampleRate:current.sampleRate,length:current.channels[0].length,numberOfChannels:current.channels.length,getChannelData:(ch:number)=>current.channels[ch]} as AudioBuffer,32,true)));mocks.remove.mockResolvedValue(undefined);
+ mocks.invoke.mockResolvedValue('/owned/input.wav');mocks.encode.mockResolvedValue(new ArrayBuffer(44));mocks.job.mockResolvedValue({path:'/owned/output.wav',frames:4800,sampleRate:48000,latency:0,state:'transient'});mocks.stat.mockImplementation(async()=>({isFile:true,size:current.channels[0].length*current.channels.length*4+56}));mocks.read.mockImplementation(async()=>new Uint8Array(encodeAudioBufferToWav({sampleRate:current.sampleRate,length:current.channels[0].length,numberOfChannels:current.channels.length,getChannelData:(ch:number)=>current.channels[ch]} as AudioBuffer,32,true)));mocks.remove.mockResolvedValue(undefined);
  mocks.decode.mockImplementation(async()=>({sampleRate:current.sampleRate,length:current.channels[0].length,numberOfChannels:processed.length,getChannelData:(ch:number)=>processed[ch]}));
  vi.stubGlobal('OfflineAudioContext',class {decodeAudioData=mocks.decode;});
 });

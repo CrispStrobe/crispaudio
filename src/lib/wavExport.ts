@@ -6,6 +6,7 @@
 
 import { runCodec } from './codecClient';
 import { isIOSApp, isTauri, shareFile } from './native';
+import { SOURCE_REPLAY_CHUNK_FRAMES, sourceReplayCheckpoint } from './sourceReplayPcm';
 
 /**
  * Encode a mono Float32Array as a WAV blob.
@@ -119,6 +120,35 @@ export async function encodeSourceBufferWav(buffer:AudioBuffer,signal?:AbortSign
 /** Float source storage without allocating another AudioBuffer for a clip view. */
 export async function encodeSourceChannelsWav(channels:Float32Array[],sampleRate:number,signal?:AbortSignal):Promise<Blob>{
  return encodeWavWorker(channels,sampleRate,32,'ieee-float',signal);
+}
+
+/** Encode an admitted source-helper window without a Blob round trip.
+ * Source planes are retained, even when their backing looks exclusively owned.
+ * Copy them cooperatively before transfer; only the codec's returned WAV is owned
+ * by the caller. The source-preview/waveform/replay plans retain their budgets. */
+export async function encodeSourceChannelsWavBytes(channels: Float32Array[], sampleRate: number, signal: AbortSignal): Promise<ArrayBuffer> {
+  signal.throwIfAborted();
+  const inputs = channels.map(plane => ({ plane, frames: plane.length }));
+  const checkpoint = sourceReplayCheckpoint(signal);
+  const channelData: ArrayBuffer[] = [];
+  for (const { plane, frames } of inputs) {
+    signal.throwIfAborted();
+    const copy = new Float32Array(frames);
+    for (let first = 0; first < frames; first += SOURCE_REPLAY_CHUNK_FRAMES) {
+      signal.throwIfAborted();
+      copy.set(plane.subarray(first, Math.min(frames, first + SOURCE_REPLAY_CHUNK_FRAMES)), first);
+      await checkpoint();
+    }
+    channelData.push(copy.buffer);
+  }
+  signal.throwIfAborted();
+  const result = await runCodec({ type: 'wav', channelData, sampleRate, bitDepth: 32, mode: 'ieee-float' }, channelData, signal);
+  signal.throwIfAborted();
+  if (!result || result.type !== 'encoded' || !(result.bytes instanceof ArrayBuffer) ||
+      result.bytes.byteLength !== 56 + (inputs[0]?.frames ?? 0) * inputs.length * 4) {
+    throw new Error('Unexpected source WAV response');
+  }
+  return result.bytes;
 }
 
 /** Pull one frame-aligned window. Fill every sample, including silence.

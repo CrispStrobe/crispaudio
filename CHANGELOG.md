@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Stage source-effect input directly from the codec's owned WAV bytes, avoiding
+  a complete Blob round trip. Copy retained PCM in cancellable chunks before
+  worker transfer. Preserve source samples, temporary-file cleanup, exact float
+  encoding and all preview, waveform and saved-effect replay limits.
+
 - Reuse owned plug-in return bytes and decoded PCM during source previews,
   waveform snapshots and saved-effect replay. Copy unusual buffer layouts,
   validate every decoded sample before restoring dry gaps, and keep originals,
