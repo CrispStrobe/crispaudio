@@ -20,6 +20,10 @@ and masking yield in bounded chunks while preserving exact PCM and owned origina
 sampled Linux Chromium working sets, heartbeat delays, repeatability, cancellation
 and release. The existing admission limits remain. Use actual Mac helper and Wry
 measurements before expanding the profile or claiming device-specific limits.
+[Recorded evidence](evidence/source-replay/summary.json) passes all 16 profiles
+and 24 cancellations with complete process coverage. The local comparison shows
+improved utility cancellation scheduling alongside higher repeated working sets
+and slower throughput; reduce transient copies before increasing admission.
 [Current handoff](WORK_HANDOFF.md#replay-responsiveness-and-memory--13-december-2026-checkpoint).
 
 **13 December 2026 processor checkpoint:** [saved-effect replay](SOURCE_EDITING.md#edit-an-effect-within-a-mixed-history)

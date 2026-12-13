@@ -261,7 +261,12 @@ limits remain. [Measurements](docs/SOURCE_REPLAY_MEASUREMENTS.md) compare one-se
 and near-limit histories in isolated Linux Chromium processes, with per-phase
 RSS/PSS, heartbeat gaps, repeated output hashes, cancellation and release. Hosted
 CI compares the pull request base before running all 16 current profiles.
-**Next:** use that evidence for separate larger-history and Mac helper/Wry
+The [recorded matrix](docs/evidence/source-replay/summary.json) passes all 16
+profiles and 24 cancellations with complete process coverage and unchanged audio.
+It shows faster delivery of utility cancellation requests, with higher repeated
+working sets and slower replay in the matching local comparison.
+**Next:** reduce transient/repeated-replay memory within the current profile;
+use that evidence for separate larger-history and Mac helper/Wry
 qualification; continue the accepted workstation phases. No legacy migration.
 [Current handoff](docs/WORK_HANDOFF.md#replay-responsiveness-and-memory--13-december-2026-checkpoint).
 

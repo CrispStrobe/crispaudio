@@ -2,7 +2,7 @@
 // Native helper/Tauri IPC are synthetic, with actual owned files and binary
 // transfers. Timings and process memory are observations, never device limits.
 import assert from 'node:assert/strict';
-import {mkdtempSync,readFileSync,writeFileSync,unlinkSync,rmSync,statSync,existsSync,mkdirSync} from 'node:fs';
+import {mkdtempSync,readFileSync,writeFileSync,unlinkSync,rmSync,statSync,existsSync,mkdirSync,readlinkSync,realpathSync} from 'node:fs';
 import {tmpdir,cpus,totalmem,platform,release} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -32,35 +32,49 @@ for(const workload of ['utilities','processors'])for(const rate of [44100,48000]
 }
 assert.ok(profiles.length&&selected.every(id=>profiles.some(profile=>profile.id===id)),'Unknown or empty measurement profile');
 
-// Sampling lives outside the synthetic helper's event loop. Enumerate children
-// of every task to include newly spawned workers/processes during each phase.
+// Sampling lives outside the synthetic helper's event loop. The task/children
+// proc files are absent on some kernels; walk readable PPid relationships and
+// verify actual browser/renderer coverage against CDP at each phase boundary.
 const samplingCode=String.raw`
 import {parentPort,workerData} from 'node:worker_threads';
 import {readFileSync,readdirSync} from 'node:fs';
-let active,samples=[],failures=[];
+let active,samples=[],failures=[],expectedStart=[];
 function gone(error){return error.code==='ENOENT'||error.code==='ESRCH';}
 function sample(){
- const ids=new Set(),pending=[workerData.pid];let rssKiB=0,pssKiB=0;
- while(pending.length){const pid=pending.pop();if(ids.has(pid))continue;ids.add(pid);
+ const children=new Map();
+ for(const name of readdirSync('/proc'))if(/^\d+$/.test(name)){
   try{
-   const memory=readFileSync('/proc/'+pid+'/smaps_rollup','utf8');
-   rssKiB+=Number(memory.match(/^Rss:\s+(\d+)/m)?.[1]??0);pssKiB+=Number(memory.match(/^Pss:\s+(\d+)/m)?.[1]??0);
-   for(const task of readdirSync('/proc/'+pid+'/task')){
-    try{const children=readFileSync('/proc/'+pid+'/task/'+task+'/children','utf8').trim();if(children)pending.push(...children.split(/\s+/).map(Number));}catch(error){if(!gone(error))throw error;}
-   }
+   const status=readFileSync('/proc/'+name+'/status','utf8'),parent=status.match(/^PPid:\s+(\d+)/m);
+   if(!parent)throw Error('Missing PPid for process '+name);
+   const list=children.get(Number(parent[1]))??[];list.push(Number(name));children.set(Number(parent[1]),list);
   }catch(error){if(!gone(error))throw error;}
  }
- if(!rssKiB||!pssKiB)throw Error('Missing Chromium process memory');
- return {rssKiB,pssKiB,processes:ids.size,at:performance.now()};
+ const discovered=new Set(),pending=[workerData.pid],processIds=[],vanishedProcessIds=[];let rssKiB=0,pssKiB=0;
+ while(pending.length){const pid=pending.pop();if(discovered.has(pid))continue;discovered.add(pid);pending.push(...(children.get(pid)??[]));
+  try{
+   const memory=readFileSync('/proc/'+pid+'/smaps_rollup','utf8'),rss=memory.match(/^Rss:\s+(\d+)/m),pss=memory.match(/^Pss:\s+(\d+)/m);
+   if(!rss||!pss)throw Error('Missing Chromium process memory for '+pid);
+   rssKiB+=Number(rss[1]);pssKiB+=Number(pss[1]);processIds.push(pid);
+  }catch(error){if(!gone(error))throw error;vanishedProcessIds.push(pid);}
+ }
+ if(!processIds.includes(workerData.pid)||!rssKiB||!pssKiB)throw Error('Missing Chromium browser memory');
+ return {rssKiB,pssKiB,processes:processIds.length,processIds:processIds.sort((a,b)=>a-b),vanishedProcessIds,at:performance.now()};
 }
 function capture(){if(active){try{samples.push(sample());}catch(error){failures.push(String(error));}}}
+function coverage(expected,actual){
+ const sampled=actual?.processIds??[],missing=expected.filter(process=>!sampled.includes(process.id));
+ const browserReadable=expected.some(process=>process.type==='browser'&&sampled.includes(process.id)),rendererReadable=expected.some(process=>process.type==='renderer'&&sampled.includes(process.id));
+ if(missing.length||!browserReadable||!rendererReadable)failures.push('Incomplete Chromium process coverage: '+JSON.stringify({missing,browserReadable,rendererReadable}));
+ return {expected,missing,browserReadable,rendererReadable};
+}
 const timer=setInterval(capture,10);
 parentPort.on('message',message=>{
- if(message.kind==='start'){active=message.id;samples=[];failures=[];capture();parentPort.postMessage({id:message.id,kind:'started'});}
+ if(message.kind==='start'){active=message.id;samples=[];failures=[];expectedStart=message.expected;capture();parentPort.postMessage({id:message.id,kind:'started'});}
  if(message.kind==='end'){
   capture();active=undefined;
   const first=samples[0],last=samples.at(-1),gaps=samples.slice(1).map((value,index)=>value.at-samples[index].at);
-  parentPort.postMessage({id:message.id,kind:'ended',result:{sampleCount:samples.length,first,last,peakRssKiB:Math.max(...samples.map(v=>v.rssKiB)),peakPssKiB:Math.max(...samples.map(v=>v.pssKiB)),minProcesses:Math.min(...samples.map(v=>v.processes)),maxProcesses:Math.max(...samples.map(v=>v.processes)),maxSampleGapMs:Math.max(0,...gaps),failures}});
+  const startCoverage=coverage(expectedStart,first),endCoverage=coverage(message.expected,last),sampledProcessIds=[...new Set(samples.flatMap(value=>value.processIds))].sort((a,b)=>a-b),vanishedProcessIds=[...new Set(samples.flatMap(value=>value.vanishedProcessIds))].sort((a,b)=>a-b);
+  parentPort.postMessage({id:message.id,kind:'ended',result:{sampleCount:samples.length,first,last,peakRssKiB:Math.max(...samples.map(v=>v.rssKiB)),peakPssKiB:Math.max(...samples.map(v=>v.pssKiB)),minProcesses:Math.min(...samples.map(v=>v.processes)),maxProcesses:Math.max(...samples.map(v=>v.processes)),maxSampleGapMs:Math.max(0,...gaps),sampledProcessIds,vanishedProcessIds,startCoverage,endCoverage,completeCoverage:failures.length===0,failures}});
  }
  if(message.kind==='stop'){clearInterval(timer);parentPort.close();}
 });`;
@@ -68,8 +82,19 @@ function memorySampler(pid){
  const worker=new Worker(new URL('data:text/javascript,'+encodeURIComponent(samplingCode)),{workerData:{pid}}),waiting=new Map();let serial=0;
  worker.on('message',message=>{const callback=waiting.get(message.id);if(callback){waiting.delete(message.id);callback.resolve(message);}});
  worker.on('error',error=>{for(const pending of waiting.values())pending.reject(error);waiting.clear();});
- const send=kind=>new Promise((resolve,reject)=>{const id=++serial;waiting.set(id,{resolve,reject});worker.postMessage({kind,id});});
- return {start:()=>send('start'),end:async()=>{const {result}=await send('end');assert.deepEqual(result.failures,[]);return result;},close:()=>worker.terminate()};
+ const send=(kind,expected)=>new Promise((resolve,reject)=>{const id=++serial;waiting.set(id,{resolve,reject});worker.postMessage({kind,id,expected});});
+ return {start:expected=>send('start',expected),end:async expected=>{const {result}=await send('end',expected);assert.deepEqual(result.failures,[],'Chromium memory coverage failed; incomplete totals must not be reported');return result;},close:()=>worker.terminate()};
+}
+
+function browserOwner(pid){
+ const executable=readlinkSync('/proc/'+pid+'/exe'),command=readFileSync('/proc/'+pid+'/cmdline','utf8').split('\0'),ancestors=[];let current=pid;
+ while(current&&current!==process.pid&&!ancestors.includes(current)){
+  ancestors.push(current);const status=readFileSync('/proc/'+current+'/status','utf8'),parent=status.match(/^PPid:\s+(\d+)/m);assert.ok(parent,'Missing browser owner ancestry');current=Number(parent[1]);
+ }
+ assert.equal(current,process.pid,'CDP browser PID is not owned by this Playwright launcher');
+ assert.ok(command.includes('--remote-debugging-pipe'),'CDP browser PID is not the launched Chromium process');
+ if(process.env.CRISPAUDIO_CHROME_EXECUTABLE)assert.equal(realpathSync(executable),realpathSync(process.env.CRISPAUDIO_CHROME_EXECUTABLE),'CDP PID executable differs from configured Chromium');
+ return {browserPid:pid,launcherPid:process.pid,ancestorPids:[...ancestors,process.pid],executable,ownedByLauncher:true,remoteDebuggingPipe:true};
 }
 
 function cpuSummary(profile){
@@ -129,7 +154,10 @@ const plugin={name:'source-replay-measurement',resolveId(id){if(id==='/source-re
 const server=await createServer({root,configFile:false,plugins:[plugin],cacheDir:join(scratch,'vite-cache'),logLevel:'error',server:{host:'127.0.0.1',port:0,strictPort:false,watch:null},optimizeDeps:{noDiscovery:true,include:[]}});
 const sourceHash=createHash('sha256');
 for(const path of execFileSync('git',['ls-files','-z','--cached','--others','--exclude-standard','--','src'],{cwd:root,encoding:'utf8'}).split('\0').filter(Boolean).toSorted())if(existsSync(join(root,path)))sourceHash.update(path+'\0').update(readFileSync(join(root,path))).update('\0');
-const report={schema:1,scope:'Linux Chromium production source replay with generated resident PCM, real Web Audio/restoration workers, and synthetic owned external helper/Tauri IPC over binary HTTP. No native DSP, Wry, physical, signed/mobile or device acceptance.',memoryMethod:'Dynamic Chromium descendant process tree sampled in a separate Node worker every 10 ms via Linux smaps_rollup. RSS sums double-count shared pages; PSS apportions them. Peaks are sampled observations, not memory caps. Node/Vite/synthetic helper memory is excluded. Post-release forced GC is separate from natural release.',transferMethod:'Actual raw WAV uploads and downloads over local binary HTTP; no numeric PCM arrays cross Playwright. This exercises the production encode/stage/read/decode/copy path but does not measure real Tauri IPC.',machine:{os:platform(),kernel:release(),architecture:process.arch,cpu:cpus()[0]?.model,logicalCpus:cpus().length,totalMemoryBytes:totalmem(),node:process.version},commit:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),productionDirty:execFileSync('git',['status','--porcelain','--','src'],{cwd:root,encoding:'utf8'}).trim()!=='',productionContentSha256:sourceHash.digest('hex'),profiles:[]};
+const harnessFiles=['scripts/measure-source-replay.mjs','scripts/fixtures/source-replay-measurement.mjs'],harnessHash=createHash('sha256');
+for(const path of harnessFiles.toSorted())harnessHash.update(path+'\0').update(readFileSync(join(ownRoot,path))).update('\0');
+const report={schema:2,scope:'Linux Chromium production source replay with generated resident PCM, real Web Audio/restoration workers, and synthetic owned external helper/Tauri IPC over binary HTTP. No native DSP, Wry, physical, signed/mobile or device acceptance.',memoryMethod:'Owned Chromium descendant process tree discovered through Linux /proc PPid relationships and sampled in a separate Node worker every 10 ms via smaps_rollup. Successful reads are checked against CDP process IDs at each phase boundary, including the browser and a renderer; incomplete coverage fails the run. RSS sums double-count shared pages; PSS apportions them. Peaks are sampled observations, not memory caps. Node/Vite/synthetic helper memory is excluded. Post-release forced GC is separate from natural release.',transferMethod:'Actual raw WAV uploads and downloads over local binary HTTP; no numeric PCM arrays cross Playwright. This exercises the production encode/stage/read/decode/copy path but does not measure real Tauri IPC.',machine:{os:platform(),kernel:release(),architecture:process.arch,cpu:cpus()[0]?.model,logicalCpus:cpus().length,totalMemoryBytes:totalmem(),node:process.version},commit:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),productionDirty:execFileSync('git',['status','--porcelain','--','src'],{cwd:root,encoding:'utf8'}).trim()!=='',productionContentSha256:sourceHash.digest('hex'),profiles:[]};
+Object.assign(report,{harnessContentSha256:harnessHash.digest('hex'),harnessCommit:execFileSync('git',['rev-parse','HEAD'],{cwd:ownRoot,encoding:'utf8'}).trim(),harnessDirty:execFileSync('git',['status','--porcelain','--',...harnessFiles],{cwd:ownRoot,encoding:'utf8'}).trim()!==''});
 if(profileCpu)report.cpuDiagnostic='CDP main-page CPU sampling at 1000 microseconds and binary bridge/decode timestamps during firstReplay only. Profiling adds overhead; these timings are diagnostic and separate from the normal matrix.';
 let browser,sampler;
 try{
@@ -154,8 +182,8 @@ try{
    Object.defineProperty(navigator,'mediaDevices',{value:{enumerateDevices:async()=>[],getUserMedia:async()=>{throw new Error('Microphone forbidden in replay measurement');},addEventListener(){},removeEventListener(){}}});
    window.__TAURI_INTERNALS__={metadata:{currentWebview:{label:'main'},currentWindow:{label:'main'}},transformCallback:()=>1,convertFileSrc:path=>path,invoke:async(command,args,options)=>{
     if(command==='recording_conversion_write'){
-     if(!profileCpu){const response=await fetch('/source-replay-measurement/write?token='+encodeURIComponent(options.headers['x-conversion-token']),{method:'POST',body:args});if(!response.ok)throw Error(await response.text());return response.json();}
-     const started=performance.now(),pending=fetch('/source-replay-measurement/write?token='+encodeURIComponent(options.headers['x-conversion-token']),{method:'POST',body:args});mark('binary-write-fetch-call-return',started,{inputBytes:args.byteLength});
+     if(!profileCpu){const response=await fetch('/source-replay-measurement/write?token='+encodeURIComponent(options.headers['x-conversion-token']),{method:'POST',body:new Blob([args],{type:'application/octet-stream'})});if(!response.ok)throw Error(await response.text());return response.json();}
+     const started=performance.now(),pending=fetch('/source-replay-measurement/write?token='+encodeURIComponent(options.headers['x-conversion-token']),{method:'POST',body:new Blob([args],{type:'application/octet-stream'})});mark('binary-write-fetch-call-return',started,{inputBytes:args.byteLength});
      const response=await pending;mark('binary-write-response',started);if(!response.ok)throw Error(await response.text());const path=await response.json();mark('binary-write-settled',started);return path;
     }
     if(command==='plugin:fs|read_file'){
@@ -168,9 +196,9 @@ try{
    }};
   },profileCpu);
   await page.goto(`http://127.0.0.1:${port}/source-replay-measurement/`);await page.waitForFunction(()=>window.replayMeasurementReady);
-  const cdp=await browser.newBrowserCDPSession(),processInfo=await cdp.send('SystemInfo.getProcessInfo'),pid=processInfo.processInfo.find(process=>process.type==='browser')?.id;assert.ok(pid,'Missing browser process ID');sampler=memorySampler(pid);
+  const cdp=await browser.newBrowserCDPSession(),processes=async()=>(await cdp.send('SystemInfo.getProcessInfo')).processInfo.map(({id,type})=>({id,type})),processInfo=await processes(),pid=processInfo.find(process=>process.type==='browser')?.id;assert.ok(pid,'Missing browser process ID');const processOwner=browserOwner(pid);sampler=memorySampler(pid);
   const pageCdp=await page.context().newCDPSession(page),phases={},before={helperRenders,binaryInputBytes,binaryOutputBytes};let firstReplayCpu,firstReplayDiagnostics;
-  async function phase(name,action){await page.evaluate(()=>{window.replayHeartbeat=null;});await sampler.start();let result;try{result=await action();}finally{phases[name]={memory:await sampler.end()};}phases[name].result=result;phases[name].heartbeat=await page.evaluate(()=>window.replayHeartbeat??null);idle();return result;}
+  async function phase(name,action){await page.evaluate(()=>{window.replayHeartbeat=null;});await sampler.start(await processes());let result;try{result=await action();}finally{phases[name]={memory:await sampler.end(await processes())};}phases[name].result=result;phases[name].heartbeat=await page.evaluate(()=>window.replayHeartbeat??null);idle();return result;}
   await phase('idle',()=>page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100))));
   await phase('setup',()=>page.evaluate(profile=>window.replayMeasurement.setup(profile),profile));
   const inputDigest=await page.evaluate(()=>window.replayMeasurement.inputDigest());
@@ -193,7 +221,7 @@ try{
   assert.deepEqual(await page.evaluate(()=>window.replayMeasurement.inputDigest()),inputDigest,'Retained original/derivative changed');
   await phase('release',()=>page.evaluate(()=>window.replayMeasurement.release()));
   await phase('afterForcedGc',async()=>{await pageCdp.send('HeapProfiler.collectGarbage');await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));return {forcedGc:true};});
-  assert.deepEqual(errors,[]);const row={...profile,phases,helperRenders:helperRenders-before.helperRenders,binaryInputBytes:binaryInputBytes-before.binaryInputBytes,binaryOutputBytes:binaryOutputBytes-before.binaryOutputBytes,outputSha256:firstDigest,repeatIdentical:true,retainedInputIdentical:true,remainingTransactions:conversions.size,remainingHelperFiles:outputs.size,...(profileCpu?{firstReplayCpu,firstReplayDiagnostics}:{})};report.profiles.push(row);
+  assert.deepEqual(errors,[]);const row={...profile,processOwner,phases,helperRenders:helperRenders-before.helperRenders,binaryInputBytes:binaryInputBytes-before.binaryInputBytes,binaryOutputBytes:binaryOutputBytes-before.binaryOutputBytes,outputSha256:firstDigest,repeatIdentical:true,retainedInputIdentical:true,remainingTransactions:conversions.size,remainingHelperFiles:outputs.size,...(profileCpu?{firstReplayCpu,firstReplayDiagnostics}:{})};report.profiles.push(row);
   await sampler.close();sampler=undefined;await browser.close();browser=undefined;
   if(output){mkdirSync(dirname(output),{recursive:true});writeFileSync(output,JSON.stringify(report,null,2)+'\n');}
  }
