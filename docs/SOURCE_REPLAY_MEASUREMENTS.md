@@ -5,6 +5,44 @@ This checkpoint measures the existing eight-operation, 30-second,
 source-editing math. No native plug-in, Wry, physical-device, signed-build or
 mobile qualification is implied.
 
+## Sustained replay and release qualification
+
+The measurement harness supports an opt-in `--sustained-cycles 1..10` mode.
+After the ordinary two replays and cancellation checks, it drops fixture and
+prepared-output references, then rebuilds the identical fixture in the same page
+and runs two saved-effect replays per cycle. It samples setup, each replay,
+reference release and a 500 ms quiet interval without requesting GC. A single
+forced-GC diagnostic follows the final quiet phase. The normal matrix and its
+original release/GC sequence are unchanged when the option is omitted.
+
+CI requests four additional cycles for both 48 kHz stereo / 30-second workloads
+(ten successful replay passes per workload in the sustained run). The PR base
+and candidate use the same harness; their separate sustained artifacts are
+`baseline-sustained.json` and `current-sustained.json`. Every pass must match the
+first output PCM hashes and preserve retained input hashes. Each cycle must
+render the synthetic external effect twice, perform binary transfers and leave
+no owned transactions/helper files. The hosted check also compares the sustained
+output hashes with the corresponding ordinary matrix at the same production
+and harness content hashes and Chromium version.
+
+To reproduce with the Linux Chromium setup described below:
+
+```sh
+node scripts/measure-source-replay.mjs \
+  --profile utilities-48000-2-30 --profile processors-48000-2-30 \
+  --sustained-cycles 4 --output /tmp/source-replay-sustained.json
+```
+
+Per-phase sampled RSS/PSS, heartbeat, natural-release observations and separate
+forced-GC observations remain diagnostic, not numerical pass/fail thresholds.
+Compare like-for-like cycles within a browser/environment; an upward sampled
+trend alone does not establish a leak, nor does a drop prove its absence.
+CPU profiling is run separately for both near-limit workloads, including the
+synthetic binary bridge and decode timing. Profiling and sustained mode cannot
+be combined. No production DSP or admission changes are made by this harness.
+Actual results require a completed hosted or local browser run; this section
+describes the protocol, not a completed memory qualification.
+
 ## Owned PCM checkpoint — 13 December 2026
 
 This continues the worker checkpoint below by removing three redundant allocations:
