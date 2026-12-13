@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Keep filter and restoration requests stable while preparation yields to the UI.
+  Copy restoration inputs in cancellable chunks and reject malformed worker
+  replies without leaving preparation pending. Release partially constructed
+  filter graphs on failure and avoid copying dry samples that the render will
+  overwrite. Preserve processing math, original media and existing limits.
+
 - Stage source-effect input directly from the codec's owned WAV bytes, avoiding
   a complete Blob round trip. Copy retained PCM in cancellable chunks before
   worker transfer. Preserve source samples, temporary-file cleanup, exact float
