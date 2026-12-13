@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Keep saved-effect replay responsive during basic audio and channel operations
+  by running them in cancellable workers. Validate and mask whole-window PCM in
+  bounded chunks, preserving original samples and rejecting invalid stage output
+  before a later crop. Keep the existing replay admission limits; Linux Chromium
+  measurements track memory, timer delays, repeated replay and cancellation.
+
 - Edit a saved external effect within a verified source history containing
   built-in chains, filters, de-hum, spectral attenuation or short-peak declipping.
   Replay each saved window before later crops, preserving other recipes, selected

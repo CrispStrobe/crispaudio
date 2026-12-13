@@ -345,6 +345,14 @@ The full earlier windows are processed before later crops, preserving effect his
 before the current clip. Apply stores only the final source window and one Undo
 step; originals, siblings, offsets and recipes survive portable reopen.
 
+Basic audio and channel operations run in disposable workers. Cancel stops the
+active utility or restoration worker; sample validation and mask copies yield
+between bounded chunks so close and edits can be handled during preparation.
+An already running Web Audio filter graph must still finish before its cancelled
+output is discarded. The allocation estimate is not a total-memory ceiling.
+[Replay measurements](SOURCE_REPLAY_MEASUREMENTS.md) describe the generated Linux
+browser fixtures and the separate platform checks still needed.
+
 Filters and chains use the same processing as **Prepare**: concatenate the saved
 selected ranges, start a fresh graph, then put the result back into those ranges
 and channels. Restoration reads the surrounding audio in its saved full window,

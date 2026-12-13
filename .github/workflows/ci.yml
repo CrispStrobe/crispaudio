@@ -11,6 +11,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  source-replay:
+    name: Source replay memory and responsiveness
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python3 -m pip install playwright==1.62.0
+      - run: python3 -m playwright install chromium --only-shell
+      - name: Measure the PR base with the same near-limit fixtures
+        if: github.event_name == 'pull_request'
+        env:
+          REPLAY_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          replay_baseline="$RUNNER_TEMP/source-replay-baseline"
+          git worktree add --detach "$replay_baseline" "$REPLAY_BASE_SHA"
+          npm ci --prefix "$replay_baseline"
+          export CRISPAUDIO_PLAYWRIGHT_MODULE="$(python3 -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package/index.mjs")')"
+          node scripts/measure-source-replay.mjs --root "$replay_baseline" \
+            --profile utilities-48000-2-30 --profile processors-48000-2-30 \
+            --output "$RUNNER_TEMP/source-replay-results/baseline.json" > /dev/null
+      - name: Measure all admitted formats and verify repeat and cancellation ownership
+        run: |
+          export CRISPAUDIO_PLAYWRIGHT_MODULE="$(python3 -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package/index.mjs")')"
+          node scripts/measure-source-replay.mjs \
+            --output "$RUNNER_TEMP/source-replay-results/current.json" > /dev/null
+      - name: Save sampled memory, responsiveness and PCM checks
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: source-replay-measurements
+          path: ${{ runner.temp }}/source-replay-results/*.json
+          if-no-files-found: warn
+          retention-days: 30
+
   interchange:
     name: Editorial interchange
     runs-on: ubuntu-latest

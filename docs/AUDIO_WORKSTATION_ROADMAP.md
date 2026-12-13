@@ -12,7 +12,17 @@ editable. Preserve the compact interface: direct controls for common jobs;
 context/desktop menus and collapsed sections for advanced settings; equivalent
 reachable touch actions and accessible numeric entry.
 
-**13 December 2026 source checkpoint:** [saved-effect replay](SOURCE_EDITING.md#edit-an-effect-within-a-mixed-history)
+**13 December 2026 responsiveness checkpoint:** basic and channel utilities in
+saved-effect replay use disposable cancellable workers. Complete-window validation
+and masking yield in bounded chunks while preserving exact PCM and owned originals.
+[The measurement matrix](SOURCE_REPLAY_MEASUREMENTS.md) compares one-second and
+30-second eight-operation histories at both admitted rates/channel counts, with
+sampled Linux Chromium working sets, heartbeat delays, repeatability, cancellation
+and release. The existing admission limits remain. Use actual Mac helper and Wry
+measurements before expanding the profile or claiming device-specific limits.
+[Current handoff](WORK_HANDOFF.md#replay-responsiveness-and-memory--13-december-2026-checkpoint).
+
+**13 December 2026 processor checkpoint:** [saved-effect replay](SOURCE_EDITING.md#edit-an-effect-within-a-mixed-history)
 also admits built-in chains, filters, de-hum, spectral attenuation and short-peak
 declipping. Validate saved settings before helpers start; preserve joined filter
 selections, restoration context and each crop. Cancelled or failed stages cannot
@@ -109,7 +119,8 @@ independent software work; do not repeat an unanswered recording question.
 - Current-format ordered replay now includes built-in chains, filters and
   restoration, with saved parameters, full earlier windows and later crops checked
   in the existing bounded profile. Qualify larger histories with measured memory
-  and responsiveness before admission; additional processors need their own checks.
+  and responsiveness before admission; the Linux Chromium matrix now measures the
+  existing upper bound. Additional processors and platforms need their own checks.
 - Broaden useful effect chains and live parameters; reduce unnecessary restarts.
 
 Acceptance: position-preserving Original/Processed comparison, monitor gain excluded

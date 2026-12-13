@@ -6,6 +6,7 @@ import {validateSourceJournalAudio} from '../../../src/lib/sourceEditJournal';
 import type {NativeSourceInput} from '../../../src/audio/engine/NativeSourceAudition';
 const pass=vi.hoisted(()=>vi.fn());
 vi.mock('../../../src/audio/engine/SourcePluginWaveform',async original=>({...await original<object>(),renderSourcePluginPass:pass}));
+vi.mock('../../../src/lib/runSourceReplayUtility',()=>import('../../fixtures/sourceReplayUtilityRunner'));
 const effect=(input:NativeSourceInput)=>({pcm:input.channels.map(c=>Float32Array.from(c,(v,i)=>v*input.effect.parameters.gain+(i?c[i-1]*.1:0))),latency:.002});
 beforeEach(()=>{pass.mockReset();pass.mockImplementation(async input=>effect(input));});
 function expected(f:ReturnType<typeof replayFixture>,gainA:number,gainB:number){
@@ -50,6 +51,14 @@ it('preserves downstream channel swapping even when only one earlier effect chan
 it('normalizes the cropped combined signal after the edited effect',async()=>{
  const f=replayFixture(),a={...f.operations[1],window:{start:1200,frames:6000},ranges:[{start:0,end:6000}]};f.clip.sourceEdit!.operations=[a,{type:'normalize',channel:-1,ranges:[{start:0,end:4800}],targetDb:-3,window:{start:2400,frames:4800}}];const plan=sourcePluginRecallPlan(f.state,'clip'),prepared=await renderSourcePluginRecall(plan,plan.recipe,plan.operation,new AbortController().signal);let peak=0;for(const c of prepared.pcm)for(const v of c)peak=Math.max(peak,Math.abs(v));expect(peak).toBeCloseTo(10**(-3/20),7);expect(f.source.buffer.getChannelData(0)[0]).toBe(3);
 });
-it('checks cancellation between an initial synchronous utility and the first helper allocation',async()=>{
+it('checks cancellation between an initial utility and the first helper allocation',async()=>{
  const f=replayFixture(),plan=sourcePluginRecallPlan(f.state,'clip'),controller=new AbortController(),pending=renderSourcePluginRecall(plan,plan.recipe,plan.operation,controller.signal);controller.abort();await expect(pending).rejects.toThrow();expect(pass).not.toHaveBeenCalled();
+});
+it('snapshots the requested recipe before an awaited single-effect pass',async()=>{
+ const {recallFixture}=await import('../../fixtures/sourcePluginRecall'),f=recallFixture(),plan=sourcePluginRecallPlan(f.state,'clip'),recipe=structuredClone(plan.recipe),saved=structuredClone(recipe);
+ let finish!:(value:ReturnType<typeof effect>)=>void;
+ pass.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ const pending=renderSourcePluginRecall(plan,recipe,plan.operation,new AbortController().signal),input=pass.mock.calls[0][0];
+ recipe.id='vst3:replacement';recipe.parameters.gain=.99;recipe.state='changed-after-start';finish(effect(input));
+ const prepared=await pending;expect(prepared.recipe).toEqual({...saved,latency:.002});expect(input.effect.pluginId).toBe(saved.id);expect(input.effect.parameters).toEqual(saved.parameters);
 });

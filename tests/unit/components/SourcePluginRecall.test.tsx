@@ -11,6 +11,7 @@ vi.mock('../../../src/lib/mediaJob',()=>({mediaJob:mocks.job}));
 vi.mock('../../../src/audio/engine/SourcePluginWaveform',async original=>({...await original<object>(),renderSourcePluginPass:mocks.pass}));
 vi.mock('../../../src/audio/engine/SourceFilter',async original=>({...await original<object>(),renderSourceFilter:mocks.filter}));
 vi.mock('../../../src/lib/runSourceRestoration',()=>({runSourceRestoration:mocks.restoration}));
+vi.mock('../../../src/lib/runSourceReplayUtility',()=>import('../../fixtures/sourceReplayUtilityRunner'));
 vi.mock('../../../src/audio/plugins/SourcePluginRecallCommit',()=>({commitSourcePluginRecall:mocks.commit}));
 vi.mock('../../../src/audio/engine/NativeSourceOwner',()=>({nativeSourceOwner:{stop:mocks.stop}}));
 vi.mock('../../../src/hooks/useAudioEngine',()=>({useAudioEngine:()=>({getContext:()=>{throw new Error('Audio access forbidden in control fixture');},resume:vi.fn(),masterGain:{}})}));
