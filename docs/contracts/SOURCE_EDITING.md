@@ -150,7 +150,7 @@ waveforms show all output channels, because later utilities can move an earlier
 single-channel effect. Map mask overlays by original sample origins. Keep the
 root epoch state/ref sticky across operation switches, plus close/join-before-helper
 ownership ordering. Basic/channel utilities use disposable workers with owned
-copied inputs. Whole-window validation and mask copies yield in bounded chunks;
+copied inputs. Whole-window validation and dry-gap masking yield in bounded chunks;
 cancellation terminates utility workers and discards late results. The marker
 alone does not admit chains/restoration, arbitrary settings, legacy journals or
 larger windows. Per the user's 19 October 2026 decision, legacy compatibility and
@@ -244,3 +244,28 @@ allocations; it does not measure total process memory, retained source buffers,
 garbage-collector retention or graph/plug-in internals. Larger windows/history
 counts and Native recall require separate qualification. The existing final
 protect-before-publication transaction remains the only Apply/Undo publication.
+
+## Owned PCM during replay — 13 December 2026
+
+Keep the ordinary `processSource` and `processSourceUtility` APIs nonmutating.
+Only the disposable replay worker uses the owned variants, after requiring complete,
+distinct transferred `ArrayBuffer` planes. The caller still copies retained input
+before transfer. Reuse those worker planes for the result; read both stereo samples
+before any cross-channel write, compute normalization statistics before mutation,
+and preserve per-range DC/fade math. Validate the entire result before returning it.
+Failure can discard owned worker input but must never detach or change an original.
+
+`maskOwnedSourceReplayPcm` consumes the fresh helper output. Reject aliases of any
+dry channel, repeated wet backing, partial/offset views and shared memory before
+writing. Validate all wet PCM before restoring dry gaps or unselected channels;
+invalid helper samples cannot be hidden by masking or a later crop. Canonicalize
+valid overlapping ranges and copy only their dry complement in bounded chunks.
+Cancellation may leave only disposable wet planes partially written; reject them.
+Never consume a retained preview, source or shared result as owned wet input.
+
+Filters fill Web Audio's input directly from the joined selections in bounded
+chunks, without retaining a separate concatenated PCM window during rendering.
+Keep the existing selection, output-copy, cancellation and graph-settlement rules.
+All replay admission and allocation formulas remain conservative and unchanged.
+Fewer explicit copies do not establish a total-memory ceiling or qualify larger
+histories, real helper/Wry behavior or physical devices.

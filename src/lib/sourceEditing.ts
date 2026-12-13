@@ -26,11 +26,20 @@ export function activeSourceRange(channels:Float32Array[],thresholdDb:number,pad
 export type SourceOperation='normalize'|'silence'|'dc'|'fade';
 /** Return new PCM only; originals, excluded ranges and unselected channels remain intact. */
 export function processSource(channels:Float32Array[],ranges:SampleRange[],operation:SourceOperation,selectedChannel=-1,targetDb=-1,fadeSamples=240):Float32Array[]{
+ return processSourcePcm(channels,ranges,operation,selectedChannel,targetDb,fadeSamples,false);
+}
+/** Reuse exclusively owned planes. The replay worker checks distinct, complete
+ * transferred buffers before calling this path; source/editor callers use the
+ * copying API above. All statistics are read before any selected sample changes. */
+export function processOwnedSource(channels:Float32Array[],ranges:SampleRange[],operation:SourceOperation,selectedChannel=-1,targetDb=-1,fadeSamples=240):Float32Array[]{
+ return processSourcePcm(channels,ranges,operation,selectedChannel,targetDb,fadeSamples,true);
+}
+function processSourcePcm(channels:Float32Array[],ranges:SampleRange[],operation:SourceOperation,selectedChannel:number,targetDb:number,fadeSamples:number,owned:boolean):Float32Array[]{
  const length=channels[0]?.length??0;if(!length||channels.some(c=>c.length!==length)||!Number.isFinite(targetDb)||targetDb>0||targetDb< -60)throw new Error('sourceEditor.invalidPcm');
  const selected=sampleRanges(ranges,length);if(!selected.length||selectedChannel< -1||selectedChannel>=channels.length)throw new Error('sourceEditor.select');
  const indices=channels.map((_,i)=>i).filter(i=>selectedChannel<0||selectedChannel===i),stats=sourceStatistics(indices.map(i=>channels[i]),selected),gain=stats.peak?10**(targetDb/20)/stats.peak:1;
  return channels.map((c,index)=>{
-  const result=new Float32Array(c);if(!indices.includes(index))return result;
+  const result=owned?c:new Float32Array(c);if(!indices.includes(index))return result;
   for(const r of selected){let mean=0;if(operation==='dc'){for(let i=r.start;i<r.end;i++)mean+=c[i];mean/=(r.end-r.start);}const fade=Math.min(Math.max(1,Math.round(fadeSamples)),Math.floor((r.end-r.start)/2));
    for(let i=r.start;i<r.end;i++)result[i]=operation==='normalize'?c[i]*gain:operation==='silence'?0:operation==='dc'?c[i]-mean:c[i]*Math.min(1,(i-r.start)/Math.max(1,fade),(r.end-1-i)/Math.max(1,fade));
   }return result;

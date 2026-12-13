@@ -1,0 +1,200 @@
+{
+  "schema": 1,
+  "date": "2026-12-13",
+  "scope": "Linux Chromium production source replay with generated resident PCM, real Web Audio/restoration workers, and synthetic owned external helper/Tauri IPC over binary HTTP. No native DSP, Wry, physical, signed/mobile or device acceptance.",
+  "baselineCommit": "cb8addadab06650743574523d0245ec69286715d",
+  "candidateCommit": "3b8214e54233ddc3efd69747755fe977f3696431",
+  "baselineProductionSha256": "e3d8bff95acd9a93c5876f57650afde1cb3a37ae886b140108e6f203be5431e6",
+  "candidateProductionSha256": "b1b75dc3b7a817d0159fa11b097366d6628ff6620b48a34e3f71500e86da5f7e",
+  "harnessSha256": "5c5cf14dd2284c8931d80b0161b87718dde954b5e43e6ca4eefb6f97d76f2929",
+  "chromium": "158.0.8127.0",
+  "baselineRuns": [
+    {
+      "report": "baseline.json",
+      "profiles": [
+        {
+          "id": "utilities-48000-2-30",
+          "firstReplay": {
+            "peakPssMiB": 356.9873046875,
+            "elapsedMs": 2906.7000000011176,
+            "maximumHeartbeatMs": 215.40000000037253
+          },
+          "secondReplay": {
+            "peakPssMiB": 476.7099609375,
+            "elapsedMs": 2308,
+            "maximumHeartbeatMs": 184.5
+          },
+          "releaseEndingPssMiB": 372.0927734375,
+          "forcedGcEndingPssMiB": 267.107421875
+        },
+        {
+          "id": "processors-48000-2-30",
+          "firstReplay": {
+            "peakPssMiB": 388.1572265625,
+            "elapsedMs": 2547.0999999996275,
+            "maximumHeartbeatMs": 109.90000000037253
+          },
+          "secondReplay": {
+            "peakPssMiB": 449.0458984375,
+            "elapsedMs": 2682.2999999988824,
+            "maximumHeartbeatMs": 81.70000000111759
+          },
+          "releaseEndingPssMiB": 442.0029296875,
+          "forcedGcEndingPssMiB": 301.8466796875
+        }
+      ]
+    },
+    {
+      "report": "baseline-repeat.json",
+      "profiles": [
+        {
+          "id": "utilities-48000-2-30",
+          "firstReplay": {
+            "peakPssMiB": 356.47265625,
+            "elapsedMs": 2460.7000000011176,
+            "maximumHeartbeatMs": 210.5
+          },
+          "secondReplay": {
+            "peakPssMiB": 475.69921875,
+            "elapsedMs": 1963.0999999996275,
+            "maximumHeartbeatMs": 115.5
+          },
+          "releaseEndingPssMiB": 373.52734375,
+          "forcedGcEndingPssMiB": 268.6103515625
+        },
+        {
+          "id": "processors-48000-2-30",
+          "firstReplay": {
+            "peakPssMiB": 396.505859375,
+            "elapsedMs": 2272.4000000003725,
+            "maximumHeartbeatMs": 75.69999999925494
+          },
+          "secondReplay": {
+            "peakPssMiB": 540.720703125,
+            "elapsedMs": 2490.0999999996275,
+            "maximumHeartbeatMs": 107
+          },
+          "releaseEndingPssMiB": 432.595703125,
+          "forcedGcEndingPssMiB": 305.2001953125
+        }
+      ]
+    }
+  ],
+  "candidateRuns": [
+    {
+      "report": "candidate.json",
+      "profiles": [
+        {
+          "id": "utilities-48000-2-30",
+          "firstReplay": {
+            "peakPssMiB": 355.353515625,
+            "elapsedMs": 2598,
+            "maximumHeartbeatMs": 210.69999999925494
+          },
+          "secondReplay": {
+            "peakPssMiB": 466.3916015625,
+            "elapsedMs": 1967.5999999996275,
+            "maximumHeartbeatMs": 169.2000000011176
+          },
+          "releaseEndingPssMiB": 361.072265625,
+          "forcedGcEndingPssMiB": 267.615234375
+        },
+        {
+          "id": "processors-48000-2-30",
+          "firstReplay": {
+            "peakPssMiB": 388.4716796875,
+            "elapsedMs": 3125.2999999988824,
+            "maximumHeartbeatMs": 76.40000000037253
+          },
+          "secondReplay": {
+            "peakPssMiB": 431.462890625,
+            "elapsedMs": 2271.5999999996275,
+            "maximumHeartbeatMs": 40.09999999962747
+          },
+          "releaseEndingPssMiB": 431.517578125,
+          "forcedGcEndingPssMiB": 302.791015625
+        }
+      ]
+    },
+    {
+      "report": "candidate-repeat.json",
+      "profiles": [
+        {
+          "id": "utilities-48000-2-30",
+          "firstReplay": {
+            "peakPssMiB": 353.4169921875,
+            "elapsedMs": 1623.0999999996275,
+            "maximumHeartbeatMs": 126.59999999962747
+          },
+          "secondReplay": {
+            "peakPssMiB": 479.6357421875,
+            "elapsedMs": 1828.699999999255,
+            "maximumHeartbeatMs": 167.2999999988824
+          },
+          "releaseEndingPssMiB": 347.5146484375,
+          "forcedGcEndingPssMiB": 264.7158203125
+        },
+        {
+          "id": "processors-48000-2-30",
+          "firstReplay": {
+            "peakPssMiB": 387.970703125,
+            "elapsedMs": 4222.199999999255,
+            "maximumHeartbeatMs": 65.5
+          },
+          "secondReplay": {
+            "peakPssMiB": 410.3544921875,
+            "elapsedMs": 3772,
+            "maximumHeartbeatMs": 194.40000000037253
+          },
+          "releaseEndingPssMiB": 415.4482421875,
+          "forcedGcEndingPssMiB": 300.3466796875
+        }
+      ]
+    }
+  ],
+  "matrix": {
+    "report": "candidate-matrix.json",
+    "profiles": 16,
+    "successfulReplays": 32,
+    "actualCancellations": 24,
+    "phases": 120,
+    "completeCoverage": true,
+    "processCount": {
+      "min": 6,
+      "max": 6
+    },
+    "peakPssMiB": 467.4736328125,
+    "peakSummedRssMiB": 671.58984375,
+    "maximumSamplingGapMs": 197.77789800000028,
+    "maximumReplayHeartbeatMs": 210.5,
+    "releaseEndingPssMiB": {
+      "min": 203.9365234375,
+      "max": 401.2802734375
+    },
+    "forcedGcEndingPssMiB": {
+      "min": 194.888671875,
+      "max": 306.6865234375
+    },
+    "allRetainedInputsUnchanged": true,
+    "allRepeatedOutputHashesEqual": true,
+    "remainingTransactions": 0,
+    "remainingHelperFiles": 0
+  },
+  "fullBaselineHashComparison": {
+    "report": "../source-replay/current-matrix.json",
+    "matchingProductionAndHarness": true,
+    "matchingProfileOutputHashes": 16
+  },
+  "allocationChange": {
+    "largestMeasuredStageFrames": 1440000,
+    "channels": 2,
+    "bytesPerFullWindowRemoved": 11520000,
+    "scope": "One redundant full-window allocation removed per utility or plug-in mask; filter scratch uses the selected frames/channels. This is explicit allocation accounting, not process memory."
+  },
+  "interpretation": [
+    "Two near-limit observations per revision are retained; they are not a statistical performance bound.",
+    "Processor repeated peak PSS was lower in both candidate observations; utility repeated PSS overlaps the baseline.",
+    "No general throughput improvement or browser memory ceiling is established.",
+    "Forced GC is diagnostic only; further sustained replay/release and actual Mac helper/Wry qualification remain open."
+  ]
+}

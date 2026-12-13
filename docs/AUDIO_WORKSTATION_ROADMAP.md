@@ -12,6 +12,16 @@ editable. Preserve the compact interface: direct controls for common jobs;
 context/desktop menus and collapsed sections for advanced settings; equivalent
 reachable touch actions and accessible numeric entry.
 
+**13 December 2026 owned-PCM checkpoint:** saved-effect replay reuses transferred
+utility buffers, fills filter input directly and restores dry masks in fresh helper
+outputs. Retained originals and ordinary nonmutating utility APIs stay intact.
+[Measurements](SOURCE_REPLAY_MEASUREMENTS.md#owned-pcm-checkpoint--13-december-2026)
+compare two baseline/candidate near-limit runs and all admitted profiles, including
+audio hashes and cancellation. The existing admission formulas remain unchanged.
+Next measure sustained replay/release and remaining encode/decode/transfer pauses;
+actual Mac helper/Wry measurements and any larger-history admission remain separate.
+[Current handoff](WORK_HANDOFF.md#owned-pcm-during-replay--13-december-2026-checkpoint).
+
 **13 December 2026 responsiveness checkpoint:** basic and channel utilities in
 saved-effect replay use disposable cancellable workers. Complete-window validation
 and masking yield in bounded chunks while preserving exact PCM and owned originals.
@@ -23,7 +33,8 @@ measurements before expanding the profile or claiming device-specific limits.
 [Recorded evidence](evidence/source-replay/summary.json) passes all 16 profiles
 and 24 cancellations with complete process coverage. The local comparison shows
 improved utility cancellation scheduling alongside higher repeated working sets
-and slower throughput; reduce transient copies before increasing admission.
+and slower throughput. The owned-PCM checkpoint above removes duplicate scratch;
+keep measured sustained and platform qualification ahead of increased admission.
 [Current handoff](WORK_HANDOFF.md#replay-responsiveness-and-memory--13-december-2026-checkpoint).
 
 **13 December 2026 processor checkpoint:** [saved-effect replay](SOURCE_EDITING.md#edit-an-effect-within-a-mixed-history)

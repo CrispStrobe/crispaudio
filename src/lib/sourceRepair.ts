@@ -20,6 +20,14 @@ function repairGap(pcm:Float32Array,result:Float32Array,range:SampleRange){
 }
 /** Static source operations: no channel-count, source-clock, routing or original PCM changes. */
 export function processSourceUtility(channels:Float32Array[],ranges:SampleRange[],operation:SourceUtility,selectedChannel=-1,rate=48000):Float32Array[]{
+ return processSourceUtilityPcm(channels,ranges,operation,selectedChannel,rate,false);
+}
+/** Reuse exclusively owned channel planes for the replay worker. Ordinary source
+ * edits retain the copying API above. Manual repair is outside worker replay. */
+export function processOwnedSourceUtility(channels:Float32Array[],ranges:SampleRange[],operation:Exclude<SourceUtility,'repair'>,selectedChannel=-1,rate=48000):Float32Array[]{
+ return processSourceUtilityPcm(channels,ranges,operation,selectedChannel,rate,true);
+}
+function processSourceUtilityPcm(channels:Float32Array[],ranges:SampleRange[],operation:SourceUtility,selectedChannel:number,rate:number,owned:boolean):Float32Array[]{
  const length=channels[0]?.length??0,selected=sampleRanges(ranges,length);
  if(!length||channels.some(c=>c.length!==length)||!SOURCE_UTILITIES.includes(operation))throw new Error('sourceEditor.invalidPcm');
  if(!Number.isInteger(selectedChannel)||selectedChannel< -1||selectedChannel>=channels.length||!selected.length)throw new Error('sourceEditor.select');
@@ -28,15 +36,19 @@ export function processSourceUtility(channels:Float32Array[],ranges:SampleRange[
  if(operation==='repair'&&!canRepairSource(selected,length,rate))throw new Error('sourceTools.repairSelection');
  // Validate only the samples used by this operation, including repair context.
  for(const range of selected)for(let ch=0;ch<channels.length;ch++)if(stereo||selectedChannel<0||selectedChannel===ch){for(let i=range.start-(operation==='repair'?2:0);i<range.end+(operation==='repair'?2:0);i++)if(!Number.isFinite(channels[ch][i]))throw new Error('sourceEditor.invalidPcm');}
- const result=channels.map(c=>new Float32Array(c));
+ const result=owned?channels:channels.map(c=>new Float32Array(c));
  for(const range of selected){
   if(operation==='repair'){for(let ch=0;ch<channels.length;ch++)if(selectedChannel<0||selectedChannel===ch)repairGap(channels[ch],result[ch],range);continue;}
   for(let i=range.start;i<range.end;i++){
    if(operation==='invert'){for(let ch=0;ch<channels.length;ch++)if(selectedChannel<0||selectedChannel===ch)result[ch][i]=-channels[ch][i];}
-   else if(operation==='swap'){result[0][i]=channels[1][i];result[1][i]=channels[0][i];}
-   else if(operation==='mono')result[0][i]=result[1][i]=channels[0][i]*.5+channels[1][i]*.5;
-   else if(operation==='leftToRight')result[1][i]=channels[0][i];
-   else if(operation==='rightToLeft')result[0][i]=channels[1][i];
+   else{
+    // Both samples must be read before either owned destination can change.
+    const left=channels[0][i],right=channels[1][i];
+    if(operation==='swap'){result[0][i]=right;result[1][i]=left;}
+    else if(operation==='mono')result[0][i]=result[1][i]=left*.5+right*.5;
+    else if(operation==='leftToRight')result[1][i]=left;
+    else if(operation==='rightToLeft')result[0][i]=right;
+   }
   }
  }
  return result;

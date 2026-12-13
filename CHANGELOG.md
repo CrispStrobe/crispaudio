@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Remove redundant PCM copies during saved-effect replay: reuse transferred
+  utility buffers, fill filter input directly and apply masks to fresh helper
+  outputs. Preserve exact audio, original buffers, cancellation and the existing
+  replay limits. Matching browser measurements retain working-set variation;
+  fewer explicit copies do not imply a general memory ceiling or speedup.
+
 - Keep saved-effect replay responsive during basic audio and channel operations
   by running them in cancellable workers. Validate and mask whole-window PCM in
   bounded chunks, preserving original samples and rejecting invalid stage output

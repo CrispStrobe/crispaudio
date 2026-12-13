@@ -1,5 +1,5 @@
-import {processSource,type SampleRange,type SourceOperation} from './sourceEditing';
-import {processSourceUtility,type SourceUtility} from './sourceRepair';
+import {processSource,processOwnedSource,type SampleRange,type SourceOperation} from './sourceEditing';
+import {processSourceUtility,processOwnedSourceUtility,type SourceUtility} from './sourceRepair';
 
 export type SourceReplayUtilityOperation=SourceOperation|Exclude<SourceUtility,'repair'>;
 export interface SourceReplayUtilityRequest {
@@ -26,14 +26,30 @@ export function validateSourceReplayUtility(request:SourceReplayUtilityRequest){
  return frames;
 }
 
-/** Run unchanged source-editor math on worker-owned input. No original buffer,
- * source clock, selection rule or channel-count change is introduced. */
+/** Preserve the copying source-editor API for non-owned callers and references. */
 export function processSourceReplayUtility(request:SourceReplayUtilityRequest):Float32Array[]{
+ return processReplayUtility(request,false);
+}
+
+/** Only the disposable replay worker calls this with its freshly transferred
+ * inputs. Reuse those planes instead of allocating a second full PCM window. */
+export function processOwnedSourceReplayUtility(request:SourceReplayUtilityRequest):Float32Array[]{
+ return processReplayUtility(request,true);
+}
+
+function processReplayUtility(request:SourceReplayUtilityRequest,owned:boolean):Float32Array[]{
  validateSourceReplayUtility(request);
  const {channels,ranges,operation,channel,targetDb,rate}=request;
+ if(owned){
+  const buffers=new Set<ArrayBuffer>();
+  for(const plane of channels){
+   if(!(plane.buffer instanceof ArrayBuffer)||plane.byteOffset!==0||plane.byteLength!==plane.buffer.byteLength||buffers.has(plane.buffer))throw new Error('sourceRecall.format');
+   buffers.add(plane.buffer);
+  }
+ }
  const result=basic.has(operation)
-  ?processSource(channels,ranges,operation as SourceOperation,channel,targetDb,Math.round(rate*.005))
-  :processSourceUtility(channels,ranges,operation as SourceUtility,channel,rate);
+  ?(owned?processOwnedSource:processSource)(channels,ranges,operation as SourceOperation,channel,targetDb,Math.round(rate*.005))
+  :(owned?processOwnedSourceUtility:processSourceUtility)(channels,ranges,operation as Exclude<SourceUtility,'repair'>,channel,rate);
  for(const plane of result)for(const value of plane)if(!Number.isFinite(value))throw new Error('sourceRecall.format');
  return result;
 }
