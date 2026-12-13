@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core';
 import {readFile,remove,stat} from '@tauri-apps/plugin-fs';
 import {mediaJob} from '../../lib/mediaJob';
-import {encodeSourceChannelsWav} from '../../lib/wavExport';
+import {encodeSourceChannelsWavBytes} from '../../lib/wavExport';
 import {inspectPcmWav} from '../../lib/pcmWav';
 import {SOURCE_REPLAY_CHUNK_FRAMES,sourceReplayCheckpoint} from '../../lib/sourceReplayPcm';
 import type {NativeSourceInput} from '../engine/NativeSourceAudition';
@@ -29,11 +29,13 @@ async function render(input:NativeSourceInput,signal:AbortSignal,plan:SourcePlug
  const effect=structuredClone(input.effect),token=crypto.randomUUID();
  let begun=false,output:string|undefined;
  try{
-  const wav=await encodeSourceChannelsWav(input.channels,input.sampleRate,signal);signal.throwIfAborted();
-  if(wav.size<44||wav.size>plan.maxFileBytes)throw new Error('Plug-in input file exceeds its budget');
+  const wav=await encodeSourceChannelsWavBytes(input.channels,input.sampleRate,signal);signal.throwIfAborted();
+  if(wav.byteLength<44||wav.byteLength>plan.maxFileBytes)throw new Error('Plug-in input file exceeds its budget');
   // Mark before await: a late successful begin still belongs to this finally.
   begun=true;await invoke('recording_conversion_begin',{token});signal.throwIfAborted();
-  const bytes=new Uint8Array(await wav.arrayBuffer());signal.throwIfAborted();
+  // The codec returned private WAV bytes; staging needs only a view, without
+  // a Blob snapshot and complete readback. Retained PCM was copied before transfer.
+  const bytes=new Uint8Array(wav);
   const path=await invoke<string>('recording_conversion_write',bytes,{headers:{'x-conversion-token':token}});signal.throwIfAborted();
   if(typeof path!=='string'||!path)throw new Error('Invalid plug-in input file');
   const result=await mediaJob<Result>('audio_unit_plugin',{operation:'plugin-render',request:{id:effect.pluginId,path,offset:0,duration:plan.frames/input.sampleRate,parameters:effect.parameters,state:effect.state,bypass:false}},signal,discard);

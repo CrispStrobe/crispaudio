@@ -6,7 +6,7 @@ import {encodeAudioBufferToWav} from '../../../src/audio/utils/audioBufferUtils'
 const mocks=vi.hoisted(()=>({invoke:vi.fn(),read:vi.fn(),remove:vi.fn(),stat:vi.fn(),encode:vi.fn(),decode:vi.fn()}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:mocks.invoke}));
 vi.mock('@tauri-apps/plugin-fs',()=>({readFile:mocks.read,remove:mocks.remove,stat:mocks.stat}));
-vi.mock('../../../src/lib/wavExport',()=>({encodeSourceChannelsWav:mocks.encode}));
+vi.mock('../../../src/lib/wavExport',()=>({encodeSourceChannelsWavBytes:mocks.encode}));
 // mediaJob stays real: late helper replies must pass through its discard path.
 const fixture=(rate=48000,channels=2):SourcePluginPreviewInput=>({
  channels:Array.from({length:channels},(_,ch)=>Float32Array.from([9,1.25,-.5,.125,0,-1.5,9]).subarray(1,6).map(v=>ch?-v:v)),sampleRate:rate,
@@ -22,7 +22,7 @@ function setup(rate=48000,channels=2){
 }
 beforeEach(()=>{
  vi.resetAllMocks();setup();
- mocks.encode.mockImplementation(async(channels:Float32Array[],rate:number)=>new Blob([encodeAudioBufferToWav(audio(channels,rate),32,true)]));
+ mocks.encode.mockImplementation(async(channels:Float32Array[],rate:number)=>encodeAudioBufferToWav(audio(channels,rate),32,true));
  mocks.invoke.mockImplementation(async(command:string)=>command==='audio_unit_plugin'?metadata:command==='recording_conversion_write'?'/owned/input.wav':command==='cancel_media_job'?true:undefined);
  mocks.stat.mockImplementation(async()=>({isFile:true,size:wav().byteLength}));mocks.read.mockImplementation(async()=>wav());mocks.remove.mockResolvedValue(undefined);
  mocks.decode.mockImplementation(async()=>audio(processed,current.sampleRate));
@@ -57,6 +57,51 @@ it('consumes owned WAV bytes and returns the private decoded planes without anot
  result.pcm.forEach((plane,ch)=>{expect(plane).toBe(processed[ch]);expect(plane.buffer).not.toBe(current.channels[ch].buffer);});
  expect(current.channels).toEqual(original);
  expect(mocks.remove).toHaveBeenCalledExactlyOnceWith('/helper/output.wav');
+ expect(mocks.invoke).toHaveBeenLastCalledWith('recording_conversion_finish',{token:expect.any(String),keep:false});
+});
+
+it('stages the exact codec-owned input bytes without a Blob snapshot or readback',async()=>{
+ const encoded=encodeAudioBufferToWav(audio(current.channels,current.sampleRate),32,true),reference=new Uint8Array(encoded).slice(),original=current.channels.map(c=>c.slice());
+ mocks.encode.mockResolvedValue(encoded);
+ mocks.invoke.mockImplementation(async(command:string,bytes:Uint8Array)=>{
+  if(command==='recording_conversion_write'){
+   expect(bytes).toBeInstanceOf(Uint8Array);expect(bytes.buffer).toBe(encoded);expect(bytes).toEqual(reference);
+   // Only the private WAV may be consumed. No retained source backing reaches IPC.
+   structuredClone(bytes,{transfer:[bytes.buffer]});return '/owned/input.wav';
+  }
+  return command==='audio_unit_plugin'?metadata:undefined;
+ });
+ await renderSourcePluginPreview(current,new AbortController().signal);
+ expect(encoded.byteLength).toBe(0);expect(current.channels).toEqual(original);
+ expect(mocks.invoke).toHaveBeenLastCalledWith('recording_conversion_finish',{token:expect.any(String),keep:false});
+});
+
+it.each(['short','over budget'] as const)('rejects %s encoded input before opening a transaction',async kind=>{
+ mocks.encode.mockResolvedValue(new ArrayBuffer(kind==='short'?43:sourcePluginPreviewPlan(current).maxFileBytes+1));
+ await expect(renderSourcePluginPreview(current,new AbortController().signal)).rejects.toThrow('input file exceeds');
+ expect(mocks.invoke).not.toHaveBeenCalled();expect(mocks.remove).not.toHaveBeenCalled();
+});
+
+it('releases the queue after an encoding failure without creating owned files',async()=>{
+ mocks.encode.mockRejectedValueOnce(new Error('encoding failed'));
+ await expect(renderSourcePluginPreview(current,new AbortController().signal)).rejects.toThrow('encoding failed');
+ expect(mocks.invoke).not.toHaveBeenCalled();expect(mocks.remove).not.toHaveBeenCalled();
+ await renderSourcePluginWaveform(current,new AbortController().signal);
+ expect(mocks.encode).toHaveBeenCalledTimes(2);
+ expect(mocks.invoke.mock.calls.filter(([command])=>command==='recording_conversion_begin')).toHaveLength(1);
+ expect(mocks.invoke).toHaveBeenLastCalledWith('recording_conversion_finish',{token:expect.any(String),keep:false});
+});
+
+it('discards late encoded input after cancellation and lets the next owner render',async()=>{
+ const held=defer<ArrayBuffer>(),controller=new AbortController();mocks.encode.mockReturnValueOnce(held.promise);
+ const first=renderSourcePluginPreview(current,controller.signal),rejected=expect(first).rejects.toMatchObject({name:'AbortError'});
+ await vi.waitFor(()=>expect(mocks.encode).toHaveBeenCalledOnce());
+ const second=renderSourcePluginWaveform(current,new AbortController().signal);controller.abort();await Promise.resolve();
+ expect(mocks.encode).toHaveBeenCalledOnce();expect(mocks.invoke).not.toHaveBeenCalled();
+ held.resolve(encodeAudioBufferToWav(audio(current.channels,current.sampleRate),32,true));await rejected;await second;
+ expect(mocks.encode).toHaveBeenCalledTimes(2);
+ expect(mocks.invoke.mock.calls.filter(([command])=>command==='recording_conversion_begin')).toHaveLength(1);
+ expect(mocks.invoke.mock.calls.filter(([command])=>command==='audio_unit_plugin')).toHaveLength(1);
  expect(mocks.invoke).toHaveBeenLastCalledWith('recording_conversion_finish',{token:expect.any(String),keep:false});
 });
 

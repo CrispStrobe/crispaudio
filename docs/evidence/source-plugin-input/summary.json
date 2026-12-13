@@ -1,0 +1,898 @@
+{
+  "schema": 1,
+  "date": "2026-12-13",
+  "scope": "Linux Chromium production source replay with generated resident PCM, real Web Audio/restoration workers, and synthetic owned external helper/Tauri IPC over binary HTTP. No native DSP, Wry, physical, signed/mobile or device acceptance.",
+  "change": "Stage the codec-owned float WAV directly, eliminating the Blob snapshot/readback from shared source-helper input; copy retained input planes cooperatively before transferring only private copies. DSP, generic Blob APIs and admission formulas remain unchanged.",
+  "baselineCommit": "5ae3daaa02ab5d6b1b659fe13e5aff9a44e99f14",
+  "candidateCommit": "b5fe6ac4dc16ec4c640812f3d7f51ddf6216fca6",
+  "candidateCommitScope": "Original local measured source commit. Preserve this identity if a published equivalent is recorded separately.",
+  "publishedEquivalent": {
+    "localMeasuredCommit": "b5fe6ac4dc16ec4c640812f3d7f51ddf6216fca6",
+    "publishedSourceCommit": "76699704777f03068a92b48c2c668bf064731a76",
+    "gitTreeSha": "61b3c14669cee40a024545fb9db6461d204e359b",
+    "treeEqualityVerified": true,
+    "note": "Root verified the complete Git tree through the connected GitHub integration before publication; this summarizer independently checks the local measured tree against that verified identity. Commit metadata differs and raw reports preserve their original local measurement identities."
+  },
+  "baselineProductionContentSha256": "865dde9aab0db214ad41e8cd2421cb5a681e105c063c18372dd0ca601dcfd14f",
+  "candidateProductionContentSha256": "6b1184982801283c9c0eb8a82fd8c08848d175fe503dccca2d0eeef59c7962ce",
+  "harnessContentSha256": "2e2535c3d1767cc9a2a1365471920a4bf8737caa1dec8a9c2244d30c0badf7cb",
+  "baselineHarnessCommit": "5ae3daaa02ab5d6b1b659fe13e5aff9a44e99f14",
+  "candidateHarnessCommit": "b5fe6ac4dc16ec4c640812f3d7f51ddf6216fca6",
+  "chromium": "158.0.8127.0",
+  "machine": {
+    "os": "linux",
+    "kernel": "6.18.64",
+    "architecture": "x64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "logicalCpus": 9,
+    "totalMemoryBytes": 10451402752,
+    "node": "v24.24.0"
+  },
+  "archivedReports": [
+    {
+      "report": "baseline-sustained.json",
+      "originalContentSha256": "bdc3f30a661618e74b7d67bb2d86b4fac5908de47c8e39b992d2f3d23a02f433",
+      "archivedContentSha256": "14fd22982c66724757263ec332e58eeeed038119cdf2d8deeab77799dff95d5b"
+    },
+    {
+      "report": "candidate-sustained.json",
+      "originalContentSha256": "b2386f3f99dc822ae5ed528a255efe3eadb5f9a2397bc4658c20adfa5f7a41eb",
+      "archivedContentSha256": "8933c59a1f17a47d6d13c5435ea9cdd5820854937568652fc31d95a22b9fe555"
+    },
+    {
+      "report": "candidate-matrix.json",
+      "originalContentSha256": "c20950ecb8548fe91048deabd0d455da53688aa76178b570ffa981cc7fb9fd18",
+      "archivedContentSha256": "a51e450ce20aa9461769c7441125e6f23695804701e96d4cdf27e18da7d85928"
+    },
+    {
+      "report": "processor-replay.json",
+      "originalContentSha256": "9c28c215d633e733da02b6201907ac4cbc1ab678c25f712ae0af52d4613cffd0",
+      "archivedContentSha256": "9c28c215d633e733da02b6201907ac4cbc1ab678c25f712ae0af52d4613cffd0"
+    },
+    {
+      "report": "plugin-staging.json",
+      "originalContentSha256": "189e2c95084409fe7ed4dbc48fcbe6cc74b453911e094b8632d0f2d011017839",
+      "archivedContentSha256": "189e2c95084409fe7ed4dbc48fcbe6cc74b453911e094b8632d0f2d011017839"
+    }
+  ],
+  "redaction": "Only profiles[*].processOwner.executable is replaced with [local Chromium executable]. Other report values, observations, timestamps, process coverage and source identities are unchanged. Measurement JSON whitespace is normalized; functional JSON bytes are retained exactly.",
+  "comparisonDesign": "One fresh paired baseline/candidate recording on the same machine, Chromium and unchanged harness. Each of two workloads performs an initial pair, cancellation checks, and four successive two-pass cycles in one page. Four cycles are not four independent repetitions. Functional browser exercises are separate from performance measurements.",
+  "verification": {
+    "allMeasurementReportsCompleted": true,
+    "allFunctionalResultChecksPassed": true,
+    "allProductionAndHarnessTreesClean": true,
+    "expectedSourceCommits": true,
+    "matchingFreshBaselineCandidateMachineBrowserAndHarness": true,
+    "freshPairedInputHashesEqual": true,
+    "freshPairedOutputHashesEqual": true,
+    "allSustainedPassHashesEqual": true,
+    "candidateSustainedMatchesOwnOrdinaryMatrixPcm": true,
+    "successfulSustainedReplaysPerWorkloadIncludingInitialPair": 10,
+    "cyclesPerWorkload": 4,
+    "everyCycleRendersTwice": true,
+    "everyCycleTransfersBinaryPcm": true,
+    "remainingTransactionsPerCycle": 0,
+    "remainingHelperFilesPerCycle": 0,
+    "allMeasuredPhasesWithCompleteCoverage": 234
+  },
+  "baselineRun": {
+    "report": "baseline-sustained.json",
+    "profiles": [
+      {
+        "id": "utilities-48000-2-30",
+        "firstReplay": {
+          "peakPssMiB": 351.7958984375,
+          "peakSummedRssMiB": 555.2109375,
+          "endingPssMiB": 308.806640625,
+          "elapsedMs": 1652.300000000745,
+          "maximumHeartbeatMs": 69.90000000223517
+        },
+        "secondReplay": {
+          "peakPssMiB": 451.794921875,
+          "peakSummedRssMiB": 655.375,
+          "endingPssMiB": 349.2529296875,
+          "elapsedMs": 1640,
+          "maximumHeartbeatMs": 82.69999999925494
+        },
+        "cycles": [
+          {
+            "cycle": 1,
+            "firstReplay": {
+              "peakPssMiB": 423.8935546875,
+              "peakSummedRssMiB": 627.7890625,
+              "endingPssMiB": 386.6083984375,
+              "elapsedMs": 1618.300000000745,
+              "maximumHeartbeatMs": 87.89999999850988
+            },
+            "secondReplay": {
+              "peakPssMiB": 467.2568359375,
+              "peakSummedRssMiB": 671.15234375,
+              "endingPssMiB": 435.1044921875,
+              "elapsedMs": 1440.199999999255,
+              "maximumHeartbeatMs": 130.70000000298023
+            },
+            "releaseEndingPssMiB": 435.1083984375,
+            "quietEndingPssMiB": 435.1123046875,
+            "helperRenders": 2,
+            "binaryInputBytes": 23038480,
+            "binaryOutputBytes": 23038480,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 2,
+            "firstReplay": {
+              "peakPssMiB": 464.265625,
+              "peakSummedRssMiB": 668.1640625,
+              "endingPssMiB": 417.3203125,
+              "elapsedMs": 1127.699999999255,
+              "maximumHeartbeatMs": 59.5
+            },
+            "secondReplay": {
+              "peakPssMiB": 477.33984375,
+              "peakSummedRssMiB": 681.23828125,
+              "endingPssMiB": 441.73828125,
+              "elapsedMs": 1409.1000000014901,
+              "maximumHeartbeatMs": 155
+            },
+            "releaseEndingPssMiB": 441.73828125,
+            "quietEndingPssMiB": 441.73828125,
+            "helperRenders": 2,
+            "binaryInputBytes": 23038480,
+            "binaryOutputBytes": 23038480,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 3,
+            "firstReplay": {
+              "peakPssMiB": 514.3984375,
+              "peakSummedRssMiB": 718.296875,
+              "endingPssMiB": 466.640625,
+              "elapsedMs": 1958.300000000745,
+              "maximumHeartbeatMs": 114.40000000223517
+            },
+            "secondReplay": {
+              "peakPssMiB": 519.12890625,
+              "peakSummedRssMiB": 723.02734375,
+              "endingPssMiB": 457.35546875,
+              "elapsedMs": 2025.5,
+              "maximumHeartbeatMs": 133
+            },
+            "releaseEndingPssMiB": 457.35546875,
+            "quietEndingPssMiB": 457.35546875,
+            "helperRenders": 2,
+            "binaryInputBytes": 23038480,
+            "binaryOutputBytes": 23038480,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 4,
+            "firstReplay": {
+              "peakPssMiB": 522.3359375,
+              "peakSummedRssMiB": 726.234375,
+              "endingPssMiB": 448.16796875,
+              "elapsedMs": 2418.5,
+              "maximumHeartbeatMs": 122.5
+            },
+            "secondReplay": {
+              "peakPssMiB": 495.91015625,
+              "peakSummedRssMiB": 699.80859375,
+              "endingPssMiB": 452.515625,
+              "elapsedMs": 1518.0999999977648,
+              "maximumHeartbeatMs": 56
+            },
+            "releaseEndingPssMiB": 452.51953125,
+            "quietEndingPssMiB": 452.51953125,
+            "helperRenders": 2,
+            "binaryInputBytes": 23038480,
+            "binaryOutputBytes": 23038480,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          }
+        ],
+        "extraCyclePeakPssMiB": 522.3359375,
+        "extraCyclePeakSummedRssMiB": 726.234375,
+        "extraCycleElapsedMs": {
+          "min": 1127.699999999255,
+          "median": 1568.199999999255,
+          "max": 2418.5
+        },
+        "extraCycleMaximumHeartbeatMs": 155,
+        "lastUnforcedQuietEndingPssMiB": 452.51953125,
+        "beforeSustainedQuietEndingPssMiB": 360.419921875,
+        "forcedGcEndingPssMiB": 384.7451171875,
+        "phases": 28,
+        "completeCoverage": true,
+        "processCount": {
+          "min": 6,
+          "max": 6
+        },
+        "peakPssMiB": 522.3359375,
+        "peakSummedRssMiB": 726.234375,
+        "maximumSamplingGapMs": 201.7079300000005,
+        "cancellationResults": {
+          "timerCancellation": {
+            "kind": "timer",
+            "errorName": "AbortError",
+            "requestDelayMs": 0.19999999925494194,
+            "settleAfterRequestMs": 1.199999999254942,
+            "totalMs": 21.399999998509884,
+            "restorationStarts": 0,
+            "restorationStops": 0,
+            "elapsedMs": 21.800000000745058
+          }
+        },
+        "inputSha256": [
+          "75a463e24fca922bf85ac03ba1e730ff726ff6f37e5068b6097c94a19666efaa",
+          "b44f5a2047a756cf7adbff1cfa019dbab501195aeb0e5abf9da4aaf2ec10683b",
+          "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572",
+          "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572"
+        ],
+        "outputSha256": [
+          "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+          "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+        ]
+      },
+      {
+        "id": "processors-48000-2-30",
+        "firstReplay": {
+          "peakPssMiB": 365.865234375,
+          "peakSummedRssMiB": 568.890625,
+          "endingPssMiB": 297.29296875,
+          "elapsedMs": 2824.89999999851,
+          "maximumHeartbeatMs": 119.60000000149012
+        },
+        "secondReplay": {
+          "peakPssMiB": 428.1220703125,
+          "peakSummedRssMiB": 631.609375,
+          "endingPssMiB": 359.974609375,
+          "elapsedMs": 2349.900000002235,
+          "maximumHeartbeatMs": 47.79999999701977
+        },
+        "cycles": [
+          {
+            "cycle": 1,
+            "firstReplay": {
+              "peakPssMiB": 465.1220703125,
+              "peakSummedRssMiB": 668.64453125,
+              "endingPssMiB": 411.3017578125,
+              "elapsedMs": 2605.400000002235,
+              "maximumHeartbeatMs": 60.399999998509884
+            },
+            "secondReplay": {
+              "peakPssMiB": 462.7431640625,
+              "peakSummedRssMiB": 666.26953125,
+              "endingPssMiB": 400.9306640625,
+              "elapsedMs": 2450,
+              "maximumHeartbeatMs": 53.900000002235174
+            },
+            "releaseEndingPssMiB": 400.9306640625,
+            "quietEndingPssMiB": 400.9306640625,
+            "helperRenders": 2,
+            "binaryInputBytes": 23039568,
+            "binaryOutputBytes": 23039568,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 2,
+            "firstReplay": {
+              "peakPssMiB": 496.103515625,
+              "peakSummedRssMiB": 699.64453125,
+              "endingPssMiB": 450.705078125,
+              "elapsedMs": 2599.10000000149,
+              "maximumHeartbeatMs": 73.10000000149012
+            },
+            "secondReplay": {
+              "peakPssMiB": 521.4619140625,
+              "peakSummedRssMiB": 724.98828125,
+              "endingPssMiB": 464.3212890625,
+              "elapsedMs": 2802.10000000149,
+              "maximumHeartbeatMs": 68.30000000074506
+            },
+            "releaseEndingPssMiB": 464.3212890625,
+            "quietEndingPssMiB": 464.3212890625,
+            "helperRenders": 2,
+            "binaryInputBytes": 23039568,
+            "binaryOutputBytes": 23039568,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 3,
+            "firstReplay": {
+              "peakPssMiB": 543.1728515625,
+              "peakSummedRssMiB": 746.703125,
+              "endingPssMiB": 519.4775390625,
+              "elapsedMs": 2642.89999999851,
+              "maximumHeartbeatMs": 92.39999999850988
+            },
+            "secondReplay": {
+              "peakPssMiB": 553.2158203125,
+              "peakSummedRssMiB": 756.74609375,
+              "endingPssMiB": 519.744140625,
+              "elapsedMs": 2689.800000000745,
+              "maximumHeartbeatMs": 86.39999999850988
+            },
+            "releaseEndingPssMiB": 515.494140625,
+            "quietEndingPssMiB": 512.580078125,
+            "helperRenders": 2,
+            "binaryInputBytes": 23039568,
+            "binaryOutputBytes": 23039568,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 4,
+            "firstReplay": {
+              "peakPssMiB": 537.759765625,
+              "peakSummedRssMiB": 741.42578125,
+              "endingPssMiB": 446.287109375,
+              "elapsedMs": 2264.2000000029802,
+              "maximumHeartbeatMs": 52
+            },
+            "secondReplay": {
+              "peakPssMiB": 570.509765625,
+              "peakSummedRssMiB": 774.17578125,
+              "endingPssMiB": 512.673828125,
+              "elapsedMs": 2347.599999997765,
+              "maximumHeartbeatMs": 118.39999999850988
+            },
+            "releaseEndingPssMiB": 512.673828125,
+            "quietEndingPssMiB": 512.673828125,
+            "helperRenders": 2,
+            "binaryInputBytes": 23039568,
+            "binaryOutputBytes": 23039568,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          }
+        ],
+        "extraCyclePeakPssMiB": 570.509765625,
+        "extraCyclePeakSummedRssMiB": 774.17578125,
+        "extraCycleElapsedMs": {
+          "min": 2264.2000000029802,
+          "median": 2602.2500000018626,
+          "max": 2802.10000000149
+        },
+        "extraCycleMaximumHeartbeatMs": 118.39999999850988,
+        "lastUnforcedQuietEndingPssMiB": 512.673828125,
+        "beforeSustainedQuietEndingPssMiB": 373.5595703125,
+        "forcedGcEndingPssMiB": 385.021484375,
+        "phases": 29,
+        "completeCoverage": true,
+        "processCount": {
+          "min": 6,
+          "max": 6
+        },
+        "peakPssMiB": 570.509765625,
+        "peakSummedRssMiB": 774.17578125,
+        "maximumSamplingGapMs": 98.3540009999997,
+        "cancellationResults": {
+          "timerCancellation": {
+            "kind": "timer",
+            "errorName": "AbortError",
+            "requestDelayMs": 14.399999998509884,
+            "settleAfterRequestMs": 0.30000000074505806,
+            "totalMs": 34.69999999925494,
+            "restorationStarts": 0,
+            "restorationStops": 0,
+            "elapsedMs": 35
+          },
+          "workerCancellation": {
+            "kind": "worker",
+            "errorName": "AbortError",
+            "requestDelayMs": 0.29999999701976776,
+            "settleAfterRequestMs": 0.7000000029802322,
+            "totalMs": 1265.4000000022352,
+            "restorationStarts": 1,
+            "restorationStops": 1,
+            "elapsedMs": 1265.699999999255
+          }
+        },
+        "inputSha256": [
+          "75a463e24fca922bf85ac03ba1e730ff726ff6f37e5068b6097c94a19666efaa",
+          "b44f5a2047a756cf7adbff1cfa019dbab501195aeb0e5abf9da4aaf2ec10683b",
+          "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572",
+          "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572"
+        ],
+        "outputSha256": [
+          "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+          "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+        ]
+      }
+    ],
+    "phases": 57,
+    "completeCoverage": true,
+    "processCount": {
+      "min": 6,
+      "max": 6
+    },
+    "peakPssMiB": 570.509765625,
+    "peakSummedRssMiB": 774.17578125,
+    "maximumSamplingGapMs": 201.7079300000005
+  },
+  "candidateRun": {
+    "report": "candidate-sustained.json",
+    "profiles": [
+      {
+        "id": "utilities-48000-2-30",
+        "firstReplay": {
+          "peakPssMiB": 340.59375,
+          "peakSummedRssMiB": 544.28125,
+          "endingPssMiB": 307.1943359375,
+          "elapsedMs": 2798.699999999255,
+          "maximumHeartbeatMs": 197.80000000074506
+        },
+        "secondReplay": {
+          "peakPssMiB": 443.8232421875,
+          "peakSummedRssMiB": 647.6875,
+          "endingPssMiB": 334.2099609375,
+          "elapsedMs": 2239.300000000745,
+          "maximumHeartbeatMs": 228.69999999925494
+        },
+        "cycles": [
+          {
+            "cycle": 1,
+            "firstReplay": {
+              "peakPssMiB": 407.9521484375,
+              "peakSummedRssMiB": 611.81640625,
+              "endingPssMiB": 383.9833984375,
+              "elapsedMs": 1797.300000000745,
+              "maximumHeartbeatMs": 84.39999999850988
+            },
+            "secondReplay": {
+              "peakPssMiB": 464.79296875,
+              "peakSummedRssMiB": 668.66015625,
+              "endingPssMiB": 409.74609375,
+              "elapsedMs": 1612.699999999255,
+              "maximumHeartbeatMs": 127.89999999850988
+            },
+            "releaseEndingPssMiB": 409.75,
+            "quietEndingPssMiB": 409.75,
+            "helperRenders": 2,
+            "binaryInputBytes": 23038480,
+            "binaryOutputBytes": 23038480,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 2,
+            "firstReplay": {
+              "peakPssMiB": 438.8671875,
+              "peakSummedRssMiB": 642.734375,
+              "endingPssMiB": 391.80078125,
+              "elapsedMs": 1299.1000000014901,
+              "maximumHeartbeatMs": 51.099999997764826
+            },
+            "secondReplay": {
+              "peakPssMiB": 495.41796875,
+              "peakSummedRssMiB": 699.28515625,
+              "endingPssMiB": 473.328125,
+              "elapsedMs": 1850.699999999255,
+              "maximumHeartbeatMs": 155.30000000074506
+            },
+            "releaseEndingPssMiB": 473.33203125,
+            "quietEndingPssMiB": 473.3359375,
+            "helperRenders": 2,
+            "binaryInputBytes": 23038480,
+            "binaryOutputBytes": 23038480,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 3,
+            "firstReplay": {
+              "peakPssMiB": 494.37890625,
+              "peakSummedRssMiB": 698.24609375,
+              "endingPssMiB": 480.28515625,
+              "elapsedMs": 1411.199999999255,
+              "maximumHeartbeatMs": 65
+            },
+            "secondReplay": {
+              "peakPssMiB": 491.90234375,
+              "peakSummedRssMiB": 695.76953125,
+              "endingPssMiB": 443.9609375,
+              "elapsedMs": 1615.699999999255,
+              "maximumHeartbeatMs": 93.10000000149012
+            },
+            "releaseEndingPssMiB": 443.96484375,
+            "quietEndingPssMiB": 443.96484375,
+            "helperRenders": 2,
+            "binaryInputBytes": 23038480,
+            "binaryOutputBytes": 23038480,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 4,
+            "firstReplay": {
+              "peakPssMiB": 502.09765625,
+              "peakSummedRssMiB": 705.96484375,
+              "endingPssMiB": 447.28125,
+              "elapsedMs": 1596.5999999977648,
+              "maximumHeartbeatMs": 218.39999999850988
+            },
+            "secondReplay": {
+              "peakPssMiB": 532.78515625,
+              "peakSummedRssMiB": 736.65234375,
+              "endingPssMiB": 498.59765625,
+              "elapsedMs": 1486.9000000022352,
+              "maximumHeartbeatMs": 205.19999999925494
+            },
+            "releaseEndingPssMiB": 498.6015625,
+            "quietEndingPssMiB": 498.6015625,
+            "helperRenders": 2,
+            "binaryInputBytes": 23038480,
+            "binaryOutputBytes": 23038480,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          }
+        ],
+        "extraCyclePeakPssMiB": 532.78515625,
+        "extraCyclePeakSummedRssMiB": 736.65234375,
+        "extraCycleElapsedMs": {
+          "min": 1299.1000000014901,
+          "median": 1604.6499999985099,
+          "max": 1850.699999999255
+        },
+        "extraCycleMaximumHeartbeatMs": 218.39999999850988,
+        "lastUnforcedQuietEndingPssMiB": 498.6015625,
+        "beforeSustainedQuietEndingPssMiB": 345.3818359375,
+        "forcedGcEndingPssMiB": 382.9921875,
+        "phases": 28,
+        "completeCoverage": true,
+        "processCount": {
+          "min": 6,
+          "max": 6
+        },
+        "peakPssMiB": 532.78515625,
+        "peakSummedRssMiB": 736.65234375,
+        "maximumSamplingGapMs": 94.95275899999979,
+        "cancellationResults": {
+          "timerCancellation": {
+            "kind": "timer",
+            "errorName": "AbortError",
+            "requestDelayMs": 0.10000000149011612,
+            "settleAfterRequestMs": 1.5,
+            "totalMs": 21.600000001490116,
+            "restorationStarts": 0,
+            "restorationStops": 0,
+            "elapsedMs": 21.800000000745058
+          }
+        },
+        "inputSha256": [
+          "75a463e24fca922bf85ac03ba1e730ff726ff6f37e5068b6097c94a19666efaa",
+          "b44f5a2047a756cf7adbff1cfa019dbab501195aeb0e5abf9da4aaf2ec10683b",
+          "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572",
+          "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572"
+        ],
+        "outputSha256": [
+          "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+          "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+        ]
+      },
+      {
+        "id": "processors-48000-2-30",
+        "firstReplay": {
+          "peakPssMiB": 360.5078125,
+          "peakSummedRssMiB": 562.71484375,
+          "endingPssMiB": 332.5830078125,
+          "elapsedMs": 2410.699999999255,
+          "maximumHeartbeatMs": 58.80000000074506
+        },
+        "secondReplay": {
+          "peakPssMiB": 445.0419921875,
+          "peakSummedRssMiB": 647.81640625,
+          "endingPssMiB": 360.1064453125,
+          "elapsedMs": 3959.10000000149,
+          "maximumHeartbeatMs": 685.0999999977648
+        },
+        "cycles": [
+          {
+            "cycle": 1,
+            "firstReplay": {
+              "peakPssMiB": 445.5556640625,
+              "peakSummedRssMiB": 648.5234375,
+              "endingPssMiB": 399.9775390625,
+              "elapsedMs": 2244.699999999255,
+              "maximumHeartbeatMs": 53
+            },
+            "secondReplay": {
+              "peakPssMiB": 462.1884765625,
+              "peakSummedRssMiB": 665.15625,
+              "endingPssMiB": 404.3603515625,
+              "elapsedMs": 2123.10000000149,
+              "maximumHeartbeatMs": 59.100000001490116
+            },
+            "releaseEndingPssMiB": 404.3642578125,
+            "quietEndingPssMiB": 404.3642578125,
+            "helperRenders": 2,
+            "binaryInputBytes": 23039568,
+            "binaryOutputBytes": 23039568,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 2,
+            "firstReplay": {
+              "peakPssMiB": 487.8603515625,
+              "peakSummedRssMiB": 690.828125,
+              "endingPssMiB": 431.1337890625,
+              "elapsedMs": 2082.699999999255,
+              "maximumHeartbeatMs": 67.60000000149012
+            },
+            "secondReplay": {
+              "peakPssMiB": 527.4931640625,
+              "peakSummedRssMiB": 730.4609375,
+              "endingPssMiB": 492.5830078125,
+              "elapsedMs": 2056.599999997765,
+              "maximumHeartbeatMs": 40.30000000074506
+            },
+            "releaseEndingPssMiB": 492.5830078125,
+            "quietEndingPssMiB": 492.5830078125,
+            "helperRenders": 2,
+            "binaryInputBytes": 23039568,
+            "binaryOutputBytes": 23039568,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 3,
+            "firstReplay": {
+              "peakPssMiB": 536.3876953125,
+              "peakSummedRssMiB": 739.35546875,
+              "endingPssMiB": 457.3408203125,
+              "elapsedMs": 2051.60000000149,
+              "maximumHeartbeatMs": 70.69999999925494
+            },
+            "secondReplay": {
+              "peakPssMiB": 570.9541015625,
+              "peakSummedRssMiB": 773.921875,
+              "endingPssMiB": 510.8955078125,
+              "elapsedMs": 2813.099999997765,
+              "maximumHeartbeatMs": 99.5
+            },
+            "releaseEndingPssMiB": 510.8994140625,
+            "quietEndingPssMiB": 510.8994140625,
+            "helperRenders": 2,
+            "binaryInputBytes": 23039568,
+            "binaryOutputBytes": 23039568,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          },
+          {
+            "cycle": 4,
+            "firstReplay": {
+              "peakPssMiB": 520.4345703125,
+              "peakSummedRssMiB": 723.40234375,
+              "endingPssMiB": 443.3251953125,
+              "elapsedMs": 2297.800000000745,
+              "maximumHeartbeatMs": 90.39999999850988
+            },
+            "secondReplay": {
+              "peakPssMiB": 537.0205078125,
+              "peakSummedRssMiB": 740.109375,
+              "endingPssMiB": 454.7939453125,
+              "elapsedMs": 2336.300000000745,
+              "maximumHeartbeatMs": 153
+            },
+            "releaseEndingPssMiB": 454.7626953125,
+            "quietEndingPssMiB": 454.7626953125,
+            "helperRenders": 2,
+            "binaryInputBytes": 23039568,
+            "binaryOutputBytes": 23039568,
+            "remainingTransactions": 0,
+            "remainingHelperFiles": 0
+          }
+        ],
+        "extraCyclePeakPssMiB": 570.9541015625,
+        "extraCyclePeakSummedRssMiB": 773.921875,
+        "extraCycleElapsedMs": {
+          "min": 2051.60000000149,
+          "median": 2183.9000000003725,
+          "max": 2813.099999997765
+        },
+        "extraCycleMaximumHeartbeatMs": 153,
+        "lastUnforcedQuietEndingPssMiB": 454.7626953125,
+        "beforeSustainedQuietEndingPssMiB": 457.7119140625,
+        "forcedGcEndingPssMiB": 383.236328125,
+        "phases": 29,
+        "completeCoverage": true,
+        "processCount": {
+          "min": 6,
+          "max": 6
+        },
+        "peakPssMiB": 570.9541015625,
+        "peakSummedRssMiB": 773.921875,
+        "maximumSamplingGapMs": 181.01926100000128,
+        "cancellationResults": {
+          "timerCancellation": {
+            "kind": "timer",
+            "errorName": "AbortError",
+            "requestDelayMs": 0.09999999776482582,
+            "settleAfterRequestMs": 216.90000000223517,
+            "totalMs": 237,
+            "restorationStarts": 0,
+            "restorationStops": 0,
+            "elapsedMs": 237.30000000074506
+          },
+          "workerCancellation": {
+            "kind": "worker",
+            "errorName": "AbortError",
+            "requestDelayMs": 0.09999999776482582,
+            "settleAfterRequestMs": 0.10000000149011612,
+            "totalMs": 681.8999999985099,
+            "restorationStarts": 1,
+            "restorationStops": 1,
+            "elapsedMs": 682
+          }
+        },
+        "inputSha256": [
+          "75a463e24fca922bf85ac03ba1e730ff726ff6f37e5068b6097c94a19666efaa",
+          "b44f5a2047a756cf7adbff1cfa019dbab501195aeb0e5abf9da4aaf2ec10683b",
+          "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572",
+          "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572"
+        ],
+        "outputSha256": [
+          "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+          "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+        ]
+      }
+    ],
+    "phases": 57,
+    "completeCoverage": true,
+    "processCount": {
+      "min": 6,
+      "max": 6
+    },
+    "peakPssMiB": 570.9541015625,
+    "peakSummedRssMiB": 773.921875,
+    "maximumSamplingGapMs": 181.01926100000128
+  },
+  "pairedObservations": [
+    {
+      "id": "utilities-48000-2-30",
+      "ordinarySecondReplayPeakPssMiB": {
+        "baseline": 451.794921875,
+        "candidate": 443.8232421875,
+        "difference": -7.9716796875
+      },
+      "extraCyclePeakPssMiB": {
+        "baseline": 522.3359375,
+        "candidate": 532.78515625,
+        "difference": 10.44921875
+      },
+      "extraCycleMaximumHeartbeatMs": {
+        "baseline": 155,
+        "candidate": 218.39999999850988,
+        "difference": 63.399999998509884
+      },
+      "lastUnforcedQuietEndingPssMiB": {
+        "baseline": 452.51953125,
+        "candidate": 498.6015625,
+        "difference": 46.08203125
+      },
+      "maximumSamplingGapMs": {
+        "baseline": 201.7079300000005,
+        "candidate": 94.95275899999979,
+        "difference": -106.7551710000007
+      }
+    },
+    {
+      "id": "processors-48000-2-30",
+      "ordinarySecondReplayPeakPssMiB": {
+        "baseline": 428.1220703125,
+        "candidate": 445.0419921875,
+        "difference": 16.919921875
+      },
+      "extraCyclePeakPssMiB": {
+        "baseline": 570.509765625,
+        "candidate": 570.9541015625,
+        "difference": 0.4443359375
+      },
+      "extraCycleMaximumHeartbeatMs": {
+        "baseline": 118.39999999850988,
+        "candidate": 153,
+        "difference": 34.600000001490116
+      },
+      "lastUnforcedQuietEndingPssMiB": {
+        "baseline": 512.673828125,
+        "candidate": 454.7626953125,
+        "difference": -57.9111328125
+      },
+      "maximumSamplingGapMs": {
+        "baseline": 98.3540009999997,
+        "candidate": 181.01926100000128,
+        "difference": 82.66526000000158
+      }
+    }
+  ],
+  "matrix": {
+    "report": "candidate-matrix.json",
+    "profiles": 16,
+    "successfulReplays": 32,
+    "actualCancellations": 24,
+    "completedBeforeCancellationRequest": 0,
+    "phases": 120,
+    "completeCoverage": true,
+    "processCount": {
+      "min": 6,
+      "max": 6
+    },
+    "peakPssMiB": 456.75,
+    "peakSummedRssMiB": 660.4453125,
+    "maximumSamplingGapMs": 310.2257280000049,
+    "maximumReplayHeartbeatMs": 257,
+    "allRetainedInputsUnchanged": true,
+    "allRepeatedOutputHashesEqual": true,
+    "remainingTransactions": 0,
+    "remainingHelperFiles": 0
+  },
+  "archivedFullMatrixPcmOracle": {
+    "report": "../source-plugin-return/candidate-matrix.json",
+    "archivedContentSha256": "2dd43de03dd87ecc011464b3464d003f8303f5454ad885fb14244caeab556be0",
+    "commit": "eda28cac93048a1164ef2de01c2db81ce991da84",
+    "productionContentSha256": "865dde9aab0db214ad41e8cd2421cb5a681e105c063c18372dd0ca601dcfd14f",
+    "harnessContentSha256": "2e2535c3d1767cc9a2a1365471920a4bf8737caa1dec8a9c2244d30c0badf7cb",
+    "chromium": "158.0.8127.0",
+    "matchingProfileOutputHashes": 16,
+    "scope": "Prior archived exact-PCM oracle, with matching baseline production source, Chromium and harness. Its historical timings and memory are not a fresh paired comparison."
+  },
+  "interpretation": [
+    "Specific intermediate Blob allocations/readback are removed; sampled process memory includes allocator, GC, Web Audio and browser behavior.",
+    "Read each paired observation independently. One paired recording and sequential cycles do not establish a general memory, throughput or responsiveness improvement.",
+    "Natural quiet memory and final forced-GC diagnostics remain separate. This short protocol establishes neither a long-session leak nor its absence.",
+    "Memory sampling is nominally 10 ms but actual maximum gaps are recorded; sampled peaks are not ceilings and can miss transient allocations.",
+    "The eight-operation, 30-second, 44.1/48-kHz mono/stereo profile and conservative admission formulas remain unchanged.",
+    "External helper/Tauri IPC remains synthetic. Actual Mac AU/VST3, Wry/WebKit, physical-device, signed-build and mobile qualification remain separate."
+  ],
+  "functionalBrowserExercises": {
+    "sourceAssociation": "Functional reports do not embed a source commit; the run orchestration associates these files with the candidate. Their results are not source fingerprints or performance measurements.",
+    "processorReplay": {
+      "report": "processor-replay.json",
+      "scope": "Real source replay, Web Audio graphs, restoration/codec workers, project store and portable reopen; synthetic plug-in/Tauri IPC with actual WAV files; no React UI, native DSP, Wry or device acceptance",
+      "browserVersion": "158.0.8127.0",
+      "rateChannelCases": 4,
+      "maximumReferenceError": 0,
+      "maximumRepeatError": 0,
+      "oneUndoRedo": true,
+      "portableReopen": true,
+      "originalAndSiblingUnchanged": true,
+      "declippingReferenceError": 0,
+      "downstreamDeclippingFailureUnpublished": true,
+      "activeOfflineRenderSettledBeforeDiscard": true,
+      "cancelledRestorationWorkerTerminated": true,
+      "maxHelperInputError": 0,
+      "helperRenders": 15,
+      "retainedApplyFiles": 4,
+      "remainingPreviewFiles": 0,
+      "remainingTransactions": 0
+    },
+    "pluginStaging": {
+      "report": "plugin-staging.json",
+      "scope": "Real SourceEditor, stores, codec worker and offline Web Audio; synthetic plug-in/Tauri IPC with real temporary WAVs; no native DSP, Wry or device acceptance",
+      "lowMemoryBrowser": false,
+      "rateChannelCases": 5,
+      "sourceRates": [
+        8000,
+        44100,
+        48000,
+        96000,
+        192000
+      ],
+      "inputAndApplyAndOriginalErrors": 0,
+      "generatedAndFileAssociatedSources": true,
+      "sourceRateAndMaskedChannelPreserved": true,
+      "oneUndoRedo": true,
+      "siblingRetained": true,
+      "arrangementStoppedBeforeStage": true,
+      "lateCloseDiscarded": true,
+      "helperRenders": 11,
+      "retainedApplyFiles": 5,
+      "remainingPreviewFiles": 0,
+      "remainingTransactions": 0
+    }
+  }
+}

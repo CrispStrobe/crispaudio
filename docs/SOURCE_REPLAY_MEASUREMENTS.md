@@ -5,6 +5,93 @@ This checkpoint measures the existing eight-operation, 30-second,
 source-editing math. No native plug-in, Wry, physical-device, signed-build or
 mobile qualification is implied.
 
+## Owned plug-in input checkpoint — 13 December 2026
+
+Source previews, waveform snapshots and saved-effect replay now send the codec's
+owned Float32 WAV allocation directly to helper staging. The previous path wrapped
+those bytes in a Blob and immediately read the complete Blob into another buffer.
+The new source-only encoder returns the worker's exact `ArrayBuffer`; staging
+constructs only a `Uint8Array` view. Generic Blob persistence and delivery APIs keep
+their existing behavior.
+
+Retained source planes still need independent worker inputs. Copy them in
+65,536-frame chunks using the existing eight-millisecond cooperative checkpoint,
+capturing the channel references and lengths before yielding. Partial views,
+aliased channels and shared backing each receive independent transfer buffers.
+Cancellation during copying submits no codec job; a cancelled or failed encode
+opens no native transaction and releases the shared preview queue. The worker
+retains the existing float encoding and finite-sample checks. Its returned bytes
+must be an ordinary buffer with the exact expected length.
+
+A complete 30-second stereo window at 48 kHz occupies **11,520,056 bytes** as this
+Float32 WAV. Removing its Blob snapshot/readback avoids a complete intermediate
+byte representation and the explicit readback allocation. Browser storage sharing,
+collection and allocator behavior remain separate from this code-level change.
+All ordinary preview, waveform, replay and file admission formulas are unchanged.
+
+The [input-buffer summary](evidence/source-plugin-input/summary.json) retains the
+[baseline sustained report](evidence/source-plugin-input/baseline-sustained.json),
+[candidate sustained report](evidence/source-plugin-input/candidate-sustained.json)
+and [candidate matrix](evidence/source-plugin-input/candidate-matrix.json), including
+original and archived checksums. The pair uses Linux Chromium **158.0.8127.0**,
+matching machine/harness identities and clean production trees at `5ae3daa` and
+the locally measured `b5fe6ac`. The entire candidate tree matches published
+[`7669970`](https://github.com/CrispStrobe/crispaudio/commit/76699704777f03068a92b48c2c668bf064731a76).
+Only local browser executable paths are redacted; the reports retain their original
+source identities. The summary records the verified published tree equivalence.
+
+Each of the two near-limit workloads performs ten successful passes per revision:
+an initial pair followed by four additional two-pass cycles in the same page.
+All input/output hashes match, and every cycle releases its helper files and
+transactions. This is one paired recording per revision; the four cycles are
+successive observations, not independent runs. At 48-kHz stereo with eight
+operations and a 30-second first window:
+
+| Observation | Utilities baseline → candidate | Processors baseline → candidate |
+| --- | ---: | ---: |
+| Ordinary second-replay peak PSS | 451.8 → 443.8 MiB | 428.1 → 445.0 MiB |
+| Ordinary second-replay maximum heartbeat | 82.7 → 228.7 ms | 47.8 → 685.1 ms |
+| Peak PSS across eight extra replay passes | 522.3 → 532.8 MiB | 570.5 → 571.0 MiB |
+| Maximum heartbeat across extra passes | 155.0 → 218.4 ms | 118.4 → 153.0 ms |
+| Ending PSS after fourth unforced quiet interval | 452.5 → 498.6 MiB | 512.7 → 454.8 MiB |
+
+The observations are mixed: the candidate has a lower utility ordinary-repeat
+peak and lower final processor quiet memory, alongside higher repeat/sustained
+working sets elsewhere and higher heartbeat maxima in both workloads. The
+**685.1 ms** ordinary processor interval is retained in the report. These results
+do not establish a general memory, speed or responsiveness improvement. The
+checkpoint's eight-millisecond work interval is not a wall-clock latency guarantee.
+Maximum sampling gaps are **201.7 / 181.0 ms** in the paired baseline/candidate
+reports. Sampled peaks can miss short allocations; natural release and the final
+forced-GC diagnostic do not establish long-session leak behavior.
+
+The separate candidate matrix passes **16 profiles, 32 replay executions and 24
+actual AbortError cancellations**, with complete six-process coverage across all
+**120 phases**. All 16 outputs match the previous
+[return-buffer matrix](evidence/source-plugin-return/candidate-matrix.json), whose
+baseline production, harness and Chromium match; that older report serves as a
+PCM reference, separate from the fresh performance comparison. The new sustained
+candidate outputs also match its own matrix. The matrix observes **456.8 MiB peak
+PSS / 660.4 MiB summed RSS**, a **310.2 ms** maximum sampling gap and a **257.0 ms**
+maximum replay heartbeat. Together the three reports cover **234 phases** with
+complete process coverage and no remaining temporary ownership.
+
+The [processor exercise](evidence/source-plugin-input/processor-replay.json) passes
+all four rate/channel combinations with zero reference error, one Apply/Undo/Redo,
+portable reopen, unchanged originals/siblings and failure/cancellation cleanup.
+The [Source Editor exercise](evidence/source-plugin-input/plugin-staging.json)
+passes five ordinary-preview cases from 8 through 192 kHz, including exact inputs,
+masked Apply, one Undo/Redo and late-close rejection. Expected retained Apply files
+are publications, separate from temporary helper ownership.
+
+Locally, **146 focused tests across seven files**, ESLint and the production
+TypeScript/Vite build pass. New regressions cover real buffer detachment, arbitrary
+source views, float headroom/signed zero, malformed replies, cancellation and queue
+recovery; independent ownership review found no blocker. Hosted CI remains the
+full-suite gate and supplies fresh paired measurements plus separate CPU profiles.
+Continue validation/filter attribution and longer-session release checks; actual
+Mac helpers/Tauri IPC, Wry and physical/signed/mobile qualification remain separate.
+
 ## Owned plug-in return checkpoint — 13 December 2026
 
 The shared source plug-in pass now avoids two complete-window copies in the
@@ -476,7 +563,7 @@ coverage checks instead. Neither correction changes the production source math.
 ## Remaining qualification
 
 Record the same profile on actual Mac helpers and Wry/WebKit, then qualify
-broader histories separately. Measure sustained replay/release beyond two passes
+broader histories separately. Measure sustained replay/release beyond the current ten-pass protocol
 and investigate remaining encode/decode/transfer pauses and browser working sets
 within the current profile before admitting more history. Long-file streaming, larger operation counts,
 other rates/channels and Native recall remain outside this checkpoint. Keep the

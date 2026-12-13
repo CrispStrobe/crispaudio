@@ -288,3 +288,25 @@ planes, preserve dry inputs, and restore only the dry prefix/suffix in bounded c
 Validation, fallback copies and masking use the existing cooperative checkpoint;
 cancellation discards disposable output while retaining helper/file ownership until
 cleanup settles. Apply and all preview, snapshot and replay limits stay unchanged.
+
+## Owned plug-in input bytes — 13 December 2026
+
+`encodeSourceChannelsWavBytes` copies retained PCM into independent ordinary
+buffers, using the existing 65,536-frame/eight-millisecond cooperative checkpoint.
+Capture the channel views and their lengths before yielding. Always copy retained
+planes, including complete views, aliased channels and shared backing; never
+transfer their buffers. Source samples remain immutable during the pass. Copying
+shared backing does not promise an atomic snapshot of concurrent external writes.
+
+The existing codec worker retains finite-sample validation and Float32 WAV math.
+After encoding, recheck cancellation and require an ordinary `ArrayBuffer` with
+the exact encoded length. Return that owned allocation directly. `SourcePluginPass`
+checks its file budget before beginning a transaction and passes a `Uint8Array`
+view to staging without a Blob snapshot or readback. Encoding failures or cancelled
+copies must release the serialized queue without opening a native transaction.
+Keep the existing ownership and cleanup rules once a transaction begins.
+
+Blob-based source persistence and delivery APIs keep their existing behavior.
+No admission formulas, source-history semantics or Apply/Undo publication change.
+Removing explicit byte representations does not establish a browser memory limit
+or qualify actual helper/Tauri IPC, Wry or larger histories.

@@ -12,6 +12,15 @@ editable. Preserve the compact interface: direct controls for common jobs;
 context/desktop menus and collapsed sections for advanced settings; equivalent
 reachable touch actions and accessible numeric entry.
 
+**13 December 2026 plug-in input checkpoint:** source previews, waveform snapshots
+and saved-effect replay stage the codec's owned Float32 WAV without a Blob
+snapshot/readback. Retained PCM is copied cooperatively into independent worker
+inputs, with cancellation before any native transaction. The
+[paired measurements](SOURCE_REPLAY_MEASUREMENTS.md#owned-plug-in-input-checkpoint--13-december-2026)
+check exact audio and ownership while keeping sampled working sets separate from
+explicit allocation changes. Existing admission stays unchanged. Next: validation/
+filter costs, longer-session reference release and actual Mac helper/Wry acceptance.
+
 **13 December 2026 plug-in return checkpoint:** source previews, waveform snapshots
 and saved-effect replay reuse private encoded/decoded output buffers when their
 ownership permits it. Other layouts keep independent copies; whole-window finite

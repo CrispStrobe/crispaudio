@@ -240,6 +240,15 @@ on 19 October: native acceptance → source FX → long sessions → monitoring/
 → sessions/delivery → restoration/recorded-audio timing. Each phase has concrete
 acceptance criteria; existing partial tools must be extended rather than recreated.
 
+**13 December 2026 — Owned plug-in input bytes** sends the codec's Float32 WAV
+allocation directly to source-helper staging. Retained PCM receives independent,
+cancellable chunked copies before transfer; Blob persistence and delivery keep
+their existing APIs. [Paired browser measurements](docs/SOURCE_REPLAY_MEASUREMENTS.md#owned-plug-in-input-checkpoint--13-december-2026)
+check the same audio, repeated replay and temporary ownership. Keep all existing
+preview, waveform and replay limits. Continue validation/filter and longer-session
+release measurements, then actual Mac helpers/Tauri IPC and Wry qualification.
+[Current handoff](docs/WORK_HANDOFF.md#13-december-2026--owned-plug-in-input-bytes).
+
 **13 December 2026 — Owned plug-in return buffers** removes the complete encoded
 WAV copy and the decoded PCM copy when private buffer ownership permits reuse.
 Other layouts receive independent snapshots. Whole-window validation precedes
