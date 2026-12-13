@@ -12,13 +12,35 @@ editable. Preserve the compact interface: direct controls for common jobs;
 context/desktop menus and collapsed sections for advanced settings; equivalent
 reachable touch actions and accessible numeric entry.
 
+**13 December 2026 plug-in return checkpoint:** source previews, waveform snapshots
+and saved-effect replay reuse private encoded/decoded output buffers when their
+ownership permits it. Other layouts keep independent copies; whole-window finite
+validation precedes dry-gap restoration. The
+[paired sustained measurements](SOURCE_REPLAY_MEASUREMENTS.md#owned-plug-in-return-checkpoint--13-december-2026)
+retain exact PCM and mixed working-set/timing observations. All admission formulas
+remain unchanged. Continue input encode/validation/filter measurements and actual
+Mac helper/Wry acceptance before larger histories.
+
+**13 December 2026 hosted sustained checkpoint:** the
+[completed PR #98 source-replay measurement job](SOURCE_REPLAY_MEASUREMENTS.md#hosted-sustained-checkpoint--13-december-2026)
+passes ten replays per near-limit workload, the ordinary 16-profile matrix and
+24 cancellations; all nine CI jobs passed before merge `5e9dbd2`.
+[Archived evidence](evidence/source-replay-sustained/summary.json)
+preserves cycle-level memory, PCM hashes, temporary ownership and CPU attribution.
+Baseline/current production sources are identical; their differences are repeat
+observations. Short quiet intervals and separate forced-GC samples do not establish
+long-session memory behavior or native acceptance. Keep the existing admission;
+investigate remaining validation/copy costs and working-set trends, then actual
+Mac helpers/Tauri IPC and Wry before expanding the profile.
+
 **13 December 2026 owned-PCM checkpoint:** saved-effect replay reuses transferred
 utility buffers, fills filter input directly and restores dry masks in fresh helper
 outputs. Retained originals and ordinary nonmutating utility APIs stay intact.
 [Measurements](SOURCE_REPLAY_MEASUREMENTS.md#owned-pcm-checkpoint--13-december-2026)
 compare two baseline/candidate near-limit runs and all admitted profiles, including
 audio hashes and cancellation. The existing admission formulas remain unchanged.
-Next measure sustained replay/release and remaining encode/decode/transfer pauses;
+The hosted checkpoint above extends the repeated replay/release measurements;
+remaining validation/copy and transfer costs need investigation, while
 actual Mac helper/Wry measurements and any larger-history admission remain separate.
 [Current handoff](WORK_HANDOFF.md#owned-pcm-during-replay--13-december-2026-checkpoint).
 

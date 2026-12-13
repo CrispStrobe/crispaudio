@@ -240,6 +240,28 @@ on 19 October: native acceptance → source FX → long sessions → monitoring/
 → sessions/delivery → restoration/recorded-audio timing. Each phase has concrete
 acceptance criteria; existing partial tools must be extended rather than recreated.
 
+**13 December 2026 — Owned plug-in return buffers** removes the complete encoded
+WAV copy and the decoded PCM copy when private buffer ownership permits reuse.
+Other layouts receive independent snapshots. Whole-window validation precedes
+bounded dry-gap restoration; originals, cancellation, helper cleanup and all
+preview/waveform/replay admission limits remain intact. The
+[paired sustained comparison](docs/SOURCE_REPLAY_MEASUREMENTS.md#owned-plug-in-return-checkpoint--13-december-2026)
+preserves near-limit PCM through ten passes per workload, with mixed working-set
+and heartbeat observations. Continue input encode/copy and validation/filter
+measurements, longer-session release and actual Mac helper/Wry qualification.
+
+**13 December 2026 — Hosted sustained replay evidence** records
+[PR #98's completed source-replay job](docs/SOURCE_REPLAY_MEASUREMENTS.md#hosted-sustained-checkpoint--13-december-2026):
+ten successful passes per near-limit workload, the ordinary 16-profile matrix,
+24 cancellations, matching PCM and complete process/temporary-ownership checks.
+All nine CI jobs passed before merge `5e9dbd2`.
+[Archived reports](docs/evidence/source-replay-sustained/summary.json) retain the
+source identities and cycle-level measurements. Baseline/current production is
+identical, so differences are repeat observations. Natural quiet memory and
+forced GC remain separate diagnostics; no leak result or memory ceiling is claimed.
+**Next:** investigate remaining validation/copy costs and working-set trends,
+then actual Mac helpers/Tauri IPC and Wry before expanding the existing profile.
+
 **13 December 2026 — Owned PCM in saved-effect replay** removes duplicate utility
 worker results, concatenated filter staging and the extra plug-in mask output.
 Workers reuse only transferred copies; masks consume fresh helper-owned planes
@@ -248,10 +270,9 @@ math, saved crops, cancellation and one Apply/Undo retain their contracts.
 [Matching measurements](docs/SOURCE_REPLAY_MEASUREMENTS.md#owned-pcm-checkpoint--13-december-2026)
 compare two near-limit baseline/candidate runs and the full admitted matrix.
 Keep the eight-operation, 30-second profile and existing allocation formulas.
-**Next:** qualify [sustained replay/release](docs/SOURCE_REPLAY_MEASUREMENTS.md#sustained-replay-and-release-qualification)
-with the extended hosted measurement harness and inspect remaining encode/decode/transfer
-pauses, then actual Mac helpers/Wry before any profile expansion. The sustained
-protocol is not itself evidence of a completed memory qualification. Continue the
+The [hosted sustained checkpoint](docs/SOURCE_REPLAY_MEASUREMENTS.md#hosted-sustained-checkpoint--13-december-2026)
+above extends the two-pass observations without changing production or admission.
+Further memory-trend and actual Mac helper/Wry qualification remain open. Continue the
 accepted workstation phases. [Current handoff](docs/WORK_HANDOFF.md#owned-pcm-during-replay--13-december-2026-checkpoint).
 
 **12 December 2026 — Owned ordinary effect previews** completes the next source
@@ -280,8 +301,9 @@ profiles and 24 cancellations with complete process coverage and unchanged audio
 It shows faster delivery of utility cancellation requests, with higher repeated
 working sets and slower replay in the matching local comparison.
 The subsequent owned-PCM checkpoint above removes three transient copies.
-Sustained replay/release, larger-history and Mac helper/Wry qualification remain
-separate work; continue the accepted workstation phases. No legacy migration.
+The hosted checkpoint above records the short sustained protocol; larger-history
+and Mac helper/Wry qualification remain separate work. Continue the accepted
+workstation phases. No legacy migration.
 [Current handoff](docs/WORK_HANDOFF.md#replay-responsiveness-and-memory--13-december-2026-checkpoint).
 
 **13 December 2026 — Chains, filters and restoration in saved-effect replay**

@@ -1,5 +1,40 @@
 # Engineering checkpoint and remaining work
 
+### 13 December 2026 · Owned plug-in return buffers
+
+- The shared source plug-in pass consumes its private WAV read buffer after
+  validating the actual file clock and reuses safe decoded channel planes.
+  Other buffer layouts receive independent copies. Read the
+  [ownership contract](contracts/SOURCE_EDITING.md#owned-plug-in-return-buffers--13-december-2026)
+  before changing detachment, aliases, validation or dry-gap restoration.
+- [The comparison](SOURCE_REPLAY_MEASUREMENTS.md#owned-plug-in-return-checkpoint--13-december-2026)
+  records unchanged near-limit PCM through ten passes per workload. Removed
+  allocations do not predict working-set changes: the candidate utility heartbeat
+  maximum and final processor quiet working set are higher in this paired run.
+  Retain sampled observations separately from correctness and ownership results.
+- Keep all current preview, waveform and replay limits. Continue measuring input
+  encode copies, validation/filter work and longer-session release; actual Mac
+  helpers/Tauri IPC, Wry and physical acceptance remain separate work.
+
+### 13 December 2026 · Hosted sustained source replay
+
+- [PR #98's hosted source-replay job](SOURCE_REPLAY_MEASUREMENTS.md#hosted-sustained-checkpoint--13-december-2026)
+  completes four extra two-pass cycles per 48-kHz stereo / 30-second workload,
+  ten successful passes including the initial pair. The ordinary 16-profile
+  matrix and all 24 cancellations pass. PCM hashes, retained inputs, six-process
+  coverage and zero temporary ownership are verified in the
+  [archived reports](evidence/source-replay-sustained/summary.json). All nine CI
+  jobs passed before merge `5e9dbd2`.
+- Baseline/current production content is identical. Their different timings and
+  working sets are repeat observations. Current extra-cycle peak PSS is
+  562.5 MiB for utilities and 599.6 MiB for processors; quiet ending PSS remains
+  above idle, and forced-GC diagnostics remain separate. This short protocol
+  does not establish a leak result, a memory ceiling or native platform acceptance.
+- Keep eight operations and 30 seconds. Investigate remaining validation/copy
+  work and working-set trends using the separate CPU profiles, then qualify actual
+  Mac helpers/Tauri IPC and Wry before any profile expansion. Continue the
+  accepted Native and workstation phases with original assets intact.
+
 ### 13 December 2026 · Owned PCM during replay
 
 - Saved-effect replay removes duplicate worker results, concatenated filter input
@@ -10,9 +45,9 @@
   retain two baseline/candidate runs and the full admitted matrix. PCM hashes,
   process coverage, retained originals and temporary ownership are checked.
   Browser collection timing still affects observed working sets.
-- Keep eight operations and 30 seconds. Next measure sustained replay/release and
-  remaining encode/decode/transfer pauses, followed by actual Mac helpers/Wry and
-  separately justified admission. Continue the accepted workstation phases.
+- Keep eight operations and 30 seconds. The hosted sustained checkpoint above
+  extends the two-pass measurements. Remaining copy/transfer work, actual Mac
+  helpers/Wry and separately justified admission remain open.
 
 ### 13 December 2026 · Replay responsiveness and memory
 
@@ -29,7 +64,7 @@
 - Keep eight operations and 30 seconds until a separately measured expansion.
   Utility cancellation scheduling improves, but the matching local comparison
   has higher repeated working sets and slower throughput. The subsequent owned-PCM
-  checkpoint above removes redundant copies; sustained replay/release remains open.
+  checkpoints above remove redundant copies and record the short sustained protocol.
   Continue the accepted Native and workstation phases with original assets intact.
 
 ### 13 December 2026 · Built-in processors in saved-effect replay
