@@ -6,8 +6,9 @@ export function sourceChainAtRate(recipe:SourceChainRecipe,rate:number):SourceCh
 }
 /** Static topology, smoothed live values/bypass, no lookahead or oversampling. Host stops before topology edits. */
 export function createSourceChain(ctx:BaseAudioContext,output:AudioNode,recipe:SourceChainRecipe,bypass=false){
- const initial=sourceChainAtRate(recipe,ctx.sampleRate),nodes:AudioNode[]=[],own=<T extends AudioNode>(node:T)=>{nodes.push(node);return node;},input=own(ctx.createGain()),dry=own(ctx.createGain()),wet=own(ctx.createGain());
+ const initial=sourceChainAtRate(recipe,ctx.sampleRate),nodes:AudioNode[]=[],own=<T extends AudioNode>(node:T)=>{nodes.push(node);return node;};
  try {
+ const input=own(ctx.createGain()),dry=own(ctx.createGain()),wet=own(ctx.createGain());
  input.connect(dry);dry.connect(output);wet.connect(output);dry.gain.value=bypass?1:0;wet.gain.value=bypass?0:1;
  let previous:AudioNode=input,closed=false;
  const stages=initial.stages.map(stage=>{

@@ -1,0 +1,6480 @@
+{
+  "schema": 2,
+  "scope": "Linux Chromium production source replay with generated resident PCM, real Web Audio/restoration workers, and synthetic owned external helper/Tauri IPC over binary HTTP. No native DSP, Wry, physical, signed/mobile or device acceptance.",
+  "memoryMethod": "Owned Chromium descendant process tree discovered through Linux /proc PPid relationships and sampled in a separate Node worker every 10 ms via smaps_rollup. Successful reads are checked against CDP process IDs at each phase boundary, including the browser and a renderer; incomplete coverage fails the run. RSS sums double-count shared pages; PSS apportions them. Peaks are sampled observations, not memory caps. Node/Vite/synthetic helper memory is excluded. Post-release forced GC is separate from natural release.",
+  "transferMethod": "Actual raw WAV uploads and downloads over local binary HTTP; no numeric PCM arrays cross Playwright. This exercises the production encode/stage/read/decode/copy path but does not measure real Tauri IPC.",
+  "machine": {
+    "os": "linux",
+    "kernel": "6.18.64",
+    "architecture": "x64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "logicalCpus": 9,
+    "totalMemoryBytes": 10451402752,
+    "node": "v24.24.0"
+  },
+  "commit": "92c285ccbd730aa7265bfb54862c98acba6251c4",
+  "productionDirty": false,
+  "productionContentSha256": "b9a7a08fce14fe21890ca47b6e48b3469bda97923aa1d30900289ac4806390f3",
+  "profiles": [
+    {
+      "id": "utilities-48000-2-30",
+      "workload": "utilities",
+      "rate": 48000,
+      "channels": 2,
+      "seconds": 30,
+      "processOwner": {
+        "browserPid": 46,
+        "launcherPid": 10,
+        "ancestorPids": [
+          46,
+          10
+        ],
+        "executable": "[local Chromium executable]",
+        "ownedByLauncher": true,
+        "remoteDebuggingPipe": true
+      },
+      "phases": {
+        "idle": {
+          "memory": {
+            "sampleCount": 13,
+            "first": {
+              "rssKiB": 375736,
+              "pssKiB": 173648,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 2699.819078
+            },
+            "last": {
+              "rssKiB": 375740,
+              "pssKiB": 173652,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 2820.454091
+            },
+            "peakRssKiB": 375740,
+            "peakPssKiB": 173652,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 14.744976999999835,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "setup": {
+          "memory": {
+            "sampleCount": 70,
+            "first": {
+              "rssKiB": 375824,
+              "pssKiB": 173736,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 2838.855592
+            },
+            "last": {
+              "rssKiB": 410876,
+              "pssKiB": 207184,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 3616.605675
+            },
+            "peakRssKiB": 410876,
+            "peakPssKiB": 207196,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 23.495682999999644,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "admissionMs": 2.399999998509884,
+            "operations": [
+              "normalize",
+              "dc",
+              "invert",
+              "plugin",
+              "fade",
+              "swap",
+              "mono",
+              "normalize"
+            ],
+            "firstFrames": 1440000,
+            "outputFrames": 1439762,
+            "residentInputBytes": 23054480,
+            "elapsedMs": 760.8000000007451
+          },
+          "heartbeat": {
+            "samples": 53,
+            "maxMs": 73.5,
+            "p50Ms": 12.200000002980232,
+            "p95Ms": 34.599999997764826,
+            "gapsAbove50ms": 2
+          }
+        },
+        "firstReplay": {
+          "memory": {
+            "sampleCount": 184,
+            "first": {
+              "rssKiB": 411536,
+              "pssKiB": 207820,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 3677.086262
+            },
+            "last": {
+              "rssKiB": 525588,
+              "pssKiB": 319092,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 6678.918579
+            },
+            "peakRssKiB": 550944,
+            "peakPssKiB": 344540,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 101.2529540000005,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 2970.60000000149
+          },
+          "heartbeat": {
+            "samples": 252,
+            "maxMs": 165.30000000074506,
+            "p50Ms": 10,
+            "p95Ms": 19.699999999254942,
+            "gapsAbove50ms": 3
+          }
+        },
+        "secondReplay": {
+          "memory": {
+            "sampleCount": 146,
+            "first": {
+              "rssKiB": 525596,
+              "pssKiB": 319100,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 6722.410197
+            },
+            "last": {
+              "rssKiB": 553308,
+              "pssKiB": 346812,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 9073.753477
+            },
+            "peakRssKiB": 663748,
+            "peakPssKiB": 457252,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 108.0988580000012,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 2330.199999999255
+          },
+          "heartbeat": {
+            "samples": 179,
+            "maxMs": 219.60000000149012,
+            "p50Ms": 10,
+            "p95Ms": 26.400000002235174,
+            "gapsAbove50ms": 3
+          }
+        },
+        "timerCancellation": {
+          "memory": {
+            "sampleCount": 5,
+            "first": {
+              "rssKiB": 553308,
+              "pssKiB": 346812,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 9105.609889
+            },
+            "last": {
+              "rssKiB": 564660,
+              "pssKiB": 358164,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 9147.352859
+            },
+            "peakRssKiB": 565600,
+            "peakPssKiB": 359104,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 13.236410999999862,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "kind": "timer",
+            "errorName": "AbortError",
+            "requestDelayMs": 0.10000000149011612,
+            "settleAfterRequestMs": 0.3999999985098839,
+            "totalMs": 20.5,
+            "restorationStarts": 0,
+            "restorationStops": 0,
+            "elapsedMs": 20.600000001490116
+          },
+          "heartbeat": {
+            "samples": 3,
+            "maxMs": 10.100000001490116,
+            "p50Ms": 10,
+            "p95Ms": 10.100000001490116,
+            "gapsAbove50ms": 0
+          }
+        },
+        "release": {
+          "memory": {
+            "sampleCount": 13,
+            "first": {
+              "rssKiB": 564660,
+              "pssKiB": 358164,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 9187.644806
+            },
+            "last": {
+              "rssKiB": 564660,
+              "pssKiB": 358164,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 9311.147084
+            },
+            "peakRssKiB": 564660,
+            "peakPssKiB": 358164,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 12.27138500000001,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "referencesReleased": true,
+            "elapsedMs": 100.40000000223517
+          },
+          "heartbeat": {
+            "samples": 11,
+            "maxMs": 10.199999999254942,
+            "p50Ms": 10,
+            "p95Ms": 10.199999999254942,
+            "gapsAbove50ms": 0
+          }
+        },
+        "beforeSustainedQuiet": {
+          "memory": {
+            "sampleCount": 48,
+            "first": {
+              "rssKiB": 564664,
+              "pssKiB": 358168,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 9327.168765
+            },
+            "last": {
+              "rssKiB": 564664,
+              "pssKiB": 358168,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 9851.265439
+            },
+            "peakRssKiB": 564664,
+            "peakPssKiB": 358168,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 17.967085000000225,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "sustained1Setup": {
+          "memory": {
+            "sampleCount": 55,
+            "first": {
+              "rssKiB": 564664,
+              "pssKiB": 358168,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 9871.642353
+            },
+            "last": {
+              "rssKiB": 508256,
+              "pssKiB": 301760,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 10646.039697
+            },
+            "peakRssKiB": 587184,
+            "peakPssKiB": 380688,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 42.56486000000041,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "admissionMs": 18.799999997019768,
+            "operations": [
+              "normalize",
+              "dc",
+              "invert",
+              "plugin",
+              "fade",
+              "swap",
+              "mono",
+              "normalize"
+            ],
+            "firstFrames": 1440000,
+            "outputFrames": 1439762,
+            "residentInputBytes": 23054480,
+            "elapsedMs": 715
+          },
+          "heartbeat": {
+            "samples": 49,
+            "maxMs": 95.19999999925494,
+            "p50Ms": 11.800000000745058,
+            "p95Ms": 34.600000001490116,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained1Replay1": {
+          "memory": {
+            "sampleCount": 113,
+            "first": {
+              "rssKiB": 508324,
+              "pssKiB": 301828,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 10702.156689
+            },
+            "last": {
+              "rssKiB": 604008,
+              "pssKiB": 397512,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 12013.947701
+            },
+            "peakRssKiB": 631052,
+            "peakPssKiB": 424556,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 20.26965299999938,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 1296.199999999255
+          },
+          "heartbeat": {
+            "samples": 122,
+            "maxMs": 62.599999997764826,
+            "p50Ms": 10,
+            "p95Ms": 18.099999997764826,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained1Replay2": {
+          "memory": {
+            "sampleCount": 108,
+            "first": {
+              "rssKiB": 604008,
+              "pssKiB": 397512,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 12073.034406
+            },
+            "last": {
+              "rssKiB": 630416,
+              "pssKiB": 423917,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 13426.876797
+            },
+            "peakRssKiB": 686664,
+            "peakPssKiB": 480165,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 34.39024100000097,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 1334.9000000022352
+          },
+          "heartbeat": {
+            "samples": 122,
+            "maxMs": 117.10000000149012,
+            "p50Ms": 10,
+            "p95Ms": 16,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained1Release": {
+          "memory": {
+            "sampleCount": 13,
+            "first": {
+              "rssKiB": 630420,
+              "pssKiB": 423921,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 13481.638685
+            },
+            "last": {
+              "rssKiB": 630420,
+              "pssKiB": 423921,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 13601.064375
+            },
+            "peakRssKiB": 630420,
+            "peakPssKiB": 423921,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 12.345494000001054,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "referencesReleased": true,
+            "elapsedMs": 100.19999999925494
+          },
+          "heartbeat": {
+            "samples": 11,
+            "maxMs": 10.200000002980232,
+            "p50Ms": 10,
+            "p95Ms": 10.200000002980232,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained1Quiet": {
+          "memory": {
+            "sampleCount": 51,
+            "first": {
+              "rssKiB": 630424,
+              "pssKiB": 423925,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 13614.570423
+            },
+            "last": {
+              "rssKiB": 630424,
+              "pssKiB": 423925,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 14134.938183
+            },
+            "peakRssKiB": 630424,
+            "peakPssKiB": 423925,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 16.05891800000063,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "sustained2Setup": {
+          "memory": {
+            "sampleCount": 56,
+            "first": {
+              "rssKiB": 630424,
+              "pssKiB": 423925,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 14148.554777
+            },
+            "last": {
+              "rssKiB": 584932,
+              "pssKiB": 378433,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 14863.501973
+            },
+            "peakRssKiB": 636136,
+            "peakPssKiB": 429637,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 75.36328099999992,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "admissionMs": 11,
+            "operations": [
+              "normalize",
+              "dc",
+              "invert",
+              "plugin",
+              "fade",
+              "swap",
+              "mono",
+              "normalize"
+            ],
+            "firstFrames": 1440000,
+            "outputFrames": 1439762,
+            "residentInputBytes": 23054480,
+            "elapsedMs": 654.5
+          },
+          "heartbeat": {
+            "samples": 49,
+            "maxMs": 63.600000001490116,
+            "p50Ms": 11.199999999254942,
+            "p95Ms": 35,
+            "gapsAbove50ms": 2
+          }
+        },
+        "sustained2Replay1": {
+          "memory": {
+            "sampleCount": 111,
+            "first": {
+              "rssKiB": 584840,
+              "pssKiB": 378341,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 14922.899167
+            },
+            "last": {
+              "rssKiB": 633544,
+              "pssKiB": 427045,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 16273.313743
+            },
+            "peakRssKiB": 659128,
+            "peakPssKiB": 452629,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 22.73167100000137,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 1334.1000000014901
+          },
+          "heartbeat": {
+            "samples": 123,
+            "maxMs": 66.60000000149012,
+            "p50Ms": 10,
+            "p95Ms": 18.199999999254942,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained2Replay2": {
+          "memory": {
+            "sampleCount": 113,
+            "first": {
+              "rssKiB": 633544,
+              "pssKiB": 427045,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 16337.540626
+            },
+            "last": {
+              "rssKiB": 650416,
+              "pssKiB": 443914,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 17841.292436
+            },
+            "peakRssKiB": 705076,
+            "peakPssKiB": 498574,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 38.04138000000239,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 1486.699999999255
+          },
+          "heartbeat": {
+            "samples": 123,
+            "maxMs": 191.20000000298023,
+            "p50Ms": 10,
+            "p95Ms": 19.299999997019768,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained2Release": {
+          "memory": {
+            "sampleCount": 12,
+            "first": {
+              "rssKiB": 650416,
+              "pssKiB": 443914,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 17906.996667
+            },
+            "last": {
+              "rssKiB": 650416,
+              "pssKiB": 443914,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 18021.270158
+            },
+            "peakRssKiB": 650416,
+            "peakPssKiB": 443914,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 13.09203300000081,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "referencesReleased": true,
+            "elapsedMs": 100.39999999850988
+          },
+          "heartbeat": {
+            "samples": 11,
+            "maxMs": 10.300000000745058,
+            "p50Ms": 10.099999997764826,
+            "p95Ms": 10.300000000745058,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained2Quiet": {
+          "memory": {
+            "sampleCount": 50,
+            "first": {
+              "rssKiB": 650416,
+              "pssKiB": 443914,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 18035.328578
+            },
+            "last": {
+              "rssKiB": 650416,
+              "pssKiB": 443914,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 18557.581929
+            },
+            "peakRssKiB": 650416,
+            "peakPssKiB": 443914,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 21.96362500000032,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "sustained3Setup": {
+          "memory": {
+            "sampleCount": 52,
+            "first": {
+              "rssKiB": 650416,
+              "pssKiB": 443914,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 18571.251562
+            },
+            "last": {
+              "rssKiB": 604820,
+              "pssKiB": 398318,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 19315.185306
+            },
+            "peakRssKiB": 655788,
+            "peakPssKiB": 449286,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 70.22462799999994,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "admissionMs": 2.100000001490116,
+            "operations": [
+              "normalize",
+              "dc",
+              "invert",
+              "plugin",
+              "fade",
+              "swap",
+              "mono",
+              "normalize"
+            ],
+            "firstFrames": 1440000,
+            "outputFrames": 1439762,
+            "residentInputBytes": 23054480,
+            "elapsedMs": 695.9000000022352
+          },
+          "heartbeat": {
+            "samples": 51,
+            "maxMs": 51.399999998509884,
+            "p50Ms": 12.599999997764826,
+            "p95Ms": 38.5,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained3Replay1": {
+          "memory": {
+            "sampleCount": 100,
+            "first": {
+              "rssKiB": 604820,
+              "pssKiB": 398318,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 19385.481221
+            },
+            "last": {
+              "rssKiB": 689268,
+              "pssKiB": 482766,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 20714.354129
+            },
+            "peakRssKiB": 711196,
+            "peakPssKiB": 504694,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 24.25523200000316,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 1311.7000000029802
+          },
+          "heartbeat": {
+            "samples": 116,
+            "maxMs": 65.29999999701977,
+            "p50Ms": 10,
+            "p95Ms": 22.5,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained3Replay2": {
+          "memory": {
+            "sampleCount": 111,
+            "first": {
+              "rssKiB": 689268,
+              "pssKiB": 482766,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 20780.325718
+            },
+            "last": {
+              "rssKiB": 676316,
+              "pssKiB": 469814,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 22267.032225
+            },
+            "peakRssKiB": 728796,
+            "peakPssKiB": 522294,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 40.17221399999835,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 1460.4000000022352
+          },
+          "heartbeat": {
+            "samples": 128,
+            "maxMs": 68.79999999701977,
+            "p50Ms": 10,
+            "p95Ms": 19.399999998509884,
+            "gapsAbove50ms": 2
+          }
+        },
+        "sustained3Release": {
+          "memory": {
+            "sampleCount": 10,
+            "first": {
+              "rssKiB": 676324,
+              "pssKiB": 469822,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 22329.124008
+            },
+            "last": {
+              "rssKiB": 676324,
+              "pssKiB": 469822,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 22450.959298
+            },
+            "peakRssKiB": 676324,
+            "peakPssKiB": 469822,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 18.375646000000415,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "referencesReleased": true,
+            "elapsedMs": 100.19999999925494
+          },
+          "heartbeat": {
+            "samples": 11,
+            "maxMs": 12.399999998509884,
+            "p50Ms": 10,
+            "p95Ms": 12.399999998509884,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained3Quiet": {
+          "memory": {
+            "sampleCount": 47,
+            "first": {
+              "rssKiB": 676324,
+              "pssKiB": 469822,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 22466.881234
+            },
+            "last": {
+              "rssKiB": 676324,
+              "pssKiB": 469822,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 23127.838025
+            },
+            "peakRssKiB": 676324,
+            "peakPssKiB": 469822,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 81.99924299999839,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "sustained4Setup": {
+          "memory": {
+            "sampleCount": 51,
+            "first": {
+              "rssKiB": 676324,
+              "pssKiB": 469822,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 23205.700229
+            },
+            "last": {
+              "rssKiB": 630776,
+              "pssKiB": 424274,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 23843.453806
+            },
+            "peakRssKiB": 681860,
+            "peakPssKiB": 475358,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 23.64875199999733,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "admissionMs": 0.5,
+            "operations": [
+              "normalize",
+              "dc",
+              "invert",
+              "plugin",
+              "fade",
+              "swap",
+              "mono",
+              "normalize"
+            ],
+            "firstFrames": 1440000,
+            "outputFrames": 1439762,
+            "residentInputBytes": 23054480,
+            "elapsedMs": 596.5999999977648
+          },
+          "heartbeat": {
+            "samples": 53,
+            "maxMs": 60,
+            "p50Ms": 11.100000001490116,
+            "p95Ms": 18.300000000745058,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained4Replay1": {
+          "memory": {
+            "sampleCount": 132,
+            "first": {
+              "rssKiB": 630776,
+              "pssKiB": 424274,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 23912.523767
+            },
+            "last": {
+              "rssKiB": 687280,
+              "pssKiB": 480778,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 25797.221071
+            },
+            "peakRssKiB": 724972,
+            "peakPssKiB": 518470,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 56.371516999999585,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 1869.699999999255
+          },
+          "heartbeat": {
+            "samples": 162,
+            "maxMs": 147.89999999850988,
+            "p50Ms": 10,
+            "p95Ms": 21.399999998509884,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained4Replay2": {
+          "memory": {
+            "sampleCount": 116,
+            "first": {
+              "rssKiB": 687280,
+              "pssKiB": 480778,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 25860.386305
+            },
+            "last": {
+              "rssKiB": 675100,
+              "pssKiB": 468598,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 27454.789627
+            },
+            "peakRssKiB": 730964,
+            "peakPssKiB": 524462,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 31.381063000000722,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 1578.5
+          },
+          "heartbeat": {
+            "samples": 135,
+            "maxMs": 134.5,
+            "p50Ms": 10,
+            "p95Ms": 20.800000000745058,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained4Release": {
+          "memory": {
+            "sampleCount": 13,
+            "first": {
+              "rssKiB": 675068,
+              "pssKiB": 468566,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 27520.879301
+            },
+            "last": {
+              "rssKiB": 675072,
+              "pssKiB": 468570,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 27643.57223
+            },
+            "peakRssKiB": 675072,
+            "peakPssKiB": 468570,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 12.418578999997408,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "referencesReleased": true,
+            "elapsedMs": 100.39999999850988
+          },
+          "heartbeat": {
+            "samples": 11,
+            "maxMs": 10.300000000745058,
+            "p50Ms": 10,
+            "p95Ms": 10.300000000745058,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained4Quiet": {
+          "memory": {
+            "sampleCount": 48,
+            "first": {
+              "rssKiB": 675072,
+              "pssKiB": 468570,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 27656.179918
+            },
+            "last": {
+              "rssKiB": 675072,
+              "pssKiB": 468570,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 28174.625847
+            },
+            "peakRssKiB": 675072,
+            "peakPssKiB": 468570,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 15.498575999998138,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "afterForcedGc": {
+          "memory": {
+            "sampleCount": 14,
+            "first": {
+              "rssKiB": 675072,
+              "pssKiB": 468570,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 28189.582827
+            },
+            "last": {
+              "rssKiB": 601508,
+              "pssKiB": 394940,
+              "processes": 6,
+              "processIds": [
+                46,
+                48,
+                49,
+                68,
+                98,
+                108
+              ],
+              "vanishedProcessIds": [],
+              "at": 28335.728204
+            },
+            "peakRssKiB": 675072,
+            "peakPssKiB": 468570,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 17.4947170000014,
+            "sampledProcessIds": [
+              46,
+              48,
+              49,
+              68,
+              98,
+              108
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 46,
+                  "type": "browser"
+                },
+                {
+                  "id": 108,
+                  "type": "renderer"
+                },
+                {
+                  "id": 68,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 98,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "forcedGc": true
+          },
+          "heartbeat": null
+        }
+      },
+      "helperRenders": 10,
+      "binaryInputBytes": 115192400,
+      "binaryOutputBytes": 115192400,
+      "outputSha256": [
+        "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+        "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+      ],
+      "repeatIdentical": true,
+      "retainedInputIdentical": true,
+      "remainingTransactions": 0,
+      "remainingHelperFiles": 0,
+      "inputSha256": [
+        "75a463e24fca922bf85ac03ba1e730ff726ff6f37e5068b6097c94a19666efaa",
+        "b44f5a2047a756cf7adbff1cfa019dbab501195aeb0e5abf9da4aaf2ec10683b",
+        "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572",
+        "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572"
+      ],
+      "sustained": [
+        {
+          "cycle": 1,
+          "outputSha256": [
+            [
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+            ],
+            [
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+            ]
+          ],
+          "retainedInputIdentical": true,
+          "referencesReleased": true,
+          "helperRenders": 2,
+          "binaryInputBytes": 23038480,
+          "binaryOutputBytes": 23038480,
+          "remainingTransactions": 0,
+          "remainingHelperFiles": 0
+        },
+        {
+          "cycle": 2,
+          "outputSha256": [
+            [
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+            ],
+            [
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+            ]
+          ],
+          "retainedInputIdentical": true,
+          "referencesReleased": true,
+          "helperRenders": 2,
+          "binaryInputBytes": 23038480,
+          "binaryOutputBytes": 23038480,
+          "remainingTransactions": 0,
+          "remainingHelperFiles": 0
+        },
+        {
+          "cycle": 3,
+          "outputSha256": [
+            [
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+            ],
+            [
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+            ]
+          ],
+          "retainedInputIdentical": true,
+          "referencesReleased": true,
+          "helperRenders": 2,
+          "binaryInputBytes": 23038480,
+          "binaryOutputBytes": 23038480,
+          "remainingTransactions": 0,
+          "remainingHelperFiles": 0
+        },
+        {
+          "cycle": 4,
+          "outputSha256": [
+            [
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+            ],
+            [
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+              "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+            ]
+          ],
+          "retainedInputIdentical": true,
+          "referencesReleased": true,
+          "helperRenders": 2,
+          "binaryInputBytes": 23038480,
+          "binaryOutputBytes": 23038480,
+          "remainingTransactions": 0,
+          "remainingHelperFiles": 0
+        }
+      ]
+    },
+    {
+      "id": "processors-48000-2-30",
+      "workload": "processors",
+      "rate": 48000,
+      "channels": 2,
+      "seconds": 30,
+      "processOwner": {
+        "browserPid": 197,
+        "launcherPid": 10,
+        "ancestorPids": [
+          197,
+          10
+        ],
+        "executable": "[local Chromium executable]",
+        "ownedByLauncher": true,
+        "remoteDebuggingPipe": true
+      },
+      "phases": {
+        "idle": {
+          "memory": {
+            "sampleCount": 12,
+            "first": {
+              "rssKiB": 378344,
+              "pssKiB": 175038,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 28962.370465
+            },
+            "last": {
+              "rssKiB": 378352,
+              "pssKiB": 175046,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 29076.139308
+            },
+            "peakRssKiB": 378352,
+            "peakPssKiB": 175046,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 17.87960699999894,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "setup": {
+          "memory": {
+            "sampleCount": 56,
+            "first": {
+              "rssKiB": 378432,
+              "pssKiB": 175126,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 29094.092406
+            },
+            "last": {
+              "rssKiB": 413120,
+              "pssKiB": 208425,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 29880.724133
+            },
+            "peakRssKiB": 413120,
+            "peakPssKiB": 208425,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 128.89703700000246,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "admissionMs": 16.399999998509884,
+            "operations": [
+              "chain",
+              "plugin",
+              "filter",
+              "dehum",
+              "spectral",
+              "normalize",
+              "invert",
+              "fade"
+            ],
+            "firstFrames": 1440000,
+            "outputFrames": 1439762,
+            "residentInputBytes": 23054480,
+            "elapsedMs": 751.3000000007451
+          },
+          "heartbeat": {
+            "samples": 51,
+            "maxMs": 57.899999998509884,
+            "p50Ms": 12.899999998509884,
+            "p95Ms": 41.19999999925494,
+            "gapsAbove50ms": 2
+          }
+        },
+        "firstReplay": {
+          "memory": {
+            "sampleCount": 210,
+            "first": {
+              "rssKiB": 413776,
+              "pssKiB": 209081,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 29938.580278
+            },
+            "last": {
+              "rssKiB": 503840,
+              "pssKiB": 295940,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 32399.646352
+            },
+            "peakRssKiB": 574180,
+            "peakPssKiB": 366916,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 63.01729399999749,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 2447.099999997765
+          },
+          "heartbeat": {
+            "samples": 218,
+            "maxMs": 67.5,
+            "p50Ms": 10,
+            "p95Ms": 23.599999997764826,
+            "gapsAbove50ms": 1
+          }
+        },
+        "secondReplay": {
+          "memory": {
+            "sampleCount": 179,
+            "first": {
+              "rssKiB": 503844,
+              "pssKiB": 295944,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 32431.046957
+            },
+            "last": {
+              "rssKiB": 568340,
+              "pssKiB": 360393,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 34807.059303
+            },
+            "peakRssKiB": 659744,
+            "peakPssKiB": 451797,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 70.09284300000581,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 2361.699999999255
+          },
+          "heartbeat": {
+            "samples": 221,
+            "maxMs": 44.70000000298023,
+            "p50Ms": 10,
+            "p95Ms": 17.399999998509884,
+            "gapsAbove50ms": 0
+          }
+        },
+        "timerCancellation": {
+          "memory": {
+            "sampleCount": 6,
+            "first": {
+              "rssKiB": 568344,
+              "pssKiB": 360397,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 34835.790299
+            },
+            "last": {
+              "rssKiB": 580748,
+              "pssKiB": 372801,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 34887.035635
+            },
+            "peakRssKiB": 580748,
+            "peakPssKiB": 372801,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 12.079074000001128,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "kind": "timer",
+            "errorName": "AbortError",
+            "requestDelayMs": 14,
+            "settleAfterRequestMs": 0.30000000074505806,
+            "totalMs": 34.30000000074506,
+            "restorationStarts": 0,
+            "restorationStops": 0,
+            "elapsedMs": 34.399999998509884
+          },
+          "heartbeat": {
+            "samples": 2,
+            "maxMs": 25.800000000745058,
+            "p50Ms": 25.800000000745058,
+            "p95Ms": 25.800000000745058,
+            "gapsAbove50ms": 0
+          }
+        },
+        "workerCancellation": {
+          "memory": {
+            "sampleCount": 81,
+            "first": {
+              "rssKiB": 575592,
+              "pssKiB": 367645,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 34901.474689
+            },
+            "last": {
+              "rssKiB": 617548,
+              "pssKiB": 409601,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 35864.424115
+            },
+            "peakRssKiB": 687600,
+            "peakPssKiB": 479653,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 23.081546000001254,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "kind": "worker",
+            "errorName": "AbortError",
+            "requestDelayMs": 0,
+            "settleAfterRequestMs": 0.19999999925494194,
+            "totalMs": 946,
+            "restorationStarts": 1,
+            "restorationStops": 1,
+            "elapsedMs": 946.1999999992549
+          },
+          "heartbeat": {
+            "samples": 68,
+            "maxMs": 224.5,
+            "p50Ms": 10,
+            "p95Ms": 23.600000001490116,
+            "gapsAbove50ms": 1
+          }
+        },
+        "release": {
+          "memory": {
+            "sampleCount": 12,
+            "first": {
+              "rssKiB": 616116,
+              "pssKiB": 408169,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 35904.08924
+            },
+            "last": {
+              "rssKiB": 616116,
+              "pssKiB": 408169,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 36028.492758
+            },
+            "peakRssKiB": 616116,
+            "peakPssKiB": 408169,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 18.56982699999935,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "referencesReleased": true,
+            "elapsedMs": 100.30000000074506
+          },
+          "heartbeat": {
+            "samples": 11,
+            "maxMs": 11.900000002235174,
+            "p50Ms": 10,
+            "p95Ms": 11.900000002235174,
+            "gapsAbove50ms": 0
+          }
+        },
+        "beforeSustainedQuiet": {
+          "memory": {
+            "sampleCount": 49,
+            "first": {
+              "rssKiB": 616116,
+              "pssKiB": 408169,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 36043.475881
+            },
+            "last": {
+              "rssKiB": 616116,
+              "pssKiB": 408169,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 36565.931042
+            },
+            "peakRssKiB": 616116,
+            "peakPssKiB": 408169,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 18.128077000001213,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "sustained1Setup": {
+          "memory": {
+            "sampleCount": 49,
+            "first": {
+              "rssKiB": 616116,
+              "pssKiB": 408169,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 36579.470229
+            },
+            "last": {
+              "rssKiB": 548596,
+              "pssKiB": 340649,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 37110.157133
+            },
+            "peakRssKiB": 621900,
+            "peakPssKiB": 413953,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 28.383452000001853,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "admissionMs": 0.5999999977648258,
+            "operations": [
+              "chain",
+              "plugin",
+              "filter",
+              "dehum",
+              "spectral",
+              "normalize",
+              "invert",
+              "fade"
+            ],
+            "firstFrames": 1440000,
+            "outputFrames": 1439762,
+            "residentInputBytes": 23054480,
+            "elapsedMs": 513
+          },
+          "heartbeat": {
+            "samples": 49,
+            "maxMs": 25.699999999254942,
+            "p50Ms": 10.399999998509884,
+            "p95Ms": 15.899999998509884,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained1Replay1": {
+          "memory": {
+            "sampleCount": 157,
+            "first": {
+              "rssKiB": 548564,
+              "pssKiB": 340617,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 37165.995667
+            },
+            "last": {
+              "rssKiB": 619544,
+              "pssKiB": 411529,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 39248.693228
+            },
+            "peakRssKiB": 690924,
+            "peakPssKiB": 482977,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 34.60410299999785,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 2063.800000000745
+          },
+          "heartbeat": {
+            "samples": 196,
+            "maxMs": 47.600000001490116,
+            "p50Ms": 10,
+            "p95Ms": 15.5,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained1Replay2": {
+          "memory": {
+            "sampleCount": 160,
+            "first": {
+              "rssKiB": 619544,
+              "pssKiB": 411529,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 39305.328934
+            },
+            "last": {
+              "rssKiB": 679272,
+              "pssKiB": 471257,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 41373.398259
+            },
+            "peakRssKiB": 725548,
+            "peakPssKiB": 517533,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 60.207257000001846,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 2044.5
+          },
+          "heartbeat": {
+            "samples": 185,
+            "maxMs": 119.69999999925494,
+            "p50Ms": 10,
+            "p95Ms": 15.399999998509884,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained1Release": {
+          "memory": {
+            "sampleCount": 11,
+            "first": {
+              "rssKiB": 679272,
+              "pssKiB": 471257,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 41429.029654
+            },
+            "last": {
+              "rssKiB": 679272,
+              "pssKiB": 471257,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 41552.541887
+            },
+            "peakRssKiB": 679272,
+            "peakPssKiB": 471257,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 17.002932000003057,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "referencesReleased": true,
+            "elapsedMs": 100.30000000074506
+          },
+          "heartbeat": {
+            "samples": 11,
+            "maxMs": 10.200000002980232,
+            "p50Ms": 10,
+            "p95Ms": 10.200000002980232,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained1Quiet": {
+          "memory": {
+            "sampleCount": 49,
+            "first": {
+              "rssKiB": 679272,
+              "pssKiB": 471257,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 41567.537565
+            },
+            "last": {
+              "rssKiB": 679272,
+              "pssKiB": 471257,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 42089.252366
+            },
+            "peakRssKiB": 679272,
+            "peakPssKiB": 471257,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 36.88076899999578,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "sustained2Setup": {
+          "memory": {
+            "sampleCount": 52,
+            "first": {
+              "rssKiB": 679276,
+              "pssKiB": 471261,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 42105.270413
+            },
+            "last": {
+              "rssKiB": 577184,
+              "pssKiB": 369169,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 42626.768331
+            },
+            "peakRssKiB": 684476,
+            "peakPssKiB": 476461,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 16.192769999994198,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "admissionMs": 0.5,
+            "operations": [
+              "chain",
+              "plugin",
+              "filter",
+              "dehum",
+              "spectral",
+              "normalize",
+              "invert",
+              "fade"
+            ],
+            "firstFrames": 1440000,
+            "outputFrames": 1439762,
+            "residentInputBytes": 23054480,
+            "elapsedMs": 501.70000000298023
+          },
+          "heartbeat": {
+            "samples": 47,
+            "maxMs": 27.899999998509884,
+            "p50Ms": 10.200000002980232,
+            "p95Ms": 16.900000002235174,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained2Replay1": {
+          "memory": {
+            "sampleCount": 167,
+            "first": {
+              "rssKiB": 577184,
+              "pssKiB": 369169,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 42672.204126
+            },
+            "last": {
+              "rssKiB": 638560,
+              "pssKiB": 430542,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 44642.651731
+            },
+            "peakRssKiB": 707560,
+            "peakPssKiB": 499545,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 64.6617019999976,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 1957.5999999977648
+          },
+          "heartbeat": {
+            "samples": 184,
+            "maxMs": 65.20000000298023,
+            "p50Ms": 10,
+            "p95Ms": 17.600000001490116,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained2Replay2": {
+          "memory": {
+            "sampleCount": 171,
+            "first": {
+              "rssKiB": 638568,
+              "pssKiB": 430550,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 44694.004122
+            },
+            "last": {
+              "rssKiB": 732588,
+              "pssKiB": 524570,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 47185.262114
+            },
+            "peakRssKiB": 774256,
+            "peakPssKiB": 566238,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 79.18271100000129,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 2468.599999997765
+          },
+          "heartbeat": {
+            "samples": 216,
+            "maxMs": 198.30000000074506,
+            "p50Ms": 10,
+            "p95Ms": 17.599999997764826,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained2Release": {
+          "memory": {
+            "sampleCount": 9,
+            "first": {
+              "rssKiB": 732588,
+              "pssKiB": 524570,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 47247.50561
+            },
+            "last": {
+              "rssKiB": 732588,
+              "pssKiB": 524570,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 47374.584356
+            },
+            "peakRssKiB": 732588,
+            "peakPssKiB": 524570,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 23.240598000003956,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "referencesReleased": true,
+            "elapsedMs": 100.30000000074506
+          },
+          "heartbeat": {
+            "samples": 11,
+            "maxMs": 10.399999998509884,
+            "p50Ms": 10,
+            "p95Ms": 10.399999998509884,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained2Quiet": {
+          "memory": {
+            "sampleCount": 34,
+            "first": {
+              "rssKiB": 732588,
+              "pssKiB": 524570,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 47404.178246
+            },
+            "last": {
+              "rssKiB": 732588,
+              "pssKiB": 524570,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 47931.991407
+            },
+            "peakRssKiB": 732588,
+            "peakPssKiB": 524570,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 31.435858000004373,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "sustained3Setup": {
+          "memory": {
+            "sampleCount": 50,
+            "first": {
+              "rssKiB": 732588,
+              "pssKiB": 524570,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 47957.545079
+            },
+            "last": {
+              "rssKiB": 630532,
+              "pssKiB": 422514,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 48634.992507
+            },
+            "peakRssKiB": 737864,
+            "peakPssKiB": 529846,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 54.59582899999805,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "admissionMs": 1.199999999254942,
+            "operations": [
+              "chain",
+              "plugin",
+              "filter",
+              "dehum",
+              "spectral",
+              "normalize",
+              "invert",
+              "fade"
+            ],
+            "firstFrames": 1440000,
+            "outputFrames": 1439762,
+            "residentInputBytes": 23054480,
+            "elapsedMs": 641.8000000007451
+          },
+          "heartbeat": {
+            "samples": 52,
+            "maxMs": 50.19999999925494,
+            "p50Ms": 11.5,
+            "p95Ms": 28.399999998509884,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained3Replay1": {
+          "memory": {
+            "sampleCount": 154,
+            "first": {
+              "rssKiB": 630500,
+              "pssKiB": 422482,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 48686.40598
+            },
+            "last": {
+              "rssKiB": 665104,
+              "pssKiB": 457086,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 50903.083832
+            },
+            "peakRssKiB": 745280,
+            "peakPssKiB": 537262,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 49.850838999998814,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 2195.400000002235
+          },
+          "heartbeat": {
+            "samples": 209,
+            "maxMs": 40.20000000298023,
+            "p50Ms": 10,
+            "p95Ms": 16.699999999254942,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained3Replay2": {
+          "memory": {
+            "sampleCount": 146,
+            "first": {
+              "rssKiB": 665104,
+              "pssKiB": 457086,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 50972.951878
+            },
+            "last": {
+              "rssKiB": 733948,
+              "pssKiB": 525930,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 53320.571544
+            },
+            "peakRssKiB": 770704,
+            "peakPssKiB": 562686,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 130.45624600000156,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 2325.60000000149
+          },
+          "heartbeat": {
+            "samples": 212,
+            "maxMs": 98.19999999925494,
+            "p50Ms": 10,
+            "p95Ms": 16,
+            "gapsAbove50ms": 2
+          }
+        },
+        "sustained3Release": {
+          "memory": {
+            "sampleCount": 8,
+            "first": {
+              "rssKiB": 733948,
+              "pssKiB": 525930,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 53397.258829
+            },
+            "last": {
+              "rssKiB": 733948,
+              "pssKiB": 525930,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 53520.215089
+            },
+            "peakRssKiB": 733948,
+            "peakPssKiB": 525930,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 28.07885399999941,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "referencesReleased": true,
+            "elapsedMs": 100.5
+          },
+          "heartbeat": {
+            "samples": 11,
+            "maxMs": 10.900000002235174,
+            "p50Ms": 10,
+            "p95Ms": 10.900000002235174,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained3Quiet": {
+          "memory": {
+            "sampleCount": 37,
+            "first": {
+              "rssKiB": 733948,
+              "pssKiB": 525930,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 53540.756748
+            },
+            "last": {
+              "rssKiB": 733948,
+              "pssKiB": 525930,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 54097.62451
+            },
+            "peakRssKiB": 733948,
+            "peakPssKiB": 525930,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 35.02104800000234,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "sustained4Setup": {
+          "memory": {
+            "sampleCount": 46,
+            "first": {
+              "rssKiB": 733948,
+              "pssKiB": 525930,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 54116.036597
+            },
+            "last": {
+              "rssKiB": 630516,
+              "pssKiB": 422242,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 54940.883549
+            },
+            "peakRssKiB": 739172,
+            "peakPssKiB": 531154,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 89.4800219999961,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "admissionMs": 11.900000002235174,
+            "operations": [
+              "chain",
+              "plugin",
+              "filter",
+              "dehum",
+              "spectral",
+              "normalize",
+              "invert",
+              "fade"
+            ],
+            "firstFrames": 1440000,
+            "outputFrames": 1439762,
+            "residentInputBytes": 23054480,
+            "elapsedMs": 783
+          },
+          "heartbeat": {
+            "samples": 54,
+            "maxMs": 104.59999999776483,
+            "p50Ms": 13,
+            "p95Ms": 42.5,
+            "gapsAbove50ms": 2
+          }
+        },
+        "sustained4Replay1": {
+          "memory": {
+            "sampleCount": 149,
+            "first": {
+              "rssKiB": 630520,
+              "pssKiB": 422246,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 55006.85678
+            },
+            "last": {
+              "rssKiB": 665288,
+              "pssKiB": 457014,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 57353.109322
+            },
+            "peakRssKiB": 726904,
+            "peakPssKiB": 518630,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 68.62181599999894,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 2326.5
+          },
+          "heartbeat": {
+            "samples": 215,
+            "maxMs": 99,
+            "p50Ms": 10,
+            "p95Ms": 18,
+            "gapsAbove50ms": 1
+          }
+        },
+        "sustained4Replay2": {
+          "memory": {
+            "sampleCount": 160,
+            "first": {
+              "rssKiB": 665288,
+              "pssKiB": 457014,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 57453.967417
+            },
+            "last": {
+              "rssKiB": 733700,
+              "pssKiB": 525210,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 59977.562772
+            },
+            "peakRssKiB": 778492,
+            "peakPssKiB": 570218,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 87.77683699999761,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "frames": 1439762,
+            "channels": 2,
+            "outputBytes": 11518096,
+            "elapsedMs": 2492.2000000029802
+          },
+          "heartbeat": {
+            "samples": 223,
+            "maxMs": 105.59999999776483,
+            "p50Ms": 10,
+            "p95Ms": 14.800000000745058,
+            "gapsAbove50ms": 2
+          }
+        },
+        "sustained4Release": {
+          "memory": {
+            "sampleCount": 10,
+            "first": {
+              "rssKiB": 733700,
+              "pssKiB": 525210,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 60096.645994
+            },
+            "last": {
+              "rssKiB": 733700,
+              "pssKiB": 525210,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 60217.932279
+            },
+            "peakRssKiB": 733700,
+            "peakPssKiB": 525210,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 21.598265000000538,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "referencesReleased": true,
+            "elapsedMs": 100.29999999701977
+          },
+          "heartbeat": {
+            "samples": 11,
+            "maxMs": 10.799999997019768,
+            "p50Ms": 10,
+            "p95Ms": 10.799999997019768,
+            "gapsAbove50ms": 0
+          }
+        },
+        "sustained4Quiet": {
+          "memory": {
+            "sampleCount": 46,
+            "first": {
+              "rssKiB": 733700,
+              "pssKiB": 525210,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 60235.586302
+            },
+            "last": {
+              "rssKiB": 733700,
+              "pssKiB": 525210,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 60754.824495
+            },
+            "peakRssKiB": 733700,
+            "peakPssKiB": 525210,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 20.178869999996095,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "heartbeat": null
+        },
+        "afterForcedGc": {
+          "memory": {
+            "sampleCount": 22,
+            "first": {
+              "rssKiB": 733700,
+              "pssKiB": 525210,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 60774.765075
+            },
+            "last": {
+              "rssKiB": 602808,
+              "pssKiB": 394318,
+              "processes": 6,
+              "processIds": [
+                197,
+                199,
+                200,
+                227,
+                257,
+                267
+              ],
+              "vanishedProcessIds": [],
+              "at": 61047.406159
+            },
+            "peakRssKiB": 733700,
+            "peakPssKiB": 525210,
+            "minProcesses": 6,
+            "maxProcesses": 6,
+            "maxSampleGapMs": 50.102914999995846,
+            "sampledProcessIds": [
+              197,
+              199,
+              200,
+              227,
+              257,
+              267
+            ],
+            "vanishedProcessIds": [],
+            "startCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "endCoverage": {
+              "expected": [
+                {
+                  "id": 197,
+                  "type": "browser"
+                },
+                {
+                  "id": 257,
+                  "type": "renderer"
+                },
+                {
+                  "id": 227,
+                  "type": "network.mojom.NetworkService"
+                },
+                {
+                  "id": 267,
+                  "type": "GPU"
+                }
+              ],
+              "missing": [],
+              "browserReadable": true,
+              "rendererReadable": true
+            },
+            "completeCoverage": true,
+            "failures": []
+          },
+          "result": {
+            "forcedGc": true
+          },
+          "heartbeat": null
+        }
+      },
+      "helperRenders": 11,
+      "binaryInputBytes": 126717624,
+      "binaryOutputBytes": 126717624,
+      "outputSha256": [
+        "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+        "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+      ],
+      "repeatIdentical": true,
+      "retainedInputIdentical": true,
+      "remainingTransactions": 0,
+      "remainingHelperFiles": 0,
+      "inputSha256": [
+        "75a463e24fca922bf85ac03ba1e730ff726ff6f37e5068b6097c94a19666efaa",
+        "b44f5a2047a756cf7adbff1cfa019dbab501195aeb0e5abf9da4aaf2ec10683b",
+        "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572",
+        "5601dc0c867c52b90ee881c30680d4352a1855772bc223b3bf232793fd71d572"
+      ],
+      "sustained": [
+        {
+          "cycle": 1,
+          "outputSha256": [
+            [
+              "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+              "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+            ],
+            [
+              "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+              "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+            ]
+          ],
+          "retainedInputIdentical": true,
+          "referencesReleased": true,
+          "helperRenders": 2,
+          "binaryInputBytes": 23039568,
+          "binaryOutputBytes": 23039568,
+          "remainingTransactions": 0,
+          "remainingHelperFiles": 0
+        },
+        {
+          "cycle": 2,
+          "outputSha256": [
+            [
+              "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+              "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+            ],
+            [
+              "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+              "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+            ]
+          ],
+          "retainedInputIdentical": true,
+          "referencesReleased": true,
+          "helperRenders": 2,
+          "binaryInputBytes": 23039568,
+          "binaryOutputBytes": 23039568,
+          "remainingTransactions": 0,
+          "remainingHelperFiles": 0
+        },
+        {
+          "cycle": 3,
+          "outputSha256": [
+            [
+              "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+              "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+            ],
+            [
+              "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+              "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+            ]
+          ],
+          "retainedInputIdentical": true,
+          "referencesReleased": true,
+          "helperRenders": 2,
+          "binaryInputBytes": 23039568,
+          "binaryOutputBytes": 23039568,
+          "remainingTransactions": 0,
+          "remainingHelperFiles": 0
+        },
+        {
+          "cycle": 4,
+          "outputSha256": [
+            [
+              "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+              "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+            ],
+            [
+              "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+              "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+            ]
+          ],
+          "retainedInputIdentical": true,
+          "referencesReleased": true,
+          "helperRenders": 2,
+          "binaryInputBytes": 23039568,
+          "binaryOutputBytes": 23039568,
+          "remainingTransactions": 0,
+          "remainingHelperFiles": 0
+        }
+      ]
+    }
+  ],
+  "harnessContentSha256": "2e2535c3d1767cc9a2a1365471920a4bf8737caa1dec8a9c2244d30c0badf7cb",
+  "harnessCommit": "92c285ccbd730aa7265bfb54862c98acba6251c4",
+  "harnessDirty": false,
+  "sustained": {
+    "cyclesPerProfile": 4,
+    "replaysPerCycle": 2,
+    "quietMs": 500,
+    "method": "After the normal two replays and cancellation checks, repeatedly rebuild the same fixture in the same page, replay twice, release all fixture references, and sample an unforced quiet interval. Forced GC runs only after the final cycle. Per-phase memory and heartbeat are observations, not leak or admission thresholds."
+  },
+  "chromium": "158.0.8127.0",
+  "completed": true,
+  "generatedAt": "2026-12-13T15:20:04.724Z"
+}

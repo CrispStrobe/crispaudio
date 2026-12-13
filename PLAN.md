@@ -240,6 +240,17 @@ on 19 October: native acceptance → source FX → long sessions → monitoring/
 → sessions/delivery → restoration/recorded-audio timing. Each phase has concrete
 acceptance criteria; existing partial tools must be extended rather than recreated.
 
+**13 December 2026 — Filter and restoration staging** captures each request before
+cooperative work yields. Filters copy only dry complements before scattering the
+joined render, and clean up partially constructed graphs. Restoration copies
+retained input in cancellable chunks before creating its worker; malformed replies,
+message errors and aborts settle once. [Paired browser evidence](docs/SOURCE_REPLAY_MEASUREMENTS.md#filter-and-restoration-staging--13-december-2026)
+checks exact audio, sustained replay and ownership; sampled memory and heartbeat
+results remain mixed. All ordinary and replay admission limits stay unchanged.
+Continue whole-window validation/transfer attribution and longer-session release
+measurements, then actual Mac helpers/Tauri IPC and Wry qualification.
+[Current handoff](docs/WORK_HANDOFF.md#13-december-2026--filter-and-restoration-staging).
+
 **13 December 2026 — Owned plug-in input bytes** sends the codec's Float32 WAV
 allocation directly to source-helper staging. Retained PCM receives independent,
 cancellable chunked copies before transfer; Blob persistence and delivery keep

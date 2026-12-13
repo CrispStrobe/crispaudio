@@ -310,3 +310,33 @@ Blob-based source persistence and delivery APIs keep their existing behavior.
 No admission formulas, source-history semantics or Apply/Undo publication change.
 Removing explicit byte representations does not establish a browser memory limit
 or qualify actual helper/Tauri IPC, Wry or larger histories.
+
+## Filter and restoration staging — 13 December 2026
+
+Capture source channel views and request settings before the first cooperative
+yield. Filters retain their normalized joined ranges and a copied chain; restoration
+retains copied ranges/settings and independently copies every retained PCM plane
+before transfer. Caller array or control replacements must not change a request
+already being prepared. Source samples remain immutable during the pass; copying
+shared backing does not promise an atomic snapshot of concurrent external writes.
+
+Restoration input copies use the existing 65,536-frame/eight-millisecond checkpoint
+before constructing a worker. Cancellation during staging creates no worker and
+never detaches retained input. Once constructed, the worker settles exactly once,
+clears all handlers and terminates on success, explicit processor error, malformed
+reply, message decoding error or abort. Preserve `restoration.noPeaks`; do not turn
+failure into a successful partial result. Validate the returned dimensions and
+report fields. The replay caller still scans the complete saved window, including
+samples outside restoration's selected/context ranges, before another operation.
+
+Filters validate the entire joined render before assembling independent output
+planes. Copy only dry complements on selected channels and all unselected channels,
+then scatter each rendered sample once. Preserve canonical join order, exact dry
+samples, signed zero, finite headroom and current graph math. Do not return or mutate
+retained source buffers. Graph construction failure disconnects every node already
+created, including the offline source; cancellation during an active render still
+waits for `startRendering` to settle before disconnecting its nodes.
+
+Keep ordinary processor and saved-replay admission formulas unchanged. Fewer dry
+sample writes and cooperative copying do not establish lower browser working sets,
+a wall-clock cancellation bound, actual helper/Wry acceptance or larger histories.

@@ -12,6 +12,16 @@ editable. Preserve the compact interface: direct controls for common jobs;
 context/desktop menus and collapsed sections for advanced settings; equivalent
 reachable touch actions and accessible numeric entry.
 
+**13 December 2026 processor-staging checkpoint:** filters and restoration capture
+their request before yielding. Filters avoid overwriting a full dry copy and clean
+up partial graph construction; restoration copies retained input cooperatively
+before starting a worker and settles malformed/error/cancelled replies exactly
+once. [Paired measurements](SOURCE_REPLAY_MEASUREMENTS.md#filter-and-restoration-staging--13-december-2026)
+retain exact audio and ownership while recording mixed memory/timing observations.
+Ordinary processing and saved-replay admission stay unchanged. Next: whole-window
+validation/transfer attribution, longer-session reference release and actual Mac
+helper/Tauri IPC/Wry qualification.
+
 **13 December 2026 plug-in input checkpoint:** source previews, waveform snapshots
 and saved-effect replay stage the codec's owned Float32 WAV without a Blob
 snapshot/readback. Retained PCM is copied cooperatively into independent worker
