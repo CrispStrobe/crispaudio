@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,15 +44,23 @@ jobs:
           node scripts/measure-source-replay.mjs --root "$replay_baseline" \
             --profile utilities-48000-2-30 --profile processors-48000-2-30 \
             --output "$RUNNER_TEMP/source-replay-results/baseline.json" > /dev/null
+          node scripts/measure-source-replay.mjs --root "$replay_baseline" \
+            --profile utilities-48000-2-30 --profile processors-48000-2-30 \
+            --sustained-cycles 4 --output "$RUNNER_TEMP/source-replay-results/baseline-sustained.json" > /dev/null
       - name: Measure all admitted formats and verify repeat and cancellation ownership
         run: |
           export CRISPAUDIO_PLAYWRIGHT_MODULE="$(python3 -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package/index.mjs")')"
           node scripts/measure-source-replay.mjs \
             --output "$RUNNER_TEMP/source-replay-results/current.json" > /dev/null
-      - name: Attribute main-thread work in a separate near-limit replay
+      - name: Measure sustained near-limit replay and natural reference release
         run: |
           export CRISPAUDIO_PLAYWRIGHT_MODULE="$(python3 -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package/index.mjs")')"
-          node scripts/measure-source-replay.mjs --profile utilities-48000-2-30 \
+          node scripts/measure-source-replay.mjs --profile utilities-48000-2-30 --profile processors-48000-2-30 \
+            --sustained-cycles 4 --output "$RUNNER_TEMP/source-replay-results/current-sustained.json" > /dev/null
+      - name: Attribute main-thread work in separate near-limit replays
+        run: |
+          export CRISPAUDIO_PLAYWRIGHT_MODULE="$(python3 -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package/index.mjs")')"
+          node scripts/measure-source-replay.mjs --profile utilities-48000-2-30 --profile processors-48000-2-30 \
             --profile-cpu --output "$RUNNER_TEMP/source-replay-results/profiled.json" > /dev/null
       - name: Save sampled memory, responsiveness and PCM checks
         if: always()
