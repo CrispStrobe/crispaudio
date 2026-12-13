@@ -102,6 +102,8 @@ Select a clip and open **Source Editor** for detailed work on its source window.
   and short-peak declipping in order. Choose the saved external effect to change
   from the dropdown; every other operation keeps its settings and selections.
   Mixed replay currently allows eight operations and a 30-second first window.
+  Basic audio/channel stages and full-window sample checks remain cancellable
+  during preparation. [Measurement scope](docs/SOURCE_REPLAY_MEASUREMENTS.md).
   Older mixed histories without saved processing windows remain unavailable.
   [Saved-effect editing](docs/SOURCE_EDITING.md#edit-a-saved-external-effect).
 - Enable **Live effects**, then press Play to adjust high-pass, low-pass and output

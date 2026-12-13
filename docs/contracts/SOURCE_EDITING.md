@@ -149,7 +149,9 @@ controls use the former; waveform/audition/owned Apply use the latter. Mixed
 waveforms show all output channels, because later utilities can move an earlier
 single-channel effect. Map mask overlays by original sample origins. Keep the
 root epoch state/ref sticky across operation switches, plus close/join-before-helper
-ownership ordering. Utilities yield between bounded synchronous stages. The marker
+ownership ordering. Basic/channel utilities use disposable workers with owned
+copied inputs. Whole-window validation and mask copies yield in bounded chunks;
+cancellation terminates utility workers and discards late results. The marker
 alone does not admit chains/restoration, arbitrary settings, legacy journals or
 larger windows. Per the user's 19 October 2026 decision, legacy compatibility and
 migration are not required: nobody depends on old development projects. Do not add

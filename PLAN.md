@@ -1,6 +1,6 @@
 # CrispAudio — Active roadmap
 
-Updated 2026-12-12. The October audio plan remains active. The December
+Updated 2026-12-13. The October audio plan remains active. The December
 interchange work extends session delivery and M8.
 
 ## Video and audio timeline interchange
@@ -253,6 +253,23 @@ cancellation. The 256 MiB staging-file bound is separate from peak RAM.
 real Mac helpers, Wry grants and physical/signed/mobile acceptance remain open.
 The following checkpoint adds the next processor replay slice.
 
+**13 December 2026 — Replay responsiveness and memory qualification** moves
+basic audio and channel utilities into disposable workers and chunks full-window
+PCM validation and masking. Cancellation stops a utility worker without detaching
+originals or publishing a partial history. The same math, crops and admission
+limits remain. [Measurements](docs/SOURCE_REPLAY_MEASUREMENTS.md) compare one-second
+and near-limit histories in isolated Linux Chromium processes, with per-phase
+RSS/PSS, heartbeat gaps, repeated output hashes, cancellation and release. Hosted
+CI compares the pull request base before running all 16 current profiles.
+The [recorded matrix](docs/evidence/source-replay/summary.json) passes all 16
+profiles and 24 cancellations with complete process coverage and unchanged audio.
+It shows faster delivery of utility cancellation requests, with higher repeated
+working sets and slower replay in the matching local comparison.
+**Next:** reduce transient/repeated-replay memory within the current profile;
+use that evidence for separate larger-history and Mac helper/Wry
+qualification; continue the accepted workstation phases. No legacy migration.
+[Current handoff](docs/WORK_HANDOFF.md#replay-responsiveness-and-memory--13-december-2026-checkpoint).
+
 **13 December 2026 — Chains, filters and restoration in saved-effect replay**
 admits current-format built-in chains, filters, de-hum, spectral attenuation and
 short-peak declipping around an editable external effect. Every saved processor
@@ -264,8 +281,8 @@ the unedited recipes, originals, siblings and one Undo/Redo through portable reo
 The eight-operation, 30-second, mono/stereo 44.1/48-kHz profile remains unchanged.
 Real Web Audio and worker checks complement simulated external-effect IPC; actual
 Mac plug-in/Wry/device acceptance remains separate.
-**Next:** measure larger-history memory/responsiveness before extending admission,
-then continue the accepted Native and workstation phases. No legacy migration.
+The following responsiveness checkpoint above measures the existing upper bound;
+broader admission still requires separate evidence. No legacy migration.
 [Current handoff](docs/WORK_HANDOFF.md#built-in-processors-in-ordered-replay--13-december-2026-checkpoint).
 
 0.13.68 makes **ordinary Source Editor Apply transactional** across built-in,

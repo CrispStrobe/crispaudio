@@ -1,5 +1,23 @@
 # Engineering checkpoint and remaining work
 
+### 13 December 2026 · Replay responsiveness and memory
+
+- Basic audio and channel utilities now run in disposable workers. Copies and
+  complete-window validation yield between bounded chunks; cancelling cannot
+  detach retained originals or publish a partial history. Read the
+  [checkpoint](#replay-responsiveness-and-memory--13-december-2026-checkpoint)
+  before changing worker ownership, admission or the measurement fixtures.
+- [The recorded matrix](SOURCE_REPLAY_MEASUREMENTS.md) passes 16 profiles and
+  24 cancellations with complete browser/renderer coverage. CI retains raw RSS/PSS, timer-gap,
+  repeatability, cancellation and release observations, with a matching PR-base
+  comparison. Sampled Linux browser evidence does not establish a total-memory
+  ceiling or actual Mac helper/Wry/device performance.
+- Keep eight operations and 30 seconds until a separately measured expansion.
+  Utility cancellation scheduling improves, but the matching local comparison
+  has higher repeated working sets and slower throughput. Investigate transient
+  copies and repeated-replay memory within the current profile next.
+  Continue the accepted Native and workstation phases with original assets intact.
+
 ### 13 December 2026 · Built-in processors in saved-effect replay
 
 - **Edit saved effect** now accepts verified current-format chains, filters,
@@ -12,8 +30,8 @@
   cancellation. It uses real Web Audio and restoration workers with synthetic
   external-effect IPC. Qualify actual Mac helpers, Wry grants and listening
   separately.
-- Next source work is measured larger-history memory/responsiveness, then
-  additional processor/Native admission and the accepted workstation phases.
+- The following responsiveness checkpoint above measures the existing upper bound.
+  Additional processor/Native admission and the accepted workstation phases remain.
   Keep the existing limits until measurements justify a separate expansion.
 
 ### 12 December 2026 · Owned ordinary source-effect previews
@@ -422,8 +440,9 @@ adds modern FCPXML documents and bundle manifest selection. The new
 is ready for vendor checks. Keep that evidence separate from local results.
 
 Audio engine checkpoint updated 2026-12-13. This is the entry point for a fresh agent.
-Current source checkpoint: [built-in processor replay](#built-in-processors-in-ordered-replay--13-december-2026-checkpoint)
-after [owned ordinary effect previews](#owned-ordinary-effect-previews--12-december-2026-checkpoint)
+Current source checkpoint: [replay responsiveness and memory](#replay-responsiveness-and-memory--13-december-2026-checkpoint)
+after [built-in processor replay](#built-in-processors-in-ordered-replay--13-december-2026-checkpoint),
+[owned ordinary effect previews](#owned-ordinary-effect-previews--12-december-2026-checkpoint)
 and [owned Source Editor Apply, 0.13.68](#owned-source-editor-apply--01368-checkpoint).
 [CrispASR audio tools](#crispasr-audio-tools--checkpoint-after-01368) retain their
 separate pending lanes. The active product
@@ -442,9 +461,10 @@ valid. Do not equate format simplification with permission to delete media.
 This decision supersedes migration proposals in historical checkpoint notes.
 
 Ordinary Apply publication is implemented in 0.13.68, and the December checkpoints
-add **owned ordinary external-effect preview staging** and **current-format ordered
-chain/filter/restoration replay**. Measure larger-history costs before broadening
-admission, then continue the accepted workstation roadmap.
+add **owned ordinary external-effect preview staging**, **current-format ordered
+chain/filter/restoration replay** and **cancellable utility replay with measurements
+of the existing upper bound**. Qualify larger histories and actual Mac helper/Wry
+working sets before broadening admission, then continue the accepted workstation roadmap.
 CrispASR audio-tool lanes C1–C10 below remain independent.
 
 ## Start here
@@ -2650,10 +2670,62 @@ Verification entry points:
   or per-range resets. External-effect/Tauri IPC is synthetic with actual temporary
   WAVs; this is a model workflow, not React/native DSP/Wry/device acceptance.
 
-Next: measure larger-history memory and responsiveness before increasing the
-window/count limits. Manual click repair, model-based processors, additional
+The responsiveness checkpoint below measures the existing upper bound before any
+window/count expansion. Manual click repair, model-based processors, additional
 formats and Native recall require their own admission work. Continue the accepted
 workstation phases and actual Mac helper, Wry, physical/signed/mobile checks.
+
+
+## Replay responsiveness and memory — 13 December 2026 checkpoint
+
+This continues the processor-replay checkpoint without a package-version change.
+`runSourceReplayUtility` transfers fresh copied planes to a disposable worker that
+runs the unchanged `processSource`/`processSourceUtility` math. Abort, worker errors,
+message errors and post failures terminate ownership once. Late replies cannot
+advance a cancelled history. Returned planes must be complete, distinct and owned;
+retained original and derivative buffers are never transferred.
+
+`sourceReplayPcm` bounds main-thread validation and masking to 65,536-frame chunks
+with an eight-millisecond cooperative work interval. Every saved window is checked
+before later processing or cropping, including outside selected channels/ranges.
+The final result reuses completed validation. The requested recipe is copied before
+awaited work, preserving the relationship between rendered samples and saved state.
+No processor math, sample origin, original/sibling, Apply or Undo contract changes.
+
+The [measurement method and scope](SOURCE_REPLAY_MEASUREMENTS.md) cover 16 generated
+resident profiles in isolated Linux Chromium processes. Both utility-heavy and
+chain/filter/restoration histories use eight operations, nested crops, one or
+30 seconds, both admitted rates and channel counts. Real Web Audio, codec and
+restoration/utility workers run with synthetic external-effect/Tauri IPC using
+owned WAV files and binary transfer. Reports separate first/repeat replay, timer
+cancellation, restoration-worker cancellation, release and diagnostic forced GC.
+Repeated PCM hashes and retained originals must agree; temporary files must clear.
+
+The dedicated `source-replay` CI job records the PR base's two near-limit stereo
+profiles before running the current full matrix, retaining both for comparison.
+It records process-tree RSS/PSS with live CDP coverage checks
+and timer gaps without using machine-dependent timing thresholds as test gates.
+These observations exclude Node/Vite/helper memory and cannot establish the real
+plug-in, Wry/WebKit, signed/mobile or physical-device limits. The existing 256 MiB
+explicit allocation formula remains separate from process resident memory.
+
+Verification includes actual utility-math and worker transfer/ownership tests,
+chunked mask/validation cancellation, existing ordered/UI replay checks and the
+browser matrix. All **3,387 frontend tests / 323 files**, TypeScript, ESLint and
+the production build pass locally. The [archived matrix](evidence/source-replay/summary.json)
+passes 16 profiles, 32 replays and 24 cancellations; all 120 phases verify six
+readable browser processes against CDP. Maximum sampled PSS is 533.2 MiB, with
+151.6 ms maximum sampling gaps. Utility cancellation request delay is 0.1–1.1 ms
+across the matrix, while other processing and transfer pauses remain observable.
+The matching local comparison uses identical output hashes but has higher repeated
+working sets and slower throughput. Keep the existing admission; investigate
+transient copies and repeated-replay memory before expanding it.
+
+The archive uses the corrected binary Blob bridge and parent-ID process discovery.
+Earlier typed-array upload timings and parent-only local RSS/PSS are superseded;
+the production source was unchanged while correcting those measurements.
+Keep separate actual Mac helper/Wry qualification and any proposed
+window/count expansion; do not infer them from successful software CI.
 
 
 ## CrispASR audio tools — checkpoint after 0.13.68

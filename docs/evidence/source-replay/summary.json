@@ -1,0 +1,465 @@
+{
+  "schema": 1,
+  "scope": "Single-run Linux Chromium observations with generated resident PCM and a synthetic external helper over binary Blob HTTP; not native Tauri/AU/VST3/Wry or physical device acceptance. Timing and sampled process memory are observations, not limits.",
+  "reports": {
+    "baseline.json": {
+      "sha256": "23ea8640052ec675df5cb1b94fe58bcc3f268846a8efc6d4cb7a4ead422256fa",
+      "productionCommit": "9d0c97f3d5af9c8cdbd2f0f34907f6013665c7b6",
+      "productionContentSha256": "61e4ff258d8a8c07976928176f28287eae6251b62058dbeda6285bc95b82a764",
+      "harnessContentSha256": "5c5cf14dd2284c8931d80b0161b87718dde954b5e43e6ca4eefb6f97d76f2929",
+      "generatedAt": "2026-12-13T08:49:43.829Z"
+    },
+    "current-comparison.json": {
+      "sha256": "da92d44dcc3adb1f66ac036e87af8d8461e423985a997cb863ef5827e9749e0d",
+      "productionCommit": "dc1731613cf259edc6fe3ad199e64ac00b808679",
+      "productionContentSha256": "e3d8bff95acd9a93c5876f57650afde1cb3a37ae886b140108e6f203be5431e6",
+      "harnessContentSha256": "5c5cf14dd2284c8931d80b0161b87718dde954b5e43e6ca4eefb6f97d76f2929",
+      "generatedAt": "2026-12-13T08:50:23.431Z"
+    },
+    "current-matrix.json": {
+      "sha256": "bd82d08b5f871f0f2660a7df037db4138487d0dc412f9788c055b9a760760988",
+      "productionCommit": "dc1731613cf259edc6fe3ad199e64ac00b808679",
+      "productionContentSha256": "e3d8bff95acd9a93c5876f57650afde1cb3a37ae886b140108e6f203be5431e6",
+      "harnessContentSha256": "5c5cf14dd2284c8931d80b0161b87718dde954b5e43e6ca4eefb6f97d76f2929",
+      "generatedAt": "2026-12-13T08:51:43.915Z"
+    }
+  },
+  "chromium": "158.0.8127.0",
+  "machine": {
+    "os": "linux",
+    "kernel": "6.18.64",
+    "architecture": "x64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "logicalCpus": 9,
+    "totalMemoryBytes": 10451402752,
+    "node": "v24.24.0"
+  },
+  "matchingProfilePcmIdentical": true,
+  "comparison": {
+    "utilities-48000-2-30": {
+      "baseline": {
+        "outputSha256": [
+          "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+          "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+        ],
+        "phases": {
+          "idle": {
+            "elapsedMs": null,
+            "heartbeatMaxMs": null,
+            "peakPssMiB": 171.4677734375,
+            "peakRssMiB": 376.98828125,
+            "endPssMiB": 171.4677734375
+          },
+          "setup": {
+            "elapsedMs": 613.3000000007451,
+            "heartbeatMaxMs": 63.20000000111759,
+            "peakPssMiB": 203.7919921875,
+            "peakRssMiB": 410.8671875,
+            "endPssMiB": 203.7919921875
+          },
+          "firstReplay": {
+            "elapsedMs": 2168.5,
+            "heartbeatMaxMs": 279.40000000037253,
+            "peakPssMiB": 351.5693359375,
+            "peakRssMiB": 561.375,
+            "endPssMiB": 285.24609375
+          },
+          "secondReplay": {
+            "elapsedMs": 1495.199999999255,
+            "heartbeatMaxMs": 265.09999999962747,
+            "peakPssMiB": 405.52734375,
+            "peakRssMiB": 615.40234375,
+            "endPssMiB": 339.6640625
+          },
+          "timerCancellation": {
+            "elapsedMs": 121.5,
+            "heartbeatMaxMs": 121.19999999925494,
+            "peakPssMiB": 361.82421875,
+            "peakRssMiB": 571.69921875,
+            "endPssMiB": 361.82421875,
+            "requestDelayMs": 101.09999999962747,
+            "settleAfterRequestMs": 0.19999999925494194
+          },
+          "release": {
+            "elapsedMs": 100.40000000037253,
+            "heartbeatMaxMs": 11.800000000745058,
+            "peakPssMiB": 361.890625,
+            "peakRssMiB": 571.765625,
+            "endPssMiB": 361.890625
+          },
+          "afterForcedGc": {
+            "elapsedMs": null,
+            "heartbeatMaxMs": null,
+            "peakPssMiB": 361.890625,
+            "peakRssMiB": 571.765625,
+            "endPssMiB": 262.8046875
+          }
+        }
+      },
+      "current": {
+        "outputSha256": [
+          "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+          "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+        ],
+        "phases": {
+          "idle": {
+            "elapsedMs": null,
+            "heartbeatMaxMs": null,
+            "peakPssMiB": 170.55859375,
+            "peakRssMiB": 374.0859375,
+            "endPssMiB": 170.55859375
+          },
+          "setup": {
+            "elapsedMs": 695.4000000003725,
+            "heartbeatMaxMs": 65.30000000074506,
+            "peakPssMiB": 203.283203125,
+            "peakRssMiB": 408.53515625,
+            "endPssMiB": 203.283203125
+          },
+          "firstReplay": {
+            "elapsedMs": 2936.5,
+            "heartbeatMaxMs": 186,
+            "peakPssMiB": 356.9267578125,
+            "peakRssMiB": 565.203125,
+            "endPssMiB": 312.2783203125
+          },
+          "secondReplay": {
+            "elapsedMs": 2425.7999999988824,
+            "heartbeatMaxMs": 187.80000000074506,
+            "peakPssMiB": 474.4658203125,
+            "peakRssMiB": 682.796875,
+            "endPssMiB": 373.6455078125
+          },
+          "timerCancellation": {
+            "elapsedMs": 27.40000000037253,
+            "heartbeatMaxMs": 10.800000000745058,
+            "peakPssMiB": 384.7626953125,
+            "peakRssMiB": 593.09375,
+            "endPssMiB": 384.4267578125,
+            "requestDelayMs": 1.5,
+            "settleAfterRequestMs": 5.700000001117587
+          },
+          "release": {
+            "elapsedMs": 100.20000000111759,
+            "heartbeatMaxMs": 10.900000000372529,
+            "peakPssMiB": 384.4267578125,
+            "peakRssMiB": 592.7578125,
+            "endPssMiB": 384.4267578125
+          },
+          "afterForcedGc": {
+            "elapsedMs": null,
+            "heartbeatMaxMs": null,
+            "peakPssMiB": 384.4306640625,
+            "peakRssMiB": 592.76171875,
+            "endPssMiB": 268.5546875
+          }
+        }
+      }
+    },
+    "processors-48000-2-30": {
+      "baseline": {
+        "outputSha256": [
+          "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+          "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+        ],
+        "phases": {
+          "idle": {
+            "elapsedMs": null,
+            "heartbeatMaxMs": null,
+            "peakPssMiB": 170.72265625,
+            "peakRssMiB": 376.8046875,
+            "endPssMiB": 170.72265625
+          },
+          "setup": {
+            "elapsedMs": 502.80000000074506,
+            "heartbeatMaxMs": 21.09999999962747,
+            "peakPssMiB": 203.1474609375,
+            "peakRssMiB": 410.70703125,
+            "endPssMiB": 203.1474609375
+          },
+          "firstReplay": {
+            "elapsedMs": 2768.300000000745,
+            "heartbeatMaxMs": 206.59999999962747,
+            "peakPssMiB": 386.6806640625,
+            "peakRssMiB": 597.3359375,
+            "endPssMiB": 285.1962890625
+          },
+          "secondReplay": {
+            "elapsedMs": 2458.7999999988824,
+            "heartbeatMaxMs": 135.59999999962747,
+            "peakPssMiB": 434.435546875,
+            "peakRssMiB": 645.40625,
+            "endPssMiB": 412.791015625
+          },
+          "timerCancellation": {
+            "elapsedMs": 30.09999999962747,
+            "heartbeatMaxMs": 29.699999999254942,
+            "peakPssMiB": 412.794921875,
+            "peakRssMiB": 623.765625,
+            "endPssMiB": 322.814453125,
+            "requestDelayMs": 9.5,
+            "settleAfterRequestMs": 0.30000000074505806
+          },
+          "workerCancellation": {
+            "elapsedMs": 1740.2999999988824,
+            "heartbeatMaxMs": 159.80000000074506,
+            "peakPssMiB": 434.818359375,
+            "peakRssMiB": 645.8515625,
+            "endPssMiB": 427.962890625,
+            "requestDelayMs": 0.09999999962747097,
+            "settleAfterRequestMs": 0.19999999925494194
+          },
+          "release": {
+            "elapsedMs": 100.59999999962747,
+            "heartbeatMaxMs": 10.299999998882413,
+            "peakPssMiB": 425.244140625,
+            "peakRssMiB": 636.3203125,
+            "endPssMiB": 425.244140625
+          },
+          "afterForcedGc": {
+            "elapsedMs": null,
+            "heartbeatMaxMs": null,
+            "peakPssMiB": 425.244140625,
+            "peakRssMiB": 636.3203125,
+            "endPssMiB": 304.994140625
+          }
+        }
+      },
+      "current": {
+        "outputSha256": [
+          "4be4d710e8f0018cd7b37cf823f7033122edcf016d7c3941e13c26f489cdd690",
+          "ef3c260770a6a8d13905bedc2f5b3c317417057a748de0852fea406051e6437b"
+        ],
+        "phases": {
+          "idle": {
+            "elapsedMs": null,
+            "heartbeatMaxMs": null,
+            "peakPssMiB": 170.5537109375,
+            "peakRssMiB": 373.69921875,
+            "endPssMiB": 170.5537109375
+          },
+          "setup": {
+            "elapsedMs": 769.4000000003725,
+            "heartbeatMaxMs": 46.59999999962747,
+            "peakPssMiB": 203.5107421875,
+            "peakRssMiB": 407.9140625,
+            "endPssMiB": 203.5107421875
+          },
+          "firstReplay": {
+            "elapsedMs": 3077.9000000003725,
+            "heartbeatMaxMs": 83.5,
+            "peakPssMiB": 385.6689453125,
+            "peakRssMiB": 593.05859375,
+            "endPssMiB": 366.5478515625
+          },
+          "secondReplay": {
+            "elapsedMs": 3768.5,
+            "heartbeatMaxMs": 111.09999999962747,
+            "peakPssMiB": 531.3095703125,
+            "peakRssMiB": 739.08984375,
+            "endPssMiB": 361.1494140625
+          },
+          "timerCancellation": {
+            "elapsedMs": 31.800000000745058,
+            "heartbeatMaxMs": 22.5,
+            "peakPssMiB": 368.8291015625,
+            "peakRssMiB": 576.6484375,
+            "endPssMiB": 367.1298828125,
+            "requestDelayMs": 11.5,
+            "settleAfterRequestMs": 0.2000000011175871
+          },
+          "workerCancellation": {
+            "elapsedMs": 1777.5,
+            "heartbeatMaxMs": 46.399999998509884,
+            "peakPssMiB": 449.0439453125,
+            "peakRssMiB": 656.86328125,
+            "endPssMiB": 433.4052734375,
+            "requestDelayMs": 1.699999999254942,
+            "settleAfterRequestMs": 0.09999999962747097
+          },
+          "release": {
+            "elapsedMs": 101.5,
+            "heartbeatMaxMs": 11.5,
+            "peakPssMiB": 431.201171875,
+            "peakRssMiB": 639.0234375,
+            "endPssMiB": 431.201171875
+          },
+          "afterForcedGc": {
+            "elapsedMs": null,
+            "heartbeatMaxMs": null,
+            "peakPssMiB": 431.201171875,
+            "peakRssMiB": 639.0234375,
+            "endPssMiB": 305.228515625
+          }
+        }
+      }
+    }
+  },
+  "matrix": {
+    "profiles": 16,
+    "successfulReplays": 32,
+    "cancellationExercises": 24,
+    "helperRenders": 41,
+    "allRepeatAndRetainedInputHashesIdentical": true,
+    "remainingTransactions": 0,
+    "remainingHelperFiles": 0,
+    "allMemoryCoverageComplete": true,
+    "minSampledProcessCount": 6,
+    "maxSampledProcessCount": 6,
+    "maxSampleGapMs": 151.61032999999952,
+    "replayPeakPssKiB": {
+      "min": {
+        "value": 205020,
+        "profile": "processors-44100-1-1",
+        "phase": "firstReplay"
+      },
+      "max": {
+        "value": 545997,
+        "profile": "processors-48000-2-30",
+        "phase": "secondReplay"
+      }
+    },
+    "replayPeakRssKiB": {
+      "min": {
+        "value": 416024,
+        "profile": "processors-44100-1-1",
+        "phase": "firstReplay"
+      },
+      "max": {
+        "value": 760796,
+        "profile": "processors-48000-2-30",
+        "phase": "secondReplay"
+      }
+    },
+    "allPhasesPeakPssKiB": {
+      "min": {
+        "value": 173916,
+        "profile": "processors-48000-1-1",
+        "phase": "idle"
+      },
+      "max": {
+        "value": 545997,
+        "profile": "processors-48000-2-30",
+        "phase": "secondReplay"
+      }
+    },
+    "allPhasesPeakRssKiB": {
+      "min": {
+        "value": 381028,
+        "profile": "processors-44100-1-1",
+        "phase": "idle"
+      },
+      "max": {
+        "value": 760796,
+        "profile": "processors-48000-2-30",
+        "phase": "secondReplay"
+      }
+    },
+    "replayHeartbeatMaxMs": {
+      "min": {
+        "value": 10.599999999627471,
+        "profile": "processors-44100-1-1",
+        "phase": "secondReplay"
+      },
+      "max": {
+        "value": 226.5,
+        "profile": "utilities-48000-2-30",
+        "phase": "firstReplay"
+      }
+    },
+    "cancellation": {
+      "utilitiesTimer": {
+        "requestDelayMs": {
+          "min": 0.09999999962747097,
+          "max": 1.099999999627471
+        },
+        "settleAfterRequestMs": {
+          "min": 0.09999999962747097,
+          "max": 2.699999999254942
+        }
+      },
+      "processorsTimer": {
+        "requestDelayMs": {
+          "min": 0.19999999925494194,
+          "max": 26.299999998882413
+        },
+        "settleAfterRequestMs": {
+          "min": 0.30000000074505806,
+          "max": 241.30000000074506
+        }
+      },
+      "restorationAfterSubmission": {
+        "requestDelayMs": {
+          "min": 0,
+          "max": 4.099999999627471
+        },
+        "settleAfterRequestMs": {
+          "min": 0.09999999962747097,
+          "max": 0.900000000372529
+        }
+      }
+    },
+    "nearLimitRelease": {
+      "utilities-48000-2-30": {
+        "idle": {
+          "elapsedMs": null,
+          "heartbeatMaxMs": null,
+          "peakPssMiB": 171.6279296875,
+          "peakRssMiB": 376.87109375,
+          "endPssMiB": 171.6279296875
+        },
+        "setup": {
+          "elapsedMs": 912.6000000014901,
+          "heartbeatMaxMs": 141.59999999962747,
+          "peakPssMiB": 204.3544921875,
+          "peakRssMiB": 411.4140625,
+          "endPssMiB": 204.3544921875
+        },
+        "release": {
+          "elapsedMs": 100.29999999888241,
+          "heartbeatMaxMs": 10.199999999254942,
+          "peakPssMiB": 385.42578125,
+          "peakRssMiB": 595.29296875,
+          "endPssMiB": 385.42578125
+        },
+        "afterForcedGc": {
+          "elapsedMs": null,
+          "heartbeatMaxMs": null,
+          "peakPssMiB": 385.42578125,
+          "peakRssMiB": 595.29296875,
+          "endPssMiB": 269.2421875
+        }
+      },
+      "processors-48000-2-30": {
+        "idle": {
+          "elapsedMs": null,
+          "heartbeatMaxMs": null,
+          "peakPssMiB": 172.3427734375,
+          "peakRssMiB": 377.11328125,
+          "endPssMiB": 172.3427734375
+        },
+        "setup": {
+          "elapsedMs": 521.0999999996275,
+          "heartbeatMaxMs": 20.59999999962747,
+          "peakPssMiB": 205.169921875,
+          "peakRssMiB": 411.53515625,
+          "endPssMiB": 205.169921875
+        },
+        "release": {
+          "elapsedMs": 102.09999999962747,
+          "heartbeatMaxMs": 12.099999999627471,
+          "peakPssMiB": 419.927734375,
+          "peakRssMiB": 629.734375,
+          "endPssMiB": 419.927734375
+        },
+        "afterForcedGc": {
+          "elapsedMs": null,
+          "heartbeatMaxMs": null,
+          "peakPssMiB": 419.927734375,
+          "peakRssMiB": 629.734375,
+          "endPssMiB": 302.388671875
+        }
+      }
+    }
+  }
+}

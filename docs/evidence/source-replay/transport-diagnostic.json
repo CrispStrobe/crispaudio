@@ -1,0 +1,651 @@
+{
+  "schema": 1,
+  "scope": "Diagnostic control for the synthetic binary HTTP upload only; both captures use the same production source. CPU profiling adds overhead, so these captures are separate from the unprofiled matrix. This is not Tauri IPC or end-user speedup evidence.",
+  "memoryExcluded": "The earlier task-children sampler omitted the renderer in this container. All RSS/PSS fields have deliberately been omitted from this derived diagnostic report; they are invalid as browser totals. The final matrix uses parent-ID discovery with live CDP coverage checks.",
+  "harnessProvenance": "The first capture uses the dc1731613cf259edc6fe3ad199e64ac00b808679 harness. The second changes only the two upload request body expressions, wrapping args in a Blob with the application/octet-stream MIME type. These diagnostic captures predate independent harness fingerprint fields.",
+  "pcmIdentical": true,
+  "captures": [
+    {
+      "requestBody": "Uint8Array",
+      "generatedAt": "2026-12-13T08:36:56.240Z",
+      "sourceReportSha256": "758a73666bcd6c470dfd98d9be500d587ae593b6d44f91cb75d8a0134992f975",
+      "productionCommit": "dc1731613cf259edc6fe3ad199e64ac00b808679",
+      "productionDirty": false,
+      "productionContentSha256": "e3d8bff95acd9a93c5876f57650afde1cb3a37ae886b140108e6f203be5431e6",
+      "chromium": "158.0.8127.0",
+      "machine": {
+        "os": "linux",
+        "kernel": "6.18.64",
+        "architecture": "x64",
+        "cpu": "AMD EPYC 9V74 80-Core Processor",
+        "logicalCpus": 9,
+        "totalMemoryBytes": 10451402752,
+        "node": "v24.24.0"
+      },
+      "profile": "utilities-48000-2-30",
+      "firstReplay": {
+        "frames": 1439762,
+        "channels": 2,
+        "outputBytes": 11518096,
+        "elapsedMs": 5278.700000001118
+      },
+      "heartbeat": {
+        "samples": 403,
+        "maxMs": 925.5999999996275,
+        "p50Ms": 10,
+        "p95Ms": 15,
+        "gapsAbove50ms": 3
+      },
+      "diagnostics": [
+        {
+          "stage": "binary-write-fetch-call-return",
+          "startedMs": 1944.800000000745,
+          "finishedMs": 2320.9000000003725,
+          "inputBytes": 11519240
+        },
+        {
+          "stage": "binary-write-response",
+          "startedMs": 1944.800000000745,
+          "finishedMs": 2869.9000000003725
+        },
+        {
+          "stage": "binary-write-settled",
+          "startedMs": 1944.800000000745,
+          "finishedMs": 2871.60000000149
+        },
+        {
+          "stage": "binary-read-fetch-call-return",
+          "startedMs": 5164.10000000149,
+          "finishedMs": 5164.5
+        },
+        {
+          "stage": "binary-read-response",
+          "startedMs": 5164.10000000149,
+          "finishedMs": 5199.60000000149
+        },
+        {
+          "stage": "binary-read-arrayBuffer-call-return",
+          "startedMs": 5199.700000001118,
+          "finishedMs": 5199.800000000745
+        },
+        {
+          "stage": "binary-read-settled",
+          "startedMs": 5164.10000000149,
+          "finishedMs": 5284.10000000149,
+          "outputBytes": 11519240
+        },
+        {
+          "stage": "decodeAudioData-call-return",
+          "startedMs": 5296.800000000745,
+          "finishedMs": 5297,
+          "inputBytes": 11519240
+        },
+        {
+          "stage": "decodeAudioData-settled",
+          "startedMs": 5296.800000000745,
+          "finishedMs": 5387.10000000149,
+          "inputBytes": 11519240,
+          "frames": 1439898,
+          "channels": 2
+        }
+      ],
+      "cpuSummary": {
+        "sampleIntervalUs": 1000,
+        "samples": 4382,
+        "elapsedUs": 5326068,
+        "totalSampledUs": 5325521,
+        "topSelfTime": [
+          {
+            "functionName": "(idle)",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 3525,
+            "selfTimeUs": 4227086
+          },
+          {
+            "functionName": "fetch",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 328,
+            "selfTimeUs": 374345
+          },
+          {
+            "functionName": "runSourceReplayUtility",
+            "url": "http://127.0.0.1:5173/src/lib/runSourceReplayUtility.ts",
+            "line": 4,
+            "column": 45,
+            "samples": 163,
+            "selfTimeUs": 205624
+          },
+          {
+            "functionName": "(program)",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 135,
+            "selfTimeUs": 194795
+          },
+          {
+            "functionName": "render",
+            "url": "http://127.0.0.1:5173/src/audio/plugins/SourcePluginPass.ts",
+            "line": 30,
+            "column": 22,
+            "samples": 60,
+            "selfTimeUs": 95423
+          },
+          {
+            "functionName": "(garbage collector)",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 38,
+            "selfTimeUs": 64032
+          },
+          {
+            "functionName": "validateSourceReplayPcm",
+            "url": "http://127.0.0.1:5173/src/lib/sourceReplayPcm.ts",
+            "line": 20,
+            "column": 46,
+            "samples": 35,
+            "selfTimeUs": 46504
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "http://127.0.0.1:5173/src/lib/wavExport.ts",
+            "line": 90,
+            "column": 35,
+            "samples": 32,
+            "selfTimeUs": 35219
+          },
+          {
+            "functionName": "encodeWavWorker",
+            "url": "http://127.0.0.1:5173/src/lib/wavExport.ts",
+            "line": 88,
+            "column": 31,
+            "samples": 29,
+            "selfTimeUs": 31825
+          },
+          {
+            "functionName": "setTimeout",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 5,
+            "selfTimeUs": 9982
+          },
+          {
+            "functionName": "maskSourceReplayPcm",
+            "url": "http://127.0.0.1:5173/src/lib/sourceReplayPcm.ts",
+            "line": 33,
+            "column": 42,
+            "samples": 2,
+            "selfTimeUs": 6748
+          },
+          {
+            "functionName": "tick",
+            "url": "http://127.0.0.1:5173/source-replay-measurement-fixture.mjs",
+            "line": 44,
+            "column": 13,
+            "samples": 5,
+            "selfTimeUs": 5852
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "http://127.0.0.1:5173/src/lib/runSourceReplayUtility.ts",
+            "line": 14,
+            "column": 30,
+            "samples": 3,
+            "selfTimeUs": 3835
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "http://127.0.0.1:5173/src/lib/runSourceReplayUtility.ts",
+            "line": 26,
+            "column": 21,
+            "samples": 2,
+            "selfTimeUs": 2366
+          },
+          {
+            "functionName": "evaluate",
+            "url": "",
+            "line": 305,
+            "column": 11,
+            "samples": 2,
+            "selfTimeUs": 2324
+          },
+          {
+            "functionName": "renderSourcePluginRecall",
+            "url": "http://127.0.0.1:5173/src/audio/plugins/SourcePluginRecallRender.ts",
+            "line": 10,
+            "column": 47,
+            "samples": 2,
+            "selfTimeUs": 2188
+          },
+          {
+            "functionName": "now",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 2,
+            "selfTimeUs": 2122
+          },
+          {
+            "functionName": "invoke",
+            "url": "",
+            "line": 15,
+            "column": 159,
+            "samples": 2,
+            "selfTimeUs": 1654
+          },
+          {
+            "functionName": "read",
+            "url": "http://127.0.0.1:5173/src/lib/pcmWav.ts",
+            "line": 6,
+            "column": 20,
+            "samples": 1,
+            "selfTimeUs": 1516
+          },
+          {
+            "functionName": "remove",
+            "url": "http://127.0.0.1:5173/node_modules/@tauri-apps/plugin-fs/dist-js/index.js",
+            "line": 534,
+            "column": 22,
+            "samples": 1,
+            "selfTimeUs": 1147
+          },
+          {
+            "functionName": "renderOwnedSourcePluginPass",
+            "url": "http://127.0.0.1:5173/src/audio/plugins/SourcePluginPass.ts",
+            "line": 16,
+            "column": 50,
+            "samples": 1,
+            "selfTimeUs": 1130
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 1,
+            "selfTimeUs": 1112
+          },
+          {
+            "functionName": "_global.<computed>",
+            "url": "",
+            "line": 293,
+            "column": 35,
+            "samples": 1,
+            "selfTimeUs": 1106
+          },
+          {
+            "functionName": "finish",
+            "url": "http://127.0.0.1:5173/src/lib/runSourceReplayUtility.ts",
+            "line": 29,
+            "column": 18,
+            "samples": 1,
+            "selfTimeUs": 1106
+          },
+          {
+            "functionName": "validateSourceReplayUtility",
+            "url": "http://127.0.0.1:5173/src/lib/sourceReplayUtility.ts",
+            "line": 18,
+            "column": 44,
+            "samples": 1,
+            "selfTimeUs": 1101
+          },
+          {
+            "functionName": "instance.onmessage",
+            "url": "http://127.0.0.1:5173/src/lib/codecClient.ts",
+            "line": 64,
+            "column": 24,
+            "samples": 1,
+            "selfTimeUs": 1091
+          },
+          {
+            "functionName": "URL",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 1,
+            "selfTimeUs": 1086
+          },
+          {
+            "functionName": "stat",
+            "url": "http://127.0.0.1:5173/node_modules/@tauri-apps/plugin-fs/dist-js/index.js",
+            "line": 582,
+            "column": 20,
+            "samples": 1,
+            "selfTimeUs": 1075
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "http://127.0.0.1:5173/src/audio/plugins/SourcePluginPass.ts",
+            "line": 85,
+            "column": 51,
+            "samples": 1,
+            "selfTimeUs": 1071
+          },
+          {
+            "functionName": "throwIfAborted",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 1,
+            "selfTimeUs": 1056
+          }
+        ]
+      },
+      "outputSha256": [
+        "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+        "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+      ]
+    },
+    {
+      "requestBody": "Blob",
+      "generatedAt": "2026-12-13T08:38:47.357Z",
+      "sourceReportSha256": "7e805900ac65b183e0aa21add7a273ceba68ee64f4dc2ea3227ccb632cb376e8",
+      "productionCommit": "dc1731613cf259edc6fe3ad199e64ac00b808679",
+      "productionDirty": false,
+      "productionContentSha256": "e3d8bff95acd9a93c5876f57650afde1cb3a37ae886b140108e6f203be5431e6",
+      "chromium": "158.0.8127.0",
+      "machine": {
+        "os": "linux",
+        "kernel": "6.18.64",
+        "architecture": "x64",
+        "cpu": "AMD EPYC 9V74 80-Core Processor",
+        "logicalCpus": 9,
+        "totalMemoryBytes": 10451402752,
+        "node": "v24.24.0"
+      },
+      "profile": "utilities-48000-2-30",
+      "firstReplay": {
+        "frames": 1439762,
+        "channels": 2,
+        "outputBytes": 11518096,
+        "elapsedMs": 3065.5999999996275
+      },
+      "heartbeat": {
+        "samples": 257,
+        "maxMs": 166.09999999962747,
+        "p50Ms": 10,
+        "p95Ms": 19.09999999962747,
+        "gapsAbove50ms": 4
+      },
+      "diagnostics": [
+        {
+          "stage": "binary-write-fetch-call-return",
+          "startedMs": 2921.4000000003725,
+          "finishedMs": 2959.5,
+          "inputBytes": 11519240
+        },
+        {
+          "stage": "binary-write-response",
+          "startedMs": 2921.4000000003725,
+          "finishedMs": 3063.5999999996275
+        },
+        {
+          "stage": "binary-write-settled",
+          "startedMs": 2921.4000000003725,
+          "finishedMs": 3064.2999999988824
+        },
+        {
+          "stage": "binary-read-fetch-call-return",
+          "startedMs": 3299.5,
+          "finishedMs": 3299.7999999988824
+        },
+        {
+          "stage": "binary-read-response",
+          "startedMs": 3299.5,
+          "finishedMs": 3350.5
+        },
+        {
+          "stage": "binary-read-arrayBuffer-call-return",
+          "startedMs": 3350.5,
+          "finishedMs": 3350.5999999996275
+        },
+        {
+          "stage": "binary-read-settled",
+          "startedMs": 3299.5,
+          "finishedMs": 3574.699999999255,
+          "outputBytes": 11519240
+        },
+        {
+          "stage": "decodeAudioData-call-return",
+          "startedMs": 3585.199999999255,
+          "finishedMs": 3585.2999999988824,
+          "inputBytes": 11519240
+        },
+        {
+          "stage": "decodeAudioData-settled",
+          "startedMs": 3585.199999999255,
+          "finishedMs": 3689.699999999255,
+          "inputBytes": 11519240,
+          "frames": 1439898,
+          "channels": 2
+        }
+      ],
+      "cpuSummary": {
+        "sampleIntervalUs": 1000,
+        "samples": 2410,
+        "elapsedUs": 3100655,
+        "totalSampledUs": 3099273,
+        "topSelfTime": [
+          {
+            "functionName": "(idle)",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 1673,
+            "selfTimeUs": 2253095
+          },
+          {
+            "functionName": "(program)",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 253,
+            "selfTimeUs": 337322
+          },
+          {
+            "functionName": "runSourceReplayUtility",
+            "url": "http://127.0.0.1:5173/src/lib/runSourceReplayUtility.ts",
+            "line": 4,
+            "column": 45,
+            "samples": 156,
+            "selfTimeUs": 204423
+          },
+          {
+            "functionName": "encodeWavWorker",
+            "url": "http://127.0.0.1:5173/src/lib/wavExport.ts",
+            "line": 88,
+            "column": 31,
+            "samples": 61,
+            "selfTimeUs": 72154
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "http://127.0.0.1:5173/src/lib/wavExport.ts",
+            "line": 90,
+            "column": 35,
+            "samples": 47,
+            "selfTimeUs": 62585
+          },
+          {
+            "functionName": "validateSourceReplayPcm",
+            "url": "http://127.0.0.1:5173/src/lib/sourceReplayPcm.ts",
+            "line": 20,
+            "column": 46,
+            "samples": 115,
+            "selfTimeUs": 45664
+          },
+          {
+            "functionName": "invoke",
+            "url": "",
+            "line": 15,
+            "column": 159,
+            "samples": 35,
+            "selfTimeUs": 39626
+          },
+          {
+            "functionName": "render",
+            "url": "http://127.0.0.1:5173/src/audio/plugins/SourcePluginPass.ts",
+            "line": 30,
+            "column": 22,
+            "samples": 29,
+            "selfTimeUs": 31824
+          },
+          {
+            "functionName": "(garbage collector)",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 12,
+            "selfTimeUs": 15653
+          },
+          {
+            "functionName": "maskSourceReplayPcm",
+            "url": "http://127.0.0.1:5173/src/lib/sourceReplayPcm.ts",
+            "line": 33,
+            "column": 42,
+            "samples": 7,
+            "selfTimeUs": 8026
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "http://127.0.0.1:5173/src/lib/sourceReplayPcm.ts",
+            "line": 6,
+            "column": 9,
+            "samples": 2,
+            "selfTimeUs": 4255
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "http://127.0.0.1:5173/src/lib/runSourceReplayUtility.ts",
+            "line": 26,
+            "column": 21,
+            "samples": 3,
+            "selfTimeUs": 3459
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "http://127.0.0.1:5173/src/lib/runSourceReplayUtility.ts",
+            "line": 14,
+            "column": 30,
+            "samples": 2,
+            "selfTimeUs": 3011
+          },
+          {
+            "functionName": "renderSourcePluginRecall",
+            "url": "http://127.0.0.1:5173/src/audio/plugins/SourcePluginRecallRender.ts",
+            "line": 10,
+            "column": 47,
+            "samples": 2,
+            "selfTimeUs": 2683
+          },
+          {
+            "functionName": "URL",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 2,
+            "selfTimeUs": 2193
+          },
+          {
+            "functionName": "tick",
+            "url": "http://127.0.0.1:5173/source-replay-measurement-fixture.mjs",
+            "line": 44,
+            "column": 13,
+            "samples": 1,
+            "selfTimeUs": 1796
+          },
+          {
+            "functionName": "evaluate",
+            "url": "",
+            "line": 305,
+            "column": 11,
+            "samples": 1,
+            "selfTimeUs": 1777
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 1,
+            "selfTimeUs": 1374
+          },
+          {
+            "functionName": "OfflineAudioContext",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 1,
+            "selfTimeUs": 1245
+          },
+          {
+            "functionName": "now",
+            "url": "",
+            "line": null,
+            "column": null,
+            "samples": 1,
+            "selfTimeUs": 1193
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "http://127.0.0.1:5173/source-replay-measurement-fixture.mjs",
+            "line": 86,
+            "column": 18,
+            "samples": 1,
+            "selfTimeUs": 1186
+          },
+          {
+            "functionName": "innerSerialize",
+            "url": "",
+            "line": 186,
+            "column": 24,
+            "samples": 1,
+            "selfTimeUs": 1163
+          },
+          {
+            "functionName": "read",
+            "url": "http://127.0.0.1:5173/src/lib/pcmWav.ts",
+            "line": 6,
+            "column": 20,
+            "samples": 1,
+            "selfTimeUs": 1116
+          },
+          {
+            "functionName": "summary",
+            "url": "http://127.0.0.1:5173/source-replay-measurement-fixture.mjs",
+            "line": 38,
+            "column": 17,
+            "samples": 1,
+            "selfTimeUs": 1115
+          },
+          {
+            "functionName": "serializeAsCallArgument",
+            "url": "",
+            "line": 172,
+            "column": 33,
+            "samples": 1,
+            "selfTimeUs": 1090
+          },
+          {
+            "functionName": "(anonymous)",
+            "url": "http://127.0.0.1:5173/src/lib/sourceReplayPcm.ts",
+            "line": 37,
+            "column": 67,
+            "samples": 1,
+            "selfTimeUs": 245
+          }
+        ]
+      },
+      "outputSha256": [
+        "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf",
+        "b02fe41e1e1a969f9e8105cac53c8f0abec55684b1ac954a50ee0db76ebec9cf"
+      ]
+    }
+  ]
+}
