@@ -49,12 +49,19 @@ jobs:
           export CRISPAUDIO_PLAYWRIGHT_MODULE="$(python3 -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package/index.mjs")')"
           node scripts/measure-source-replay.mjs \
             --output "$RUNNER_TEMP/source-replay-results/current.json" > /dev/null
+      - name: Attribute main-thread work in a separate near-limit replay
+        run: |
+          export CRISPAUDIO_PLAYWRIGHT_MODULE="$(python3 -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package/index.mjs")')"
+          node scripts/measure-source-replay.mjs --profile utilities-48000-2-30 \
+            --profile-cpu --output "$RUNNER_TEMP/source-replay-results/profiled.json" > /dev/null
       - name: Save sampled memory, responsiveness and PCM checks
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: source-replay-measurements
-          path: ${{ runner.temp }}/source-replay-results/*.json
+          path: |
+            ${{ runner.temp }}/source-replay-results/*.json
+            ${{ runner.temp }}/source-replay-results/*.cpuprofile
           if-no-files-found: warn
           retention-days: 30
 

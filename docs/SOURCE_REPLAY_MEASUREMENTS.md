@@ -44,7 +44,8 @@ chain/filter/restoration histories, 44.1 or 48 kHz, mono or stereo, and one or
 30 seconds. All histories contain eight operations and successive sample-aligned
 crops. Every profile measures initial admission, first replay, repeat replay,
 timer cancellation, reference release and separately forced garbage collection.
-Processor profiles also cancel a restoration worker after it starts. SHA-256
+Processor profiles also cancel after work is submitted to a restoration worker;
+this can interrupt module startup before sustained DSP begins. SHA-256
 checks require identical repeated output and unchanged retained inputs; temporary
 transactions and helper files must be empty after each completed phase.
 
@@ -57,8 +58,10 @@ node scripts/measure-source-replay.mjs --root /path/to/baseline-checkout \
 ```
 
 The baseline needs its own matching installed Node dependencies. CI performs this
-comparison against the pull request's base revision, then runs the full current
-matrix. The `source-replay-measurements` artifact contains both JSON reports.
+recording against the pull request's base revision, then runs the full current
+matrix. The `source-replay-measurements` artifact contains both JSON reports for
+comparison. Check their matching-profile hashes when a change should preserve
+audio; intentional DSP changes need their own reference checks.
 Timing and memory values are observations; correctness, cancellation and ownership
 are asserted without machine-dependent timing thresholds.
 
@@ -77,7 +80,9 @@ percentiles, maximum gap and counts above 50 milliseconds. Cancellation reports
 the delay before the scheduled request can run and the time from the actual
 request until replay rejects. These are separate costs. Worker startup, copied
 inputs, output transfer, codec workers and Web Audio processing remain inside the
-observed replay phases.
+observed replay phases. Vite transformations, server caches and sampler overhead
+can differ with matrix position; elapsed-time observations do not establish an
+end-user speedup.
 
 The external effect is a synthetic gain helper operating on real transaction-owned
 float WAV files. Binary local HTTP carries WAV bytes; full sample/byte arrays are

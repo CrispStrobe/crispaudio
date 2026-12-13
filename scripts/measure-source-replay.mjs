@@ -12,15 +12,17 @@ import {createHash} from 'node:crypto';
 import {createServer} from 'vite';
 
 const ownRoot=resolve(fileURLToPath(new URL('..',import.meta.url))),args=process.argv.slice(2),selected=[];
-let root=ownRoot,output;
+let root=ownRoot,output,profileCpu=false;
 for(let i=0;i<args.length;i++){
  if(args[i]==='--root')root=resolve(args[++i]);
  else if(args[i]==='--output')output=resolve(args[++i]);
  else if(args[i]==='--profile')selected.push(args[++i]);
- else if(args[i]==='--help'){console.log('node scripts/measure-source-replay.mjs [--root BASELINE_WORKTREE] [--output JSON] [--profile utilities-48000-2-30]');process.exit(0);}
+ else if(args[i]==='--profile-cpu')profileCpu=true;
+ else if(args[i]==='--help'){console.log('node scripts/measure-source-replay.mjs [--root BASELINE_WORKTREE] [--output JSON] [--profile utilities-48000-2-30] [--profile-cpu]');process.exit(0);}
  else throw new Error(`Unknown argument ${args[i]}`);
 }
 assert.equal(platform(),'linux','Process measurements require Linux /proc');
+assert.ok(!profileCpu||output,'--profile-cpu requires --output for the raw CPU profiles');
 const modulePath=process.env.CRISPAUDIO_PLAYWRIGHT_MODULE;
 assert.ok(modulePath,'Set CRISPAUDIO_PLAYWRIGHT_MODULE to the Playwright index.mjs module');
 const {chromium}=await import(pathToFileURL(modulePath).href),scratch=mkdtempSync(join(tmpdir(),'crispaudio-replay-measurement-'));
@@ -70,6 +72,17 @@ function memorySampler(pid){
  return {start:()=>send('start'),end:async()=>{const {result}=await send('end');assert.deepEqual(result.failures,[]);return result;},close:()=>worker.terminate()};
 }
 
+function cpuSummary(profile){
+ const nodes=new Map(profile.nodes.map(node=>[node.id,node])),frames=new Map();let totalSampledUs=0;
+ for(let index=0;index<(profile.samples?.length??0);index++){
+  const node=nodes.get(profile.samples[index]),duration=profile.timeDeltas?.[index]??0;if(!node)continue;
+  const frame=node.callFrame,key=JSON.stringify([frame.functionName,frame.url,frame.lineNumber,frame.columnNumber]);
+  const entry=frames.get(key)??{functionName:frame.functionName||'(anonymous)',url:frame.url,line:frame.lineNumber<0?null:frame.lineNumber+1,column:frame.columnNumber<0?null:frame.columnNumber+1,samples:0,selfTimeUs:0};
+  entry.samples++;entry.selfTimeUs+=duration;totalSampledUs+=duration;frames.set(key,entry);
+ }
+ return {sampleIntervalUs:1000,samples:profile.samples?.length??0,elapsedUs:profile.endTime-profile.startTime,totalSampledUs,topSelfTime:[...frames.values()].sort((a,b)=>b.selfTimeUs-a.selfTimeUs).slice(0,40)};
+}
+
 const conversions=new Map(),outputs=new Set();let serial=0,helperRenders=0,binaryInputBytes=0,binaryOutputBytes=0;
 function wav(bytes){
  assert.equal(bytes.toString('ascii',0,4),'RIFF');assert.equal(bytes.toString('ascii',8,12),'WAVE');let format,data;
@@ -117,6 +130,7 @@ const server=await createServer({root,configFile:false,plugins:[plugin],cacheDir
 const sourceHash=createHash('sha256');
 for(const path of execFileSync('git',['ls-files','-z','--cached','--others','--exclude-standard','--','src'],{cwd:root,encoding:'utf8'}).split('\0').filter(Boolean).toSorted())if(existsSync(join(root,path)))sourceHash.update(path+'\0').update(readFileSync(join(root,path))).update('\0');
 const report={schema:1,scope:'Linux Chromium production source replay with generated resident PCM, real Web Audio/restoration workers, and synthetic owned external helper/Tauri IPC over binary HTTP. No native DSP, Wry, physical, signed/mobile or device acceptance.',memoryMethod:'Dynamic Chromium descendant process tree sampled in a separate Node worker every 10 ms via Linux smaps_rollup. RSS sums double-count shared pages; PSS apportions them. Peaks are sampled observations, not memory caps. Node/Vite/synthetic helper memory is excluded. Post-release forced GC is separate from natural release.',transferMethod:'Actual raw WAV uploads and downloads over local binary HTTP; no numeric PCM arrays cross Playwright. This exercises the production encode/stage/read/decode/copy path but does not measure real Tauri IPC.',machine:{os:platform(),kernel:release(),architecture:process.arch,cpu:cpus()[0]?.model,logicalCpus:cpus().length,totalMemoryBytes:totalmem(),node:process.version},commit:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),productionDirty:execFileSync('git',['status','--porcelain','--','src'],{cwd:root,encoding:'utf8'}).trim()!=='',productionContentSha256:sourceHash.digest('hex'),profiles:[]};
+if(profileCpu)report.cpuDiagnostic='CDP main-page CPU sampling at 1000 microseconds and binary bridge/decode timestamps during firstReplay only. Profiling adds overhead; these timings are diagnostic and separate from the normal matrix.';
 let browser,sampler;
 try{
  await server.listen();const port=server.httpServer.address().port;
@@ -125,30 +139,61 @@ try{
   browser=await chromium.launch({headless:true,executablePath:process.env.CRISPAUDIO_CHROME_EXECUTABLE,args:['--no-sandbox','--mute-audio','--disable-dev-shm-usage']});
   report.chromium=browser.version();const page=await browser.newPage();page.setDefaultTimeout(180000);const errors=[];page.on('pageerror',error=>errors.push(String(error)));
   await page.exposeFunction('replayNative',native);
-  await page.addInitScript(()=>{
+  await page.addInitScript(profileCpu=>{
+   const mark=(stage,started,extra={})=>{if(profileCpu&&window.replayCpuDiagnosticActive)window.replayCpuDiagnostics.push({stage,startedMs:started,finishedMs:performance.now(),...extra});};
+   if(profileCpu){
+    window.replayCpuDiagnostics=[];window.replayCpuDiagnosticActive=false;
+    const decode=OfflineAudioContext.prototype.decodeAudioData;
+    OfflineAudioContext.prototype.decodeAudioData=function(...args){
+     const started=performance.now(),inputBytes=args[0]?.byteLength,result=decode.apply(this,args);
+     mark('decodeAudioData-call-return',started,{inputBytes});
+     return result.then(value=>{mark('decodeAudioData-settled',started,{inputBytes,frames:value.length,channels:value.numberOfChannels});return value;},error=>{mark('decodeAudioData-rejected',started,{inputBytes,error:String(error)});throw error;});
+    };
+   }
    Object.defineProperty(navigator,'platform',{get:()=> 'MacIntel'});
    Object.defineProperty(navigator,'mediaDevices',{value:{enumerateDevices:async()=>[],getUserMedia:async()=>{throw new Error('Microphone forbidden in replay measurement');},addEventListener(){},removeEventListener(){}}});
    window.__TAURI_INTERNALS__={metadata:{currentWebview:{label:'main'},currentWindow:{label:'main'}},transformCallback:()=>1,convertFileSrc:path=>path,invoke:async(command,args,options)=>{
-    if(command==='recording_conversion_write'){const response=await fetch('/source-replay-measurement/write?token='+encodeURIComponent(options.headers['x-conversion-token']),{method:'POST',body:args});if(!response.ok)throw Error(await response.text());return response.json();}
-    if(command==='plugin:fs|read_file'){const response=await fetch('/source-replay-measurement/read?path='+encodeURIComponent(args.path));if(!response.ok)throw Error(await response.text());return response.arrayBuffer();}
+    if(command==='recording_conversion_write'){
+     if(!profileCpu){const response=await fetch('/source-replay-measurement/write?token='+encodeURIComponent(options.headers['x-conversion-token']),{method:'POST',body:args});if(!response.ok)throw Error(await response.text());return response.json();}
+     const started=performance.now(),pending=fetch('/source-replay-measurement/write?token='+encodeURIComponent(options.headers['x-conversion-token']),{method:'POST',body:args});mark('binary-write-fetch-call-return',started,{inputBytes:args.byteLength});
+     const response=await pending;mark('binary-write-response',started);if(!response.ok)throw Error(await response.text());const path=await response.json();mark('binary-write-settled',started);return path;
+    }
+    if(command==='plugin:fs|read_file'){
+     if(!profileCpu){const response=await fetch('/source-replay-measurement/read?path='+encodeURIComponent(args.path));if(!response.ok)throw Error(await response.text());return response.arrayBuffer();}
+     const started=performance.now(),pending=fetch('/source-replay-measurement/read?path='+encodeURIComponent(args.path));mark('binary-read-fetch-call-return',started);
+     const response=await pending;mark('binary-read-response',started);if(!response.ok)throw Error(await response.text());const bufferStart=performance.now(),body=response.arrayBuffer();mark('binary-read-arrayBuffer-call-return',bufferStart);
+     const bytes=await body;mark('binary-read-settled',started,{outputBytes:bytes.byteLength});return bytes;
+    }
     return window.replayNative(command,args);
    }};
-  });
+  },profileCpu);
   await page.goto(`http://127.0.0.1:${port}/source-replay-measurement/`);await page.waitForFunction(()=>window.replayMeasurementReady);
   const cdp=await browser.newBrowserCDPSession(),processInfo=await cdp.send('SystemInfo.getProcessInfo'),pid=processInfo.processInfo.find(process=>process.type==='browser')?.id;assert.ok(pid,'Missing browser process ID');sampler=memorySampler(pid);
-  const phases={},before={helperRenders,binaryInputBytes,binaryOutputBytes};
+  const pageCdp=await page.context().newCDPSession(page),phases={},before={helperRenders,binaryInputBytes,binaryOutputBytes};let firstReplayCpu,firstReplayDiagnostics;
   async function phase(name,action){await page.evaluate(()=>{window.replayHeartbeat=null;});await sampler.start();let result;try{result=await action();}finally{phases[name]={memory:await sampler.end()};}phases[name].result=result;phases[name].heartbeat=await page.evaluate(()=>window.replayHeartbeat??null);idle();return result;}
   await phase('idle',()=>page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100))));
   await phase('setup',()=>page.evaluate(profile=>window.replayMeasurement.setup(profile),profile));
   const inputDigest=await page.evaluate(()=>window.replayMeasurement.inputDigest());
-  await phase('firstReplay',()=>page.evaluate(()=>window.replayMeasurement.replay()));const firstDigest=await page.evaluate(()=>window.replayMeasurement.outputDigest());
+  if(profileCpu){
+   await pageCdp.send('Profiler.enable');await pageCdp.send('Profiler.setSamplingInterval',{interval:1000});
+   await page.evaluate(()=>{window.replayCpuDiagnostics=[];window.replayCpuDiagnosticActive=true;});
+   await pageCdp.send('Profiler.start');
+  }
+  try{await phase('firstReplay',()=>page.evaluate(()=>window.replayMeasurement.replay()));}
+  finally{if(profileCpu){
+   const {profile:cpuProfile}=await pageCdp.send('Profiler.stop');await pageCdp.send('Profiler.disable');
+   firstReplayDiagnostics=await page.evaluate(()=>{window.replayCpuDiagnosticActive=false;return window.replayCpuDiagnostics;});
+   const cpuFile=output.replace(/\.json$/,'')+'.'+profile.id+'.cpuprofile';mkdirSync(dirname(cpuFile),{recursive:true});writeFileSync(cpuFile,JSON.stringify(cpuProfile)+'\n');
+   firstReplayCpu={...cpuSummary(cpuProfile),rawProfile:cpuFile.split('/').at(-1)};
+  }}
+  const firstDigest=await page.evaluate(()=>window.replayMeasurement.outputDigest());
   await phase('secondReplay',()=>page.evaluate(()=>window.replayMeasurement.replay()));const secondDigest=await page.evaluate(()=>window.replayMeasurement.outputDigest());assert.deepEqual(secondDigest,firstDigest,'Repeated replay changed PCM');
   await phase('timerCancellation',()=>page.evaluate(()=>window.replayMeasurement.cancel('timer')));
   if(profile.workload==='processors')await phase('workerCancellation',()=>page.evaluate(()=>window.replayMeasurement.cancel('worker')));
   assert.deepEqual(await page.evaluate(()=>window.replayMeasurement.inputDigest()),inputDigest,'Retained original/derivative changed');
   await phase('release',()=>page.evaluate(()=>window.replayMeasurement.release()));
-  const pageCdp=await page.context().newCDPSession(page);await phase('afterForcedGc',async()=>{await pageCdp.send('HeapProfiler.collectGarbage');await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));return {forcedGc:true};});
-  assert.deepEqual(errors,[]);const row={...profile,phases,helperRenders:helperRenders-before.helperRenders,binaryInputBytes:binaryInputBytes-before.binaryInputBytes,binaryOutputBytes:binaryOutputBytes-before.binaryOutputBytes,outputSha256:firstDigest,repeatIdentical:true,retainedInputIdentical:true,remainingTransactions:conversions.size,remainingHelperFiles:outputs.size};report.profiles.push(row);
+  await phase('afterForcedGc',async()=>{await pageCdp.send('HeapProfiler.collectGarbage');await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));return {forcedGc:true};});
+  assert.deepEqual(errors,[]);const row={...profile,phases,helperRenders:helperRenders-before.helperRenders,binaryInputBytes:binaryInputBytes-before.binaryInputBytes,binaryOutputBytes:binaryOutputBytes-before.binaryOutputBytes,outputSha256:firstDigest,repeatIdentical:true,retainedInputIdentical:true,remainingTransactions:conversions.size,remainingHelperFiles:outputs.size,...(profileCpu?{firstReplayCpu,firstReplayDiagnostics}:{})};report.profiles.push(row);
   await sampler.close();sampler=undefined;await browser.close();browser=undefined;
   if(output){mkdirSync(dirname(output),{recursive:true});writeFileSync(output,JSON.stringify(report,null,2)+'\n');}
  }

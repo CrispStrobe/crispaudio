@@ -2696,8 +2696,9 @@ owned WAV files and binary transfer. Reports separate first/repeat replay, timer
 cancellation, restoration-worker cancellation, release and diagnostic forced GC.
 Repeated PCM hashes and retained originals must agree; temporary files must clear.
 
-The dedicated `source-replay` CI job compares the PR base's two near-limit stereo
-profiles before running the current full matrix. It records process-tree RSS/PSS
+The dedicated `source-replay` CI job records the PR base's two near-limit stereo
+profiles before running the current full matrix, retaining both for comparison.
+It records process-tree RSS/PSS
 and timer gaps without using machine-dependent timing thresholds as test gates.
 These observations exclude Node/Vite/helper memory and cannot establish the real
 plug-in, Wry/WebKit, signed/mobile or physical-device limits. The existing 256 MiB
