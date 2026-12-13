@@ -5,6 +5,96 @@ This checkpoint measures the existing eight-operation, 30-second,
 source-editing math. No native plug-in, Wry, physical-device, signed-build or
 mobile qualification is implied.
 
+## Owned plug-in return checkpoint — 13 December 2026
+
+The shared source plug-in pass now avoids two complete-window copies in the
+ordinary buffer layout. WAV header inspection and `decodeAudioData` use the owned
+file-read buffer directly; the decoder consumes that buffer only after the actual
+file clock has been checked. Partial or shared encoded backing receives one
+independent snapshot before inspection. The pass also returns the private decoded
+channel planes instead of allocating dry copies and overwriting them with wet PCM.
+
+Decoded planes are reused only when their backing is complete, ordinary, distinct
+and separate from every dry input. Other layouts receive independent copies.
+Validate every sample in every channel before restoring dry prefixes/suffixes, so
+invalid samples outside the selected interval cannot disappear under a mask.
+Validation, fallback copies and dry restoration use the existing 65,536-frame,
+eight-millisecond cooperative checkpoint. That interval remains a work budget,
+not a wall-clock responsiveness guarantee.
+
+For a complete 30-second stereo window at 48 kHz, the removed decoded-plane copy
+is **11,520,000 bytes**. The eliminated encoded-byte copy is the helper WAV's actual
+size, which depends on its PCM format and headers. These are explicit allocation
+savings in the common layout, not predictions of sampled browser memory. Ordinary
+previews, waveform snapshots and saved-effect replay retain all existing admission
+formulas and limits. Helper ownership, cancellation cleanup and Apply are unchanged.
+
+The [return-buffer summary](evidence/source-plugin-return/summary.json) retains a
+fresh [baseline sustained recording](evidence/source-plugin-return/baseline-sustained.json)
+and [candidate recording](evidence/source-plugin-return/candidate-sustained.json),
+plus the [candidate matrix](evidence/source-plugin-return/candidate-matrix.json).
+The fresh pair uses Linux Chromium **158.0.8127.0**, identical harness/fixture content
+and clean production sources at `8e7f90f` and `eda28ca`. The baseline production
+content is also identical to PR #98's merged `5e9dbd2`. Only the local executable
+path is redacted in archived measurement reports. The complete locally measured
+candidate tree is identical to published
+[`ca53aac`](https://github.com/CrispStrobe/crispaudio/commit/ca53aac6a0db165e2a3a56350b942c77900ca420);
+the summary records the verified tree SHA and preserves the original measurement
+identity.
+
+Each near-limit workload runs ten successful passes per revision, with identical
+retained-input and output-channel hashes and no owned helper files/transactions
+remaining. This is **one paired recording per revision**; its four sequential
+cycles are not independent repetitions. The following observations cover 48-kHz
+stereo, eight operations and a 30-second first window:
+
+| Observation | Utilities baseline → candidate | Processors baseline → candidate |
+| --- | ---: | ---: |
+| Ordinary second-replay peak PSS | 392.0 → 408.5 MiB | 401.5 → 431.2 MiB |
+| Peak PSS across eight extra replay passes | 532.2 → 525.7 MiB | 579.2 → 554.0 MiB |
+| Maximum heartbeat interval across extra passes | 229.3 → 266.5 ms | 226.4 → 202.0 ms |
+| Ending PSS after fourth unforced quiet interval | 473.0 → 457.5 MiB | 468.6 → 490.4 MiB |
+
+The extra-pass sampled peaks are lower, while both ordinary-repeat peaks, the
+utility heartbeat maximum and the processor's final quiet working set are higher.
+Browser collection and machine load affect these totals. The largest observed
+sampling gaps in the baseline/candidate sustained reports are **305.5 / 272.3 ms**,
+so these measurements cannot establish transient allocation ceilings. Keep the
+verified removal of explicit copies separate from a general memory, speed or
+responsiveness claim. Forced GC remains a final diagnostic, separate from natural
+release; this short protocol does not determine long-session leak behavior.
+
+The candidate matrix passes **16 profiles, 32 successful replay executions and
+24 actual AbortError cancellations**, with complete six-process coverage across
+all **120 phases**. All output hashes match the
+[previous owned-PCM matrix](evidence/source-replay-owned/candidate-matrix.json),
+whose production content matches the fresh baseline and whose Chromium version
+and PCM fixture are identical. That older report uses the earlier ordinary
+measurement harness: it is an audio reference here, not a paired timing or memory
+comparison. The two fresh sustained candidate outputs also match the current
+ordinary matrix at identical production, harness and browser identities.
+The separate matrix observes **479.7 MiB peak PSS / 682.8 MiB summed RSS**, a
+**229.2 ms** maximum sampling gap and a **331.3 ms** maximum replay heartbeat
+interval. All temporary helper files and transactions are released.
+
+The [processor exercise](evidence/source-plugin-return/processor-replay.json)
+passes real Web Audio and worker processing at both admitted rates/channel counts,
+with zero reference error, one Apply/Undo/Redo, portable reopen, original/sibling
+preservation and downstream failure/cancellation cleanup. The
+[Source Editor staging exercise](evidence/source-plugin-return/plugin-staging.json)
+passes five ordinary-preview cases from 8 through 192 kHz, with exact inputs,
+masked Apply, one Undo/Redo and discarded late-close results. These are normal
+multiprocess Chromium functional checks with synthetic external helper/Tauri IPC;
+their retained Apply files are expected publications, separate from temporary
+ownership. They do not measure real Mac helper/Wry behavior.
+
+Locally, **96 tests across five focused Vitest files**, ESLint and the production
+TypeScript/Vite build pass. Parallel full-suite attempts hit timing-sensitive
+timeouts under shared-host load; all three affected suites pass sequentially.
+The complete hosted suite remains the separate merge gate. Independent ownership
+review covers actual encoded-buffer detachment, fallback layouts, complete finite
+validation, dry masks and cancellation cleanup.
+
 ## Sustained replay and release qualification
 
 The measurement harness supports an opt-in `--sustained-cycles 1..10` mode.
@@ -40,8 +130,96 @@ trend alone does not establish a leak, nor does a drop prove its absence.
 CPU profiling is run separately for both near-limit workloads, including the
 synthetic binary bridge and decode timing. Profiling and sustained mode cannot
 be combined. No production DSP or admission changes are made by this harness.
-Actual results require a completed hosted or local browser run; this section
-describes the protocol, not a completed memory qualification.
+The protocol alone is not a completed memory qualification. The following
+checkpoint records the completed hosted run and its limits.
+
+## Hosted sustained checkpoint — 13 December 2026
+
+[PR #98](https://github.com/CrispStrobe/crispaudio/pull/98) adds the sustained
+harness without changing production DSP. Its
+[source-replay job](https://github.com/CrispStrobe/crispaudio/actions/runs/49101529981/job/151040518934)
+passed the ordinary matrix, baseline/current sustained runs, PCM comparison and
+separate CPU profiles. All **nine CI jobs** completed successfully, including
+frontend, the three Rust platforms, interchange, large native files and Media CLI
+integration. The PR merged as
+[`5e9dbd2`](https://github.com/CrispStrobe/crispaudio/commit/5e9dbd2fa6314facac8d9f6b30ba3dacc6bb192c).
+
+The [summary](evidence/source-replay-sustained/summary.json) records the source
+identities, per-file checksums and artifact origin. It retains the ordinary
+[baseline](evidence/source-replay-sustained/baseline.json) and
+[current matrix](evidence/source-replay-sustained/current.json), sustained
+[baseline](evidence/source-replay-sustained/baseline-sustained.json) and
+[current](evidence/source-replay-sustained/current-sustained.json) reports, and
+the separate [CPU/timing summary](evidence/source-replay-sustained/profiled.json).
+Only the local executable path is redacted; all other report values are unchanged.
+Raw CPU profiles remain in the
+[original artifact](https://github.com/CrispStrobe/crispaudio/actions/runs/49101529981/artifacts/16670559304).
+Its downloaded ZIP matches SHA-256
+`235adc84220537d13be12b3fa8ec53747c83be7c2a0cef359d73b3db0ea09cd8`.
+
+The PR head is `d135e0c`; the reports preserve their original comparison of base
+`8e7f90f` with tested PR merge `827e02c`, before publication to main.
+**Both have identical production content**, fingerprinted
+`b1b75dc3b7a817d0159fa11b097366d6628ff6620b48a34e3f71500e86da5f7e`.
+All five reports use the same clean harness and Linux Chromium **151.0.7922.34**
+on the same hosted machine. Baseline/current differences are repeat observations,
+not evidence of an optimization. These hosted numbers are also separate from the
+development-host Chromium 158 measurements below.
+
+The current ordinary matrix passes **16 profiles, 32 successful replay executions
+and 24 actual AbortError cancellations**. All **120 phases** have complete live
+CDP coverage of six successfully read Chromium processes. Its sampled maximum is
+**505.4 MiB PSS / 793.6 MiB summed RSS**, with a **23.0 ms** maximum sampling gap
+and a **54.5 ms** maximum replay heartbeat interval. These observations are not
+memory or scheduling ceilings.
+
+Each sustained workload completes the initial two passes and four additional
+two-pass cycles in the same page: **ten successful replay passes per workload**.
+Every extra pass matches its ordinary output hashes, and the retained input
+hashes remain unchanged. Baseline/current sustained inputs and outputs also match
+each other. Every cycle renders the synthetic external effect twice, transfers
+binary PCM and leaves **zero owned transactions and helper files**. All 57
+phases per sustained report have complete six-process coverage.
+
+The table uses the **current sustained artifact**. Replay maxima cover its eight
+extra passes; quiet values are ending PSS after each cycle's reference release and
+500 ms unforced quiet interval. Forced GC occurs only after the final quiet phase.
+
+| Observation | Utilities, 48-kHz stereo / 30 s | Processors, 48-kHz stereo / 30 s |
+| --- | ---: | ---: |
+| Extra-cycle peak sampled PSS | 562.5 MiB | 599.6 MiB |
+| Extra-cycle peak summed RSS | 850.7 MiB | 883.3 MiB |
+| Extra-cycle maximum replay heartbeat interval | 41.6 ms | 43.0 ms |
+| Quiet ending PSS, cycle 1 | 399.9 MiB | 480.0 MiB |
+| Quiet ending PSS, cycle 2 | 484.6 MiB | 500.5 MiB |
+| Quiet ending PSS, cycle 3 | 490.8 MiB | 479.1 MiB |
+| Quiet ending PSS, cycle 4 | 514.7 MiB | 458.6 MiB |
+| Separate final forced-GC ending PSS | 400.1 MiB | 399.9 MiB |
+
+Maximum sampling gaps in these two sustained profiles are **29.1 / 25.4 ms**.
+The baseline repeat observations, with identical production code, reach
+**561.3 / 572.0 MiB** extra-cycle peak PSS and **50.7 / 51.4 ms** maximum replay
+heartbeat intervals. Both runs show that dropping fixture references and cleaning
+helper files does not immediately return the browser working set to its idle
+level. Ten passes and short quiet intervals do not establish long-session memory
+behavior, the absence of a leak, or a memory cap. Browser collection, allocation
+reuse and sampling affect these observations; no leak conclusion follows from
+the utility rise or the later processor decline.
+
+Separate CPU sampling attributes about **55.8 / 55.5 ms** accumulated first-replay
+self time to `validateSourceReplayPcm`, and **78.3 ms** to `renderSourceFilter` in
+the processor workload. Accumulated self time is not a single UI stall. The
+synthetic binary write call returns after **6.4 / 6.1 ms**; `decodeAudioData`
+returns within the reported timing resolution, while asynchronous decode settles
+after **27.0 / 29.4 ms**. Settled timestamps include waiting and do not establish a
+blocking decode pause. Use these profiles to investigate remaining validation,
+copy and transfer work, while measuring real Tauri IPC and native helpers
+separately.
+
+Keep the eight-operation, 30-second, 44.1/48-kHz mono/stereo profile and existing
+allocation formulas. Further memory-trend investigation and actual Mac AU/VST3
+helpers, Wry/WebKit, physical-device, signed-build and mobile qualification remain
+open before any independently justified profile expansion.
 
 ## Owned PCM checkpoint — 13 December 2026
 
@@ -120,8 +298,9 @@ also passes real Web Audio and worker processing at both rates/channel counts,
 with zero reference error, one Apply/Undo/Redo, portable reopen, retained originals
 and siblings, rejected downstream declipping failure and cancelled-result cleanup.
 All **3,425 frontend tests in 324 files**, ESLint and the production TypeScript/Vite
-build pass locally. External plug-in/Tauri IPC remains synthetic. Sustained replay/release beyond
-these repetitions and actual Mac helper/Wry/device qualification remain open.
+build pass locally. External plug-in/Tauri IPC remains synthetic. The
+[hosted sustained checkpoint](#hosted-sustained-checkpoint--13-december-2026)
+extends these repetitions; actual Mac helper/Wry/device qualification remains open.
 
 ## Initial worker checkpoint
 
