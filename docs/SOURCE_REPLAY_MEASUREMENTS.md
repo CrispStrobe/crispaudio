@@ -5,6 +5,109 @@ This checkpoint measures the existing eight-operation, 30-second,
 source-editing math. No native plug-in, Wry, physical-device, signed-build or
 mobile qualification is implied.
 
+## Filter and restoration staging — 13 December 2026
+
+Filter requests now capture channel views, normalized selections and complete
+settings before cooperative work yields. Changing a caller's controls or channel
+array cannot alter the admitted render. Every node created during legacy-filter,
+chain or offline-source construction is covered by failure cleanup; cancellation
+still waits for an active `startRendering` call to settle before disconnecting.
+
+Output assembly validates the complete joined render, copies only dry complements
+and unselected channels, and scatters selected samples once into independent
+planes. The previous path copied every dry sample before overwriting selected
+ones. A full-window stereo/48-kHz/30-second pass avoids **11,520,000 bytes of
+redundant dry sample writes**. It still allocates independent output planes;
+this is not an allocation reduction or a browser-memory limit.
+
+Restoration retains its ordinary 32 MiB window, up-to-eight-channel, 8–192-kHz
+scope. It captures request containers and copies PCM with the existing
+65,536-frame/eight-millisecond checkpoint before creating a worker. Cancellation
+during copying creates no worker and transfers no retained backing. Once started,
+the worker settles once on success, explicit processor error, abort, malformed
+reply or message decoding error. The previous null-reply path could terminate the
+worker and throw from its handler without settling the returned promise. Complete
+independent result planes and report fields are checked; the existing full-window
+replay finite scan remains in place. No DSP or admission formulas change.
+
+The [evidence summary](evidence/source-processor-staging/summary.json) retains the
+[baseline sustained recording](evidence/source-processor-staging/baseline-sustained.json),
+[candidate sustained recording](evidence/source-processor-staging/candidate-sustained.json)
+and [candidate matrix](evidence/source-processor-staging/candidate-matrix.json).
+The pair uses Linux Chromium **158.0.8127.0**, matching machine/harness identities
+and clean production trees at `2265f5e` and locally measured `92c285c`. The entire
+measured candidate tree matches published
+[`334fb45`](https://github.com/CrispStrobe/crispaudio/commit/334fb453241264192be2cc812e91b24a7f09abc6).
+Commit metadata differs; the raw reports retain their original identities.
+Only local executable paths are redacted, with original and archived checksums.
+
+Each near-limit workload completes ten successful passes per revision: an initial
+pair and four additional two-pass cycles in one page. Input/output PCM hashes
+match exactly across the fresh pair and every cycle releases all owned helper
+files and transactions. The four successive cycles are not four independent runs.
+At 48-kHz stereo with eight operations and a 30-second first window:
+
+| Observation | Utilities baseline → candidate | Processors baseline → candidate |
+| --- | ---: | ---: |
+| Ordinary second-replay peak PSS | 453.3 → 446.5 MiB | 433.4 → 441.2 MiB |
+| Ordinary second-replay maximum heartbeat | 166.6 → 219.6 ms | 139.5 → 44.7 ms |
+| Peak PSS across eight extra replay passes | 508.9 → 512.2 MiB | 581.4 → 556.9 MiB |
+| Maximum heartbeat across extra passes | 243.8 → 191.2 ms | 442.6 → 198.3 ms |
+| Ending PSS after fourth unforced quiet interval | 454.1 → 457.6 MiB | 466.0 → 512.9 MiB |
+
+These observations remain mixed. Processor repeat and sustained heartbeat maxima
+are lower, alongside higher processor repeat PSS and final quiet memory; utility
+repeat heartbeat is higher. They do not establish a general memory, speed or
+responsiveness improvement. Maximum sampling gaps are **408.8 / 130.5 ms** in
+the paired baseline/candidate reports. Sampled peaks can miss short allocations;
+short quiet intervals and the separate final forced-GC diagnostic do not establish
+long-session leak behavior or a wall-clock cancellation bound.
+
+The full candidate matrix passes **16 profiles, 32 replays and 24 actual AbortError
+cancellations**, with complete six-process coverage across **120 phases**. All
+16 outputs match the previous
+[input-buffer matrix](evidence/source-plugin-input/candidate-matrix.json) on the
+same Chromium and harness; that older recording is a PCM reference, separate from
+the fresh performance pair. The candidate sustained outputs also match its own
+matrix. The matrix observes **467.3 MiB peak PSS / 670.2 MiB summed RSS**, a
+**137.5 ms** maximum sampling gap and a **319.5 ms** maximum replay heartbeat.
+Across all three reports, **234 phases** have complete sampled process coverage.
+
+The [processor browser exercise](evidence/source-processor-staging/processor-replay.json)
+passes all four rate/channel combinations with zero reference/repeat/helper-input
+error, one Apply/Undo/Redo, portable reopen and retained originals/siblings. An
+unsuitable declipping replay reports `restoration.noPeaks`; failed or cancelled
+histories remain unpublished. The active offline graph settles before discard,
+and the active restoration worker terminates. Four retained Apply files are
+publications, separate from the zero remaining temporary files and transactions.
+
+The [ordinary Source Editor exercise](evidence/source-processor-staging/restoration-ui.json)
+also passes de-hum, spectral attenuation and declipping with exact dry/unselected
+PCM, linked reopen, one Undo, retained originals and monitor headroom. The fixture
+now models the current owned Apply transactions: four protected publications and
+one late-write rollback leave earlier published files intact. It separately proves
+cancellation at a held copy checkpoint with no worker, and real module-worker
+input transfer/message delivery followed by the actual Cancel control, termination
+and no returned report. This does not identify a particular interrupted DSP
+instruction. The stale-success case receives a successful result from the held
+worker and keeps the newer Normalize preview. German controls at 390 px, mouse/
+touch band selection and no horizontal overflow also pass.
+
+That UI fixture uses an isolated Vite development server and unchanged app imports.
+Its Playwright bridge carries exact file bytes as base64 instead of expanding a WAV
+into individual JSON number nodes; the production binary Tauri arguments are
+unchanged. This is functional UI/worker evidence, separate from performance and
+actual native transport. The summary records the final script checksum and runtime.
+
+Locally, **130 focused tests across eight files**, full ESLint and the production
+TypeScript/Vite build pass. The 56 new regressions cover request snapshots,
+actual transfer detachment, independent/aliased/shared input layouts, exact PCM,
+malformed replies, partial graph construction and cancellation during output
+assembly. Independent production/ownership review found no blocker. Hosted CI
+provides the complete frontend/native/interchange gates and fresh paired recordings.
+Continue whole-window validation and transfer attribution, longer-session release
+and actual Mac helper/Tauri IPC/Wry qualification before increasing admission.
+
 ## Owned plug-in input checkpoint — 13 December 2026
 
 Source previews, waveform snapshots and saved-effect replay now send the codec's

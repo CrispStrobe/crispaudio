@@ -1,5 +1,30 @@
 # Engineering checkpoint and remaining work
 
+### 13 December 2026 · Filter and restoration staging
+
+- Filter and restoration requests capture channel views, selection and settings
+  before yielding. Filters validate their complete joined output, copy only dry
+  complements and scatter once into independent planes. Partial graph failures
+  disconnect every constructed node. An active offline render still settles
+  before cancellation can release its graph.
+- Restoration now copies retained input cooperatively before constructing its
+  worker. Abort, malformed output, message errors and normal replies settle once;
+  private output dimensions and report fields are checked. Ordinary restoration
+  keeps its existing rate/channel/window scope, and saved replay keeps the full
+  post-stage finite scan. Read the
+  [staging contract](contracts/SOURCE_EDITING.md#filter-and-restoration-staging--13-december-2026).
+- Repeat `scripts/test-source-restoration.mjs` against an isolated Vite app server
+  for ordinary restoration changes. The current fixture checks owned Apply and
+  late-write rollback, successful stale-result suppression, cancellation before
+  worker construction and separate real-worker message delivery/termination,
+  exact dry PCM/reopen/Undo and German phone controls. Its base64 file bridge is
+  test transport, separate from actual native IPC and performance measurements.
+- The [paired browser measurements](SOURCE_REPLAY_MEASUREMENTS.md#filter-and-restoration-staging--13-december-2026)
+  preserve exact PCM and temporary ownership, with mixed sampled working sets and
+  heartbeat intervals. Keep all admission formulas. Continue whole-window
+  validation/transfer profiling and longer-session reference-release checks;
+  actual Mac helpers, Tauri IPC, Wry and physical/signed/mobile checks stay separate.
+
 ### 13 December 2026 · Owned plug-in input bytes
 
 - Source helpers now stage the exact codec-owned Float32 WAV allocation, without
