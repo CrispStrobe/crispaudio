@@ -100,7 +100,7 @@ unchanged. This is functional UI/worker evidence, separate from performance and
 actual native transport. The summary records the final script checksum and runtime.
 
 Locally, **130 focused tests across eight files**, full ESLint and the production
-TypeScript/Vite build pass. The 56 new regressions cover request snapshots,
+TypeScript/Vite build pass. The 55 new regressions cover request snapshots,
 actual transfer detachment, independent/aliased/shared input layouts, exact PCM,
 malformed replies, partial graph construction and cancellation during output
 assembly. Independent production/ownership review found no blocker. Hosted CI
