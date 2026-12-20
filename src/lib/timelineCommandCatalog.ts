@@ -5,6 +5,7 @@ export const timelineCommands: Record<string, TimelineCommand[]> = {
         {id:'review-export',label:'Review Export…'},
         {id:'walkthroughs',label:'Sample Walkthroughs…'},
         { id: 'samples', label: 'Sample Sessions…' },
+        { id: 'sound-beds', label: 'Sound Beds…' },
         { id: 'new', label: 'New Project…', key: '⌘/Ctrl N' }, { id: 'open', label: 'Open Project…', key: '⌘/Ctrl O' }, { id: 'save', label: 'Save Project…', key: '⌘/Ctrl S' },
         { id: 'import', label: 'Import Audio…', key: '⌘/Ctrl I' }, { id: 'load-tracks', label: 'Import Tracks…' }, { id: 'save-tracks', label: 'Save Tracks…' },
         { id: 'export', label: 'Export Audio Mix…', requires: 'content', key: '⌘/Ctrl Shift E' }, { id: 'export-range', label: 'Export Selected Audio Range…', requires: 'editRange' },

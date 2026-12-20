@@ -273,6 +273,30 @@ enum Commands {
         #[arg(long)]
         end: Option<f64>,
     },
+    /// List or render a deterministic procedural sound bed for video (no model weights or samples).
+    SoundBed {
+        /// List the curated presets as JSON.
+        #[arg(long)]
+        list: bool,
+        /// Preset id from the shared catalog; required unless --list.
+        #[arg(long)]
+        preset: Option<String>,
+        /// Output 48 kHz stereo float WAV; must not exist.
+        #[arg(long)]
+        output: Option<String>,
+        /// Duration in seconds (2–600).
+        #[arg(long, default_value_t = 30.0)]
+        duration: f64,
+        /// Deterministic variation seed.
+        #[arg(long, default_value_t = 0)]
+        seed: u32,
+        /// Optional key override (C, C#, Db, ...).
+        #[arg(long)]
+        key: Option<String>,
+        /// Optional tempo override in BPM (40–220).
+        #[arg(long)]
+        tempo: Option<f64>,
+    },
     /// List, resolve or apply built-in lower-third templates.
     Titles {
         #[command(subcommand)]
@@ -672,6 +696,46 @@ fn execute(cli: Cli) -> media::Result<()> {
                 )?;
             } else {
                 media::project_edit::render_project(&doc, &output, video)?;
+            }
+        }
+        Commands::SoundBed {
+            list,
+            preset,
+            output,
+            duration,
+            seed,
+            key,
+            tempo,
+        } => {
+            if list {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&media::sound_beds::presets()?).unwrap()
+                );
+            } else {
+                let preset = preset.ok_or("--preset is required unless --list is used")?;
+                let output = output.ok_or("--output is required")?;
+                let audio = media::sound_beds::render_to_wav(
+                    &media::sound_beds::SoundBedOptions {
+                        preset_id: preset,
+                        duration,
+                        seed,
+                        key,
+                        tempo,
+                    },
+                    &output,
+                )?;
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "output": output,
+                        "preset": audio.preset.id,
+                        "duration": audio.duration,
+                        "sampleRate": audio.sample_rate,
+                        "channels": 2,
+                        "peak": audio.peak(),
+                    })
+                );
             }
         }
         Commands::Titles { command } => match command {

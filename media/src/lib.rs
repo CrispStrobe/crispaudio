@@ -31,6 +31,7 @@ mod routing;
 #[cfg(target_os = "macos")]
 pub mod security_scope;
 pub mod spoken_edit;
+pub mod sound_beds;
 pub mod video_edit;
 use rustfft::{num_complex::Complex, FftPlanner};
 use serde::{Deserialize, Serialize};

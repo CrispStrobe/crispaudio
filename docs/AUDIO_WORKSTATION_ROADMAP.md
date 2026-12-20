@@ -5,10 +5,11 @@ product scope, not a claim that the features or platform checks are complete.
 Use [WORK_HANDOFF.md](WORK_HANDOFF.md) for the current source checkpoint and
 [DAW_GAP_ANALYSIS.md](DAW_GAP_ANALYSIS.md) for the comparison with other editors.
 
-CrispAudio owns recording, audio editing/restoration, mixing, delivery and sound
-for video. Composition, instruments and sequencing belong to CometBeat. ASR/TTS
-creation belongs to CrisperWeaver. Imported audio and timed transcripts remain
-editable. Preserve the compact interface: direct controls for common jobs;
+CrispAudio owns recording, audio editing/restoration, mixing, delivery, sound
+for video and procedural DSP/music-theory sound beds (no model weights).
+Composition, instruments and sequencing belong to CometBeat. ASR/TTS creation
+belongs to CrisperWeaver; future permissive model-based audio generation is
+gated in CrispASR. Imported audio and timed transcripts remain editable. Preserve the compact interface: direct controls for common jobs;
 context/desktop menus and collapsed sections for advanced settings; equivalent
 reachable touch actions and accessible numeric entry.
 

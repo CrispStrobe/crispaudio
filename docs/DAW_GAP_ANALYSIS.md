@@ -49,8 +49,8 @@ acceptance. Current next work is scoped in [WORK_HANDOFF.md](WORK_HANDOFF.md).
 
 | Product | Owns | Exchange with CrispAudio |
 |---|---|---|
-| CrispAudio | Recording, detailed waveform editing, restoration, comping, mixing, audio mastering/delivery and sound for video | Audio, stems, projects, timed transcripts/captions |
-| CometBeat | Composition, beats, instruments, pattern/song sequencing and music generation | Rendered tracks/stems; future shared timing/marker metadata |
+| CrispAudio | Recording, detailed waveform editing, restoration, comping, mixing, audio mastering/delivery, sound design and procedural sound beds for video | Audio, stems, projects, timed transcripts/captions |
+| CometBeat | Composition, beats, instruments, pattern/song sequencing and song/music generation | Rendered tracks/stems; future shared timing/marker metadata |
 | CrisperWeaver | ASR/TTS generation, speech models, voices and transcription services | Generated audio; timed JSON, SRT/VTT and corrections |
 
 TTS creation is removed from CrispAudio in 0.13.22, including its server settings,
@@ -65,7 +65,12 @@ its existing external-helper command for compatibility, with no new generation
 roadmap. Existing MIDI utilities remain,
 but instrument tracks, beat sequencing and a second composition environment are
 outside the active plan. SFX creation and Voice processing remain existing audio
-and sound-design tools; no new synthesizer/composition roadmap is implied.
+and sound-design tools. Procedural sound beds for video (deterministic DSP and
+music-theory presets, no model weights or samples) are CrispAudio sound design
+and are documented in [SOUND_BEDS.md](SOUND_BEDS.md); model-based music
+generation stays out of CrispAudio and any future commercially permissive ggml
+models live in CrispASR with explicit licence gates. Non-commercial/research
+weights (CC-BY-NC, OpenRAIL-M, etc.) are excluded even while the app is free.
 
 ## Accepted scope
 

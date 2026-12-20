@@ -296,6 +296,18 @@ when needed.
 
 [Media workspace](docs/MEDIA_WORKSPACE.md) · [Picture layers, graphics and multicam](docs/EDITOR_CHECKPOINT.md) · [Title cards and lower thirds](docs/TITLE_CARDS.md) · [Graphics and platform roadmap](docs/GRAPHICS_ROADMAP.md) · [Title templates](docs/TITLE_TEMPLATES.md) · [Video codec licensing](docs/VIDEO_LICENSING.md) · [Color](docs/VIDEO_COLOR.md) · [Orientation](docs/VIDEO_ORIENTATION.md)
 
+## Procedural sound beds for video
+
+Use **Timeline → Tools → Sound Beds…** or the CLI to generate an original
+instrumental underscore from 24 curated presets (warm/brand, minimal/studio,
+gentle rhythmic, calm/cinematic and stingers). The engine is deterministic DSP +
+music-theory (no samples, no model weights, no network) and inserts as a normal
+undoable stereo track. See [Sound beds](docs/SOUND_BEDS.md).
+
+```sh
+crispaudio sound-bed --preset warm-teal --duration 30 --seed 0 --output bed.wav
+```
+
 ## Edit speech and voiceovers
 
 Use a transcript to find and select passages, remove timed words across sound and

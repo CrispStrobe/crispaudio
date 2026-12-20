@@ -200,6 +200,7 @@
     "Musical Time…": "Musikalische Zeit…",
     "MIDI…": "MIDI…",
     "Sample Sessions…": "Beispielsitzungen…",
+    "Sound Beds…": "Klangbetten…",
     "Track Folders…": "Spurordner…",
     "Timeline View…": "Zeitleistenansicht…",
     "Place Clips at Time…": "Clips zeitlich platzieren…",
@@ -3155,6 +3156,21 @@
       "consentHelp": "Sprecherlabels gruppieren Stimmen nur innerhalb dieser Aufnahme. Keine 1:n-Identifikation, keine Stimmabdrucke, keine Sprecherdatenbank."
     },
     "linkedSource": "Diese Quelle hat keinen dekodierten Audiopuffer und keinen Dateipfad."
+  },
+  "soundBeds": {
+    "title": "Klangbetten",
+    "intro": "Erzeugt einen originalen prozeduralen Soundtrack für Videos. Keine Samples und keine Modellgewichte.",
+    "preset": "Vorlage",
+    "duration": "Dauer (Sekunden)",
+    "seed": "Variations-Seed",
+    "preview": "Anhören",
+    "stop": "Stopp",
+    "insert": "An Abspielposition einfügen",
+    "generating": "Klangbett wird erzeugt…",
+    "durationError": "Die Dauer muss zwischen 2 und 600 Sekunden liegen.",
+    "seedError": "Der Seed muss eine ganze Zahl sein.",
+    "error": "Das Klangbett konnte nicht erzeugt werden.",
+    "help": "Deterministische DSP- und Musiktheorie-Vorlagen erzeugen ein originales Stereobett. Gleiche Vorlage, Dauer und Seed liefern dasselbe Audio. Es wird als normale Spur eingefügt und kann rückgängig gemacht werden; keine Fremdsamples, Modelle oder Netzwerkzugriffe."
   },
   "sessionMemory": {
     "title": "Sitzungsspeicher",

@@ -1,5 +1,25 @@
 # Engineering checkpoint and remaining work
 
+### 20 December 2026 · Procedural sound beds for video
+
+- Added `docs/SOUND_BEDS.md`, `src/lib/soundBedsPresets.json`, the TypeScript
+  renderer (`src/lib/soundBeds.ts`), the native Rust renderer
+  (`media/src/sound_beds.rs`) and the CLI `sound-bed` command.
+- 24 curated presets use deterministic seeded DSP and music-theory rules
+  (scales/modes, scale-degree chord progressions, arpeggio pools, rhythm
+  modes, additive wavetables, delay, feedback reverb, fades and peak
+  normalisation). No samples, models, network, NC/OpenRAIL weights or
+  third-party runtime are used.
+- Timeline → Tools → **Sound Beds…** previews and inserts a generated stereo
+  source as a normal undoable track; desktop persists an owned float WAV.
+- Validation: `cargo test ... sound_beds` (4 tests), new Vitest sound-bed suite
+  (4 tests, 24 presets), `npx tsc --noEmit`. The native CLI rendered a 30 s
+  `warm-teal` bed at about −16 LUFS / −5.8 dBFS true peak in ~0.15 s. The TS
+  preview and Rust offline renderer share the catalog/music-theory rules but
+  are independent oscillator/effect implementations, so parity is behavioural
+  rather than bit-exact. Browser/long-run UI blocking and physical listening
+  remain separate acceptance items.
+
 ### 13 December 2026 · Filter and restoration staging
 
 - Filter and restoration requests capture channel views, selection and settings

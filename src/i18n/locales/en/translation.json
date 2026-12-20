@@ -200,6 +200,7 @@
     "Musical Time…": "Musical Time…",
     "MIDI…": "MIDI…",
     "Sample Sessions…": "Sample sessions…",
+    "Sound Beds…": "Sound Beds…",
     "Review Export…": "Review Export…",
     "Sample Walkthroughs…": "Sample walkthroughs…",
     "Show / Hide Zoom and Navigation": "Show / Hide Zoom and Navigation",
@@ -3142,6 +3143,21 @@
       "consentHelp": "Speaker labels cluster voices within this recording only. No 1:n identification, no voiceprints, no speaker database."
     },
     "linkedSource": "This source has no decoded audio buffer and no file path."
+  },
+  "soundBeds": {
+    "title": "Sound beds",
+    "intro": "Generate an original procedural soundtrack for video. No samples or model weights are used.",
+    "preset": "Preset",
+    "duration": "Duration (seconds)",
+    "seed": "Variation seed",
+    "preview": "Preview",
+    "stop": "Stop",
+    "insert": "Insert at playhead",
+    "generating": "Generating sound bed…",
+    "durationError": "Duration must be between 2 and 600 seconds.",
+    "seedError": "Seed must be a whole number.",
+    "error": "Could not generate the sound bed.",
+    "help": "Deterministic DSP and music-theory presets render an original stereo bed. The same preset, duration and seed produce the same audio. It is added as an ordinary track and can be undone; no third-party samples, models or network are used."
   },
   "sessionMemory": {
     "title": "Session memory",

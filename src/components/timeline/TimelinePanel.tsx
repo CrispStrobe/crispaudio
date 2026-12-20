@@ -16,6 +16,7 @@ import {TrackFolders,FolderHeader} from './TrackFolders';
 import {visibleTrackRows} from '../../lib/trackFolders';
 import {TrackTemplates} from './TrackTemplates';
 import {SampleSessions} from './SampleSessions';
+import {SoundBeds} from './SoundBeds';
 import {runTimelineTool} from '../../hooks/useTimelineTool';
 import {TimelineCommandMenus} from './TimelineCommandMenus';
 import {MidiControls} from './MidiControls';
@@ -676,7 +677,7 @@ export const TimelinePanel: React.FC = () => {
         <ToolButton icon={Activity} label={t('automation.openTitle')} aria-pressed={automation} onClick={()=>setAutomation(value=>!value)}/>
         <ToolButton icon={SlidersHorizontal} label={t('mixer.title')} aria-pressed={mixer} onClick={()=>setMixer(value=>!value)}/>
         <CommandSearch/>
-        <TrackTemplates/><SampleWalkthroughs/><ExportReview/><MixReview/><ClipPlacement/><TrackFolders/><SampleSessions/><MusicalControls launcher={false}/>
+        <TrackTemplates/><SampleWalkthroughs/><ExportReview/><MixReview/><ClipPlacement/><TrackFolders/><SampleSessions/><SoundBeds/><MusicalControls launcher={false}/>
         <MidiControls audio={audioEngine} launcher={false}/>
         <DeliveryControls launcher={false}/>
         <StreamingMixdown/>
