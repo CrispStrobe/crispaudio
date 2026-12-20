@@ -95,8 +95,9 @@ crispaudio titles apply --input project.crispaudio \
   --template custom-lower-third --data team.csv --output project-with-titles.crispaudio
 ```
 
-`titles render` emits the graphics/picture fragment; `titles apply` inserts
-instances. `edit-video` can also accept template instances directly and resolve
+`titles render` emits the graphics/picture fragment; `titles apply` and
+`titles batch` insert new title tracks on top of existing graphics/backgrounds
+so full-frame cards stay visible. `edit-video` can also accept template instances directly and resolve
 them before export. One renderer, one geometry/layout implementation.
 
 ## GUI

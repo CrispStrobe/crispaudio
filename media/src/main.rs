@@ -750,10 +750,11 @@ fn execute(cli: Cli) -> media::Result<()> {
                         clip["id"] = serde_json::json!(format!("title-{index}-{}", clip_index + 1));
                     }
                 }
+                // New title tracks sit on top of existing graphics/backgrounds.
                 doc["graphics"]
                     .as_array_mut()
                     .ok_or("Invalid graphics")?
-                    .push(value);
+                    .insert(0, value);
                 write_new_json(&output, &doc)?;
                 println!("{}", serde_json::json!({"output": output}));
             }
@@ -793,9 +794,11 @@ fn execute(cli: Cli) -> media::Result<()> {
                     doc["graphics"] = serde_json::json!([]);
                 }
                 let count = instances.len();
-                for instance in instances {
+                let existing = doc["graphics"].as_array().map_or(0, |tracks| tracks.len());
+                let mut added = Vec::with_capacity(count);
+                for (offset, instance) in instances.into_iter().enumerate() {
                     let track = media::titles::render_track(&instance)?;
-                    let index = doc["graphics"].as_array().map_or(0, |tracks| tracks.len()) + 1;
+                    let index = existing + offset + 1;
                     let mut value = serde_json::to_value(track).map_err(|e| e.to_string())?;
                     value["id"] = serde_json::json!(format!("titles-{index}"));
                     if let Some(clips) = value["clips"].as_array_mut() {
@@ -803,11 +806,13 @@ fn execute(cli: Cli) -> media::Result<()> {
                             clip["id"] = serde_json::json!(format!("title-{index}-{}", clip_index + 1));
                         }
                     }
-                    doc["graphics"]
-                        .as_array_mut()
-                        .ok_or("Invalid graphics")?
-                        .push(value);
+                    added.push(value);
                 }
+                // Add all title tracks at the top, above existing graphics/backgrounds.
+                doc["graphics"]
+                    .as_array_mut()
+                    .ok_or("Invalid graphics")?
+                    .splice(0..0, added);
                 write_new_json(&output, &doc)?;
                 println!("{}", serde_json::json!({"output": output, "titles": count}));
             }
