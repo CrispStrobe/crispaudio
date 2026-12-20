@@ -282,8 +282,9 @@ when needed.
 - Trim source In/Out points and insert, overwrite or append footage. Edit
   transitions, color, orientation, position, scale, rotation, crop and opacity;
   keyframes animate supported transforms.
-- Add titles, lower thirds, still images and reusable title presets. Use light,
-  accent, minimal and diagonal-cut lower-third designs, any installed font,
+- Add titles, full-frame title cards, lower thirds, still images and reusable
+  title presets. Use light, accent, minimal and diagonal-cut lower-third designs,
+  centred title/outro cards, any installed font,
   editable colours, opacity and a diagonal cut, and import
   PNG/JPEG/TIFF/SVG/PDF/PPTX/PPT artwork; presentations can fill a whole slide
   sequence. Edit captions,

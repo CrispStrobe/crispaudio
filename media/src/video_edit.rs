@@ -412,6 +412,18 @@ pub fn validate(edit: &VideoEdit, source_duration: f64) -> Result<Vec<VideoClip>
     Ok(clips)
 }
 
+/// Total edited canvas duration: picture clips, explicit duration, title graphics and captions.
+pub fn total_duration(edit: &VideoEdit) -> f64 {
+    edit.clips
+        .iter()
+        .map(|c| c.start_time + c.duration)
+        .fold(edit.duration.unwrap_or(0.0), f64::max)
+        .max(crate::graphics::duration(
+            &edit.graphics,
+            edit.captions.as_ref(),
+        ))
+}
+
 /// Desktop linked-project export: native bounded audio mixing, then the selected
 /// picture backend. The full-clock mix is sought exactly once for section exports.
 /// No GUI PCM crosses IPC, and the owned mix folder is removed on every exit.
@@ -627,15 +639,7 @@ pub fn export_edit(
             return Err("Clip exceeds its video source".into());
         }
     }
-    let total = clips
-        .iter()
-        .map(|c| c.start_time + c.duration)
-        .fold(0.0_f64, f64::max)
-        .max(edit.duration.unwrap_or(0.0))
-        .max(crate::graphics::duration(
-            &edit.graphics,
-            edit.captions.as_ref(),
-        ));
+    let total = total_duration(edit);
     if let Some(audio) = &edit.audio {
         let info = crate::probe_with_backend(&audio.path, backend)?;
         if info.channels == 0 {

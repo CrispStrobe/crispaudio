@@ -1,4 +1,5 @@
 import type {GraphicClip, PictureComposition, PictureKeyframe, TitlePreset, TitleStyle} from '../types/audio';
+import {validTitle} from './graphics';
 
 export type TitleMotion = 'left-right' | 'right-left' | 'fade' | 'none';
 export interface TitleTemplate {
@@ -15,8 +16,18 @@ export interface TitleTemplate {
   text?: string;
   /** Saved user preset composition; overrides motion keyframes. */
   composition?: PictureComposition;
+  /** Full-frame centred cards use `center`; lower thirds stay at the standard anchor. */
+  layout?: 'lower-third' | 'center';
 }
-export interface TitleData { name: string; role: string }
+export interface TitleData {
+  name: string;
+  role: string;
+  /** Optional per-instance style overrides; merged onto the template style. */
+  style?: Partial<TitleStyle>;
+  /** Optional placement overrides in frame fractions (-2..2). */
+  x?: number;
+  y?: number;
+}
 
 export interface TitleInstanceData {
   template: string;
@@ -25,6 +36,9 @@ export interface TitleInstanceData {
   start: number;
   duration?: number;
   motion?: TitleMotion;
+  style?: Partial<TitleStyle>;
+  x?: number;
+  y?: number;
 }
 
 function csvFields(line: string): string[] {
@@ -106,6 +120,7 @@ export const TITLE_TEMPLATES: TitleTemplate[] = [
     style: style('#ffffff', '#111827', 0.92, 0),
     defaultDuration: 6,
     defaultMotion: 'left-right',
+    layout: 'lower-third',
   },
   {
     id: 'light',
@@ -114,6 +129,7 @@ export const TITLE_TEMPLATES: TitleTemplate[] = [
     style: style('#111827', '#f4efe6', 0.94, 0),
     defaultDuration: 6,
     defaultMotion: 'left-right',
+    layout: 'lower-third',
   },
   {
     id: 'accent',
@@ -122,6 +138,7 @@ export const TITLE_TEMPLATES: TitleTemplate[] = [
     style: style('#ffffff', '#0f6e5c', 0.94, 0),
     defaultDuration: 6,
     defaultMotion: 'left-right',
+    layout: 'lower-third',
   },
   {
     id: 'diagonal',
@@ -130,6 +147,45 @@ export const TITLE_TEMPLATES: TitleTemplate[] = [
     style: style('#111827', '#f4efe6', 0.96, 0.12),
     defaultDuration: 6,
     defaultMotion: 'left-right',
+    layout: 'lower-third',
+  },
+  {
+    id: 'title-card',
+    name: 'Title card',
+    description: 'Centred full-frame title card with a dark teal panel',
+    style: {
+      font: 'Avenir Next',
+      size: 0.065,
+      align: 'center',
+      color: '#ffffff',
+      background: '#0b2b2b',
+      backgroundOpacity: 0.94,
+      boxWidth: 0.78,
+      lineHeight: 1.3,
+      slant: 0,
+    },
+    defaultDuration: 4,
+    defaultMotion: 'fade',
+    layout: 'center',
+  },
+  {
+    id: 'outro',
+    name: 'Outro card',
+    description: 'Centred closing card with accent colour',
+    style: {
+      font: 'Avenir Next',
+      size: 0.052,
+      align: 'center',
+      color: '#ffffff',
+      background: '#0f6e5c',
+      backgroundOpacity: 0.94,
+      boxWidth: 0.74,
+      lineHeight: 1.3,
+      slant: 0,
+    },
+    defaultDuration: 4.5,
+    defaultMotion: 'fade',
+    layout: 'center',
   },
 ];
 
@@ -152,17 +208,29 @@ export function titleTemplate(id: string): TitleTemplate | undefined {
   return TITLE_TEMPLATES.find(template => template.id === id);
 }
 
-const keyframe = (time: number, x: number, opacity: number, easing?: PictureKeyframe['easing']): PictureKeyframe => ({
+const keyframe = (time: number, x: number, y: number, opacity: number, easing?: PictureKeyframe['easing']): PictureKeyframe => ({
   time,
   x,
-  y: 0.33,
+  y,
   scale: 1,
   rotation: 0,
   opacity,
   ...(easing ? {easing} : {}),
 });
 
-function composition(motion: TitleMotion, duration: number): PictureComposition {
+function composition(
+  motion: TitleMotion,
+  duration: number,
+  layout: TitleTemplate['layout'] = 'lower-third',
+  xOverride?: number,
+  yOverride?: number,
+): PictureComposition {
+  const [defaultX, defaultY] = layout === 'center' ? [0, 0] : [-0.14, 0.33];
+  const baseX = xOverride ?? defaultX;
+  const baseY = yOverride ?? defaultY;
+  if (!Number.isFinite(baseX) || Math.abs(baseX) > 2 || !Number.isFinite(baseY) || Math.abs(baseY) > 2) {
+    throw new Error('Invalid title position');
+  }
   const inEnd = Math.min(0.8, duration * 0.4);
   const outStart = Math.max(inEnd, duration - 0.6);
   let keyframes: PictureKeyframe[] = [];
@@ -170,22 +238,22 @@ function composition(motion: TitleMotion, duration: number): PictureComposition 
     const from = motion === 'left-right' ? -1.1 : 1.1;
     const to = motion === 'left-right' ? 1.1 : -1.1;
     keyframes = [
-      keyframe(0, from, 1, 'ease-out'),
-      keyframe(inEnd, -0.14, 1),
-      keyframe(outStart, -0.14, 1),
-      keyframe(duration, to, 1, 'ease-in'),
+      keyframe(0, from, baseY, 1, 'ease-out'),
+      keyframe(inEnd, baseX, baseY, 1),
+      keyframe(outStart, baseX, baseY, 1),
+      keyframe(duration, to, baseY, 1, 'ease-in'),
     ];
   } else if (motion === 'fade') {
     keyframes = [
-      keyframe(0, -0.14, 0, 'ease-out'),
-      keyframe(inEnd, -0.14, 1),
-      keyframe(outStart, -0.14, 1),
-      keyframe(duration, -0.14, 0, 'ease-in'),
+      keyframe(0, baseX, baseY, 0, 'ease-out'),
+      keyframe(inEnd, baseX, baseY, 1),
+      keyframe(outStart, baseX, baseY, 1),
+      keyframe(duration, baseX, baseY, 0, 'ease-in'),
     ];
   }
   return {
-    x: -0.14,
-    y: 0.33,
+    x: baseX,
+    y: baseY,
     scale: 1,
     rotation: 0,
     opacity: 1,
@@ -203,18 +271,18 @@ function imageComposition(motion: TitleMotion, duration: number): PictureComposi
     const from = motion === 'left-right' ? -1.1 : 1.1;
     const to = motion === 'left-right' ? 1.1 : -1.1;
     keyframes = [
-      keyframe(0, from, 1, 'ease-out'),
-      keyframe(inEnd, 0, 1),
-      keyframe(outStart, 0, 1),
-      keyframe(duration, to, 1, 'ease-in'),
-    ].map(point => ({...point, y: 0}));
+      keyframe(0, from, 0, 1, 'ease-out'),
+      keyframe(inEnd, 0, 0, 1),
+      keyframe(outStart, 0, 0, 1),
+      keyframe(duration, to, 0, 1, 'ease-in'),
+    ];
   } else if (motion === 'fade') {
     keyframes = [
-      keyframe(0, 0, 0, 'ease-out'),
-      keyframe(inEnd, 0, 1),
-      keyframe(outStart, 0, 1),
-      keyframe(duration, 0, 0, 'ease-in'),
-    ].map(point => ({...point, y: 0}));
+      keyframe(0, 0, 0, 0, 'ease-out'),
+      keyframe(inEnd, 0, 0, 1),
+      keyframe(outStart, 0, 0, 1),
+      keyframe(duration, 0, 0, 0, 'ease-in'),
+    ];
   }
   return {
     x: 0,
@@ -236,6 +304,8 @@ function scaledComposition(composition: PictureComposition, duration: number, ba
 function textClip(template: TitleTemplate, data: TitleData, start: number, duration: number, motion: TitleMotion, id: string): GraphicClip {
   const name = data.name.trim();
   const role = data.role.trim();
+  const style = data.style ? {...template.style, ...data.style} : template.style;
+  if (!validTitle(style)) throw new Error('Invalid title style override');
   return {
     id,
     type: 'title',
@@ -243,8 +313,8 @@ function textClip(template: TitleTemplate, data: TitleData, start: number, durat
     startTime: start,
     duration,
     text: name && role ? `${name}\n${role}` : name || role || template.text || 'Name\nFunktion',
-    style: template.style,
-    composition: template.composition ? scaledComposition(template.composition, duration, template.defaultDuration) : composition(motion, duration),
+    style,
+    composition: template.composition ? scaledComposition(template.composition, duration, template.defaultDuration) : composition(motion, duration, template.layout, data.x, data.y),
   };
 }
 

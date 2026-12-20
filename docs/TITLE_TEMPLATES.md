@@ -151,16 +151,24 @@ repeatable lower-third system for both CLI and GUI.
   - `light` (light box, dark text)
   - `accent` (high-contrast accent)
   - `diagonal` (light box with `slant 0.12`)
+  - `title-card` (centred full-frame card with a dark teal panel, fade in/out)
+  - `outro` (centred closing card with accent colour, fade in/out)
+- Templates carry a `layout` (`lower-third` or `center`). Centred cards anchor at
+  `x: 0, y: 0`; lower thirds keep the standard slide anchor.
 - Motion presets: `left-right`, `right-left`, `fade`, `none`, with
   duration-aware in/out timing.
+- Title instances accept optional `style` overrides (font, size, align, color,
+  background, opacity, box width, line height, slant) and `x`/`y` placement
+  overrides in frame fractions. CLI `titles render`/`apply` accept `--style` JSON,
+  `--x` and `--y`; JSON batch data and the GUI importer use the same fields.
 - CLI:
   - `crispaudio titles list`
-  - `crispaudio titles render --template … --name … --role … --start … --duration … --motion …`
+  - `crispaudio titles render --template … --name … --role … --start … --duration … --motion … [--style '{...}'] [--x 0] [--y=-0.08]`
   - `crispaudio titles apply --input plan.json …` adds the generated track to an
     existing `edit-video` JSON.
 - GUI: **Graphics → Vorlage**, name, function, motion and duration create the
-  same resolved title clip. The template picker uses the existing graphics
-  track, undo and preview.
+  same resolved title clip; the template picker also selects the template's
+  default motion, and JSON batch import forwards style and placement overrides.
 - The resolver emits the existing `graphics`/`TitleStyle` primitives, so current
   projects and the native exporter remain compatible.
 

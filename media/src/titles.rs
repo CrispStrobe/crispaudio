@@ -26,9 +26,71 @@ pub struct TitleTemplate {
     /// Optional reference MOV bundled with the package (not used for rendering).
     #[serde(default)]
     pub band: Option<String>,
+    /// `lower-third` (standard lower-third anchor) or `center` (full-frame title card).
+    #[serde(default = "default_layout")]
+    pub layout: String,
 }
 fn default_kind() -> String {
     "text".into()
+}
+fn default_layout() -> String {
+    "lower-third".into()
+}
+
+/// Per-instance overrides for a template's title style. Omitted fields keep the
+/// template's values; the merged style is validated before rendering.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TitleStyleOverrides {
+    #[serde(default)]
+    pub font: Option<String>,
+    #[serde(default)]
+    pub size: Option<f64>,
+    #[serde(default)]
+    pub align: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub background: Option<String>,
+    #[serde(default)]
+    pub background_opacity: Option<f64>,
+    #[serde(default)]
+    pub box_width: Option<f64>,
+    #[serde(default)]
+    pub line_height: Option<f64>,
+    #[serde(default)]
+    pub slant: Option<f64>,
+}
+impl TitleStyleOverrides {
+    fn apply(&self, style: &mut TitleStyle) {
+        if let Some(value) = &self.font {
+            style.font = value.clone();
+        }
+        if let Some(value) = self.size {
+            style.size = value;
+        }
+        if let Some(value) = &self.align {
+            style.align = value.clone();
+        }
+        if let Some(value) = &self.color {
+            style.color = value.clone();
+        }
+        if let Some(value) = &self.background {
+            style.background = value.clone();
+        }
+        if let Some(value) = self.background_opacity {
+            style.background_opacity = value;
+        }
+        if let Some(value) = self.box_width {
+            style.box_width = value;
+        }
+        if let Some(value) = self.line_height {
+            style.line_height = value;
+        }
+        if let Some(value) = self.slant {
+            style.slant = value;
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -41,6 +103,13 @@ pub struct TitleInstance {
     pub duration: f64,
     #[serde(default)]
     pub motion: Option<String>,
+    #[serde(default)]
+    pub style: Option<TitleStyleOverrides>,
+    /// Optional horizontal/vertical placement override (frame fractions).
+    #[serde(default)]
+    pub x: Option<f64>,
+    #[serde(default)]
+    pub y: Option<f64>,
 }
 
 fn style(
@@ -74,6 +143,7 @@ pub fn templates() -> Vec<TitleTemplate> {
             kind: "text".into(),
             image: None,
             band: None,
+            layout: "lower-third".into(),
         },
         TitleTemplate {
             id: "light".into(),
@@ -85,6 +155,7 @@ pub fn templates() -> Vec<TitleTemplate> {
             kind: "text".into(),
             image: None,
             band: None,
+            layout: "lower-third".into(),
         },
         TitleTemplate {
             id: "accent".into(),
@@ -96,6 +167,7 @@ pub fn templates() -> Vec<TitleTemplate> {
             kind: "text".into(),
             image: None,
             band: None,
+            layout: "lower-third".into(),
         },
         TitleTemplate {
             id: "diagonal".into(),
@@ -107,6 +179,51 @@ pub fn templates() -> Vec<TitleTemplate> {
             kind: "text".into(),
             image: None,
             band: None,
+            layout: "lower-third".into(),
+        },
+        TitleTemplate {
+            id: "title-card".into(),
+            name: "Title card".into(),
+            description: "Centred full-frame title card with a dark teal panel".into(),
+            style: TitleStyle {
+                font: "Avenir Next".into(),
+                size: 0.065,
+                align: "center".into(),
+                color: "#ffffff".into(),
+                background: "#0b2b2b".into(),
+                background_opacity: 0.94,
+                box_width: 0.78,
+                line_height: 1.3,
+                slant: 0.0,
+            },
+            default_duration: 4.0,
+            default_motion: "fade".into(),
+            kind: "text".into(),
+            image: None,
+            band: None,
+            layout: "center".into(),
+        },
+        TitleTemplate {
+            id: "outro".into(),
+            name: "Outro card".into(),
+            description: "Centred closing card with accent colour".into(),
+            style: TitleStyle {
+                font: "Avenir Next".into(),
+                size: 0.052,
+                align: "center".into(),
+                color: "#ffffff".into(),
+                background: "#0f6e5c".into(),
+                background_opacity: 0.94,
+                box_width: 0.74,
+                line_height: 1.3,
+                slant: 0.0,
+            },
+            default_duration: 4.5,
+            default_motion: "fade".into(),
+            kind: "text".into(),
+            image: None,
+            band: None,
+            layout: "center".into(),
         },
     ]
 }
@@ -266,6 +383,9 @@ pub fn parse_csv(text: &str) -> Result<Vec<TitleInstance>> {
             start: start_time,
             duration: duration_time,
             motion: (!motion.is_empty()).then(|| motion.into()),
+            style: None,
+            x: None,
+            y: None,
         });
     }
     if out.is_empty() {
@@ -313,7 +433,27 @@ fn keyframe(time: f64, x: f64, y: f64, opacity: f64, easing: Option<&str>) -> Pi
     }
 }
 
-fn composition(motion: &str, duration: f64) -> Result<PictureComposition> {
+fn composition(
+    motion: &str,
+    duration: f64,
+    layout: &str,
+    x_override: Option<f64>,
+    y_override: Option<f64>,
+) -> Result<PictureComposition> {
+    let (default_x, default_y) = match layout {
+        "lower-third" => (-0.14, 0.33),
+        "center" => (0.0, 0.0),
+        _ => return Err("Unknown title layout".into()),
+    };
+    let base_x = x_override.unwrap_or(default_x);
+    let base_y = y_override.unwrap_or(default_y);
+    if !base_x.is_finite()
+        || base_x.abs() > 2.0
+        || !base_y.is_finite()
+        || base_y.abs() > 2.0
+    {
+        return Err("Invalid title position".into());
+    }
     let mut keyframes = Vec::new();
     let in_end = 0.8_f64.min(duration * 0.4);
     let out_start = (duration - 0.6).max(in_end);
@@ -325,26 +465,26 @@ fn composition(motion: &str, duration: f64) -> Result<PictureComposition> {
                 (1.1, -1.1)
             };
             keyframes = vec![
-                keyframe(0.0, from, 0.33, 1.0, Some("ease-out")),
-                keyframe(in_end, -0.14, 0.33, 1.0, None),
-                keyframe(out_start, -0.14, 0.33, 1.0, None),
-                keyframe(duration, to, 0.33, 1.0, Some("ease-in")),
+                keyframe(0.0, from, base_y, 1.0, Some("ease-out")),
+                keyframe(in_end, base_x, base_y, 1.0, None),
+                keyframe(out_start, base_x, base_y, 1.0, None),
+                keyframe(duration, to, base_y, 1.0, Some("ease-in")),
             ];
         }
         "fade" => {
             keyframes = vec![
-                keyframe(0.0, -0.14, 0.33, 0.0, Some("ease-out")),
-                keyframe(in_end, -0.14, 0.33, 1.0, None),
-                keyframe(out_start, -0.14, 0.33, 1.0, None),
-                keyframe(duration, -0.14, 0.33, 0.0, Some("ease-in")),
+                keyframe(0.0, base_x, base_y, 0.0, Some("ease-out")),
+                keyframe(in_end, base_x, base_y, 1.0, None),
+                keyframe(out_start, base_x, base_y, 1.0, None),
+                keyframe(duration, base_x, base_y, 0.0, Some("ease-in")),
             ];
         }
         "none" => {}
         _ => return Err("Unknown title motion".into()),
     }
     Ok(PictureComposition {
-        x: -0.14,
-        y: 0.33,
+        x: base_x,
+        y: base_y,
         scale: 1.0,
         rotation: 0.0,
         opacity: 1.0,
@@ -432,6 +572,13 @@ pub fn render_clip(instance: &TitleInstance, id: &str) -> Result<GraphicClip> {
         .as_deref()
         .filter(|motion| !motion.is_empty())
         .unwrap_or(&template.default_motion);
+    let mut style = template.style.clone();
+    if let Some(overrides) = &instance.style {
+        overrides.apply(&mut style);
+    }
+    if !style.valid() {
+        return Err("Invalid title style override".into());
+    }
     Ok(GraphicClip {
         id: id.into(),
         kind: "title".into(),
@@ -440,8 +587,14 @@ pub fn render_clip(instance: &TitleInstance, id: &str) -> Result<GraphicClip> {
         duration,
         text: Some(text(instance)),
         path: None,
-        style: Some(template.style),
-        composition: composition(motion, duration)?,
+        style: Some(style),
+        composition: composition(
+            motion,
+            duration,
+            &template.layout,
+            instance.x,
+            instance.y,
+        )?,
     })
 }
 
@@ -502,6 +655,9 @@ mod tests {
             start: 2.0,
             duration: 6.0,
             motion: Some(motion.into()),
+            style: None,
+            x: None,
+            y: None,
         }
     }
 
@@ -514,6 +670,39 @@ mod tests {
         assert!(keys[0].x < keys[1].x);
         assert!(keys[3].x > keys[2].x);
         assert_eq!(clip.text.as_deref(), Some("Tim Florian Siegmund\nReferent · Islamberatung Baden-Württemberg"));
+    }
+
+    #[test]
+    fn full_frame_title_card_uses_center_layout_and_style_overrides() {
+        let mut card = TitleInstance {
+            template: "title-card".into(),
+            name: "CrispOffice".into(),
+            role: "Local-first office workspace".into(),
+            start: 0.0,
+            duration: 4.0,
+            motion: Some("fade".into()),
+            style: Some(TitleStyleOverrides {
+                size: Some(0.09),
+                background_opacity: Some(0.0),
+                color: Some("#9fe3d6".into()),
+                ..Default::default()
+            }),
+            x: Some(0.0),
+            y: Some(-0.08),
+        };
+        let clip = render_clip(&card, "card").unwrap();
+        let style = clip.style.as_ref().unwrap();
+        assert_eq!(style.size, 0.09);
+        assert_eq!(style.background_opacity, 0.0);
+        assert_eq!(clip.composition.x, 0.0);
+        assert_eq!(clip.composition.y, -0.08);
+        assert_eq!(clip.composition.keyframes[0].y, -0.08);
+        assert_eq!(clip.composition.keyframes[0].opacity, 0.0);
+        card.style = Some(TitleStyleOverrides { size: Some(9.0), ..Default::default() });
+        assert!(render_clip(&card, "card").is_err());
+        card.style = None;
+        card.x = Some(3.0);
+        assert!(render_clip(&card, "card").is_err());
     }
 
     #[test]

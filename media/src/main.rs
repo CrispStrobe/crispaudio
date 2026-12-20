@@ -40,6 +40,15 @@ enum TitlesCommand {
         duration: Option<f64>,
         #[arg(long)]
         motion: Option<String>,
+        /// JSON object overriding template style fields (font, size, align, color, background, backgroundOpacity, boxWidth, lineHeight, slant).
+        #[arg(long)]
+        style: Option<String>,
+        /// Horizontal placement override in frame fractions (-2..2).
+        #[arg(long)]
+        x: Option<f64>,
+        /// Vertical placement override in frame fractions (-2..2).
+        #[arg(long)]
+        y: Option<f64>,
         #[arg(long)]
         output: String,
     },
@@ -59,6 +68,15 @@ enum TitlesCommand {
         duration: Option<f64>,
         #[arg(long)]
         motion: Option<String>,
+        /// JSON object overriding template style fields (font, size, align, color, background, backgroundOpacity, boxWidth, lineHeight, slant).
+        #[arg(long)]
+        style: Option<String>,
+        /// Horizontal placement override in frame fractions (-2..2).
+        #[arg(long)]
+        x: Option<f64>,
+        /// Vertical placement override in frame fractions (-2..2).
+        #[arg(long)]
+        y: Option<f64>,
         #[arg(long)]
         output: String,
     },
@@ -672,6 +690,9 @@ fn execute(cli: Cli) -> media::Result<()> {
                 start,
                 duration,
                 motion,
+                style,
+                x,
+                y,
                 output,
             } => {
                 let instance = media::titles::TitleInstance {
@@ -681,6 +702,9 @@ fn execute(cli: Cli) -> media::Result<()> {
                     start,
                     duration: duration.unwrap_or(0.0),
                     motion,
+                    style: parse_title_style(style)?,
+                    x,
+                    y,
                 };
                 let track = media::titles::render_track(&instance)?;
                 let doc = serde_json::json!({"graphics": [track]});
@@ -695,6 +719,9 @@ fn execute(cli: Cli) -> media::Result<()> {
                 start,
                 duration,
                 motion,
+                style,
+                x,
+                y,
                 output,
             } => {
                 let instance = media::titles::TitleInstance {
@@ -704,6 +731,9 @@ fn execute(cli: Cli) -> media::Result<()> {
                     start,
                     duration: duration.unwrap_or(0.0),
                     motion,
+                    style: parse_title_style(style)?,
+                    x,
+                    y,
                 };
                 let track = media::titles::render_track(&instance)?;
                 let mut doc: serde_json::Value =
@@ -799,11 +829,7 @@ fn execute(cli: Cli) -> media::Result<()> {
             if cli.video_format.is_some() {
                 edit.output_format = cli.video_format.clone();
             }
-            let total = edit
-                .clips
-                .iter()
-                .map(|c| c.start_time + c.duration)
-                .fold(edit.duration.unwrap_or(0.0), f64::max);
+            let total = media::video_edit::total_duration(&edit);
             // A CLI cut plan can carry its own excerpt mix, so no GUI-rendered
             // full-clock mix is needed. The temporary WAV lives for the export.
             let audio_temp = if let Some(audio) = edit.audio.as_ref() {
@@ -932,6 +958,17 @@ fn main() {
         eprintln!("{error}");
         std::process::exit(1);
     }
+}
+
+fn parse_title_style(
+    value: Option<String>,
+) -> media::Result<Option<media::titles::TitleStyleOverrides>> {
+    value
+        .map(|text| {
+            serde_json::from_str::<media::titles::TitleStyleOverrides>(&text)
+                .map_err(|error| format!("Invalid title style: {error}"))
+        })
+        .transpose()
 }
 
 /// A .crispaudio project is analysed through its native mix; other inputs are audio.

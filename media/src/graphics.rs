@@ -17,7 +17,7 @@ pub struct TitleStyle {
     pub slant: f64,
 }
 impl TitleStyle {
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         let color = |s: &str| {
             s.len() == 7
                 && s.starts_with('#')

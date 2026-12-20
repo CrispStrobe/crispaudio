@@ -36,6 +36,20 @@ describe('title templates',()=>{
     expect(clip.text).toBe('Saved name\nSaved role');
     expect(clip.composition.keyframes?.at(-1)?.time).toBe(8);
   });
+
+  it('resolves a centred title card with style and placement overrides',()=>{
+    const clip=renderTitleClip('title-card',{name:'CrispOffice',role:'Local-first workspace',style:{size:0.09,backgroundOpacity:0,color:'#9fe3d6'},x:0,y:-0.08},0,4,'fade','card');
+    expect(clip.style).toMatchObject({size:0.09,backgroundOpacity:0,color:'#9fe3d6'});
+    expect(clip.composition.x).toBe(0);
+    expect(clip.composition.y).toBe(-0.08);
+    expect(clip.composition.keyframes![0]).toMatchObject({x:0,y:-0.08,opacity:0});
+    expect(clip.composition.keyframes!.at(-1)).toMatchObject({x:0,y:-0.08,opacity:0});
+    expect(renderTitleClip('outro',{name:'CrispOffice',role:'crispstro.be'},0,4,'fade','out').composition.y).toBe(0);
+  });
+  it('rejects invalid style and placement overrides',()=>{
+    expect(()=>renderTitleClip('title-card',{name:'A',role:'B',style:{size:9}},0,4,'fade','bad')).toThrow();
+    expect(()=>renderTitleClip('title-card',{name:'A',role:'B',x:3},0,4,'fade','bad')).toThrow();
+  });
   it('rejects unknown templates and starts',()=>{
     expect(()=>renderTitleClip('nope',{name:'A',role:'B'},0,5,'none','x')).toThrow();
     expect(()=>renderTitleClip('lower-third',{name:'A',role:'B'},-1,5,'none','x')).toThrow();
